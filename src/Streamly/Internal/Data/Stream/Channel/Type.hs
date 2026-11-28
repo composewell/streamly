@@ -621,17 +621,43 @@ inspect flag st = st { _inspect = flag }
 getInspectMode :: Config -> Bool
 getInspectMode = _inspect
 
--- | By default, processing of output from the worker threads is given priority
--- over dispatching new workers. More workers are dispatched only when there is
--- no output to process. When 'eager' is set to 'True', workers are dispatched
--- aggresively as long as there is more work to do irrespective of whether
--- there is output pending to be processed by the stream consumer. However,
--- dispatching may stop if 'maxThreads' or 'maxBuffer' is reached.
+-- | Decides how prompt is the concurrent execution of input streams:
+--
+-- * 'False': the number of streams evaluated concurrently is adjusted
+-- automatically based on the consumer demand. 'maxThreads' and 'maxBuffer'
+-- set the upper limits.
+-- * 'True': as many streams as 'maxThreads' and 'maxBuffer' allow are
+-- started immediately, without waiting for the consumer demand.
+--
+-- The default value is 'False'.
+--
+-- /Eager with depth-first/, @eager True . interleaved False@: at most
+-- 'maxThreads' streams from the head of the input are evaluated at a time.
+-- When one of them finishes, the next stream in the input is started. A
+-- stream keeps yielding elements until the buffer limit is reached and then
+-- it is suspended. Therefore, a single stream can use the entire buffer. The
+-- stream suspended last is resumed first, and the order in which streams are
+-- suspended is not deterministic. Some streams may not start, or resume,
+-- for a long time.
+--
+-- /Eager with breadth-first/, @eager True . interleaved True@: the streams are
+-- evaluated in round robin order. A stream yields one element, is suspended,
+-- and the next stream is started. At most 'maxThreads' streams are evaluated
+-- concurrently. The buffer is shared by all the streams, and no single
+-- stream can use all of it.
+--
+-- /Full Concurrency/: a stream that is blocked in an effect, for example a
+-- timer, occupies one thread and one buffer slot until the effect returns. To
+-- evaluate all the streams concurrently when some or all of them may block,
+-- 'maxThreads' and 'maxBuffer' must both be at least the number of streams.
+-- For example, two streams, one of which is a timer, require 'maxBuffer' to be
+-- at least 2; if it is 1, the other stream is not evaluated while the timer is
+-- waiting. Use 'eager' to guarantee that the timer starts promptly. Use
+-- 'interleaved' to ensure that a single stream does not consume the entire
+-- buffer, blocking other streams from running.
 --
 -- 'eager' and 'rate' are mutually exclusive, the one applied last takes
 -- effect. @eager True@ removes any 'rate' setting.
---
--- /Note:/ Not supported with 'interleaved'.
 --
 eager :: Bool -> Config -> Config
 eager flag st =
@@ -655,8 +681,17 @@ stopWhen cond st = st { _stopWhen = cond }
 getStopWhen :: Config -> StopWhen
 getStopWhen = _stopWhen
 
--- | When enabled the streams may be evaluated cocnurrently but the results are
--- produced in the same sequence as a serial evaluation would produce.
+-- | When enabled, the results are produced in the same sequence as a serial
+-- evaluation would produce.
+--
+-- A stream that is not next in the output sequence is evaluated only up to
+-- its first element; the rest of that stream is evaluated after all the
+-- earlier streams have finished. When each stream has a single element, as
+-- in @parMapM@, all the elements are evaluated concurrently. When the
+-- streams have many elements, only their first elements are evaluated
+-- concurrently. For example, @parList@ on four streams of 20 elements each,
+-- with a 5 ms effect per element, takes 400 ms with 'ordered' and 100 ms
+-- without it.
 --
 -- /Note:/ Not supported with 'interleaved'.
 --
@@ -666,9 +701,24 @@ ordered flag st = st { _ordered = flag }
 getOrdered :: Config -> Bool
 getOrdered = _ordered
 
--- | Interleave the streams fairly instead of prioritizing the left stream.
--- This schedules all streams in a round robin fashion over limited number of
--- threads.
+-- | Specify the order in which the workers evaluate the streams. The default
+-- value is 'False'.
+--
+-- * 'False': depth first. A worker evaluates a stream until it ends or the
+-- output buffer is full. When the workers are dispatched again, the streams
+-- already started are resumed before starting new streams.
+-- * 'True': breadth first. A worker evaluates one element of a stream, queues
+-- the rest of the stream after all the other streams and evaluates the next
+-- stream in the queue. All the streams are scheduled in a round robin fashion
+-- over a limited number of threads. If there is no other stream in the queue
+-- the worker continues with the same stream.
+--
+-- If there are enough workers for all the streams, and the output buffer is
+-- not full, the order is the same in both the cases, each worker evaluates one
+-- stream.
+--
+-- This option does not determine when the workers are dispatched, see 'eager'
+-- for that. Both the options can be used together.
 --
 -- /Note:/ Can only be used on finite number of streams.
 --

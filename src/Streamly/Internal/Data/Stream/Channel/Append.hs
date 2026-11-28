@@ -939,6 +939,14 @@ workLoopAhead q heap sv winfo = do
         case r of
             Ready (Entry seqNo hent) ->
                 processHeap q heap sv winfo hent seqNo False
+            -- XXX The heap stays in Clearing while the worker that dequeued
+            -- an AheadEntryStream evaluates the rest of that stream, which
+            -- may take long. A worker dispatched during that time exits here
+            -- without taking work from the work queue, even when the queue
+            -- is not empty and the thread limit is not reached. For example,
+            -- in parConcatMap with ordered, the stream after the one being
+            -- cleared does not start until the cleared stream finishes, with
+            -- or without eager. We could process the work queue here.
             Clearing -> return ()
             Waiting _ -> do
                 -- Before we execute the next item from the work queue we check
@@ -1086,8 +1094,10 @@ getLifoSVar mrun cfg = do
             , svarMrun         = mrun
             , workerCount      = active
             , liveStreams      = live
-            -- In eager mode a worker dispatches workers, and a worker may
-            -- stop before the dispatcher adds it to the thread set.
+            -- addThread/delThread are not safe in eager mode: workers also
+            -- dispatch workers, so the delThread for a worker can run before
+            -- its addThread, leaving the stopped worker in the set. See
+            -- modifyThread.
             , registerThread   =
                 if eagerEval
                 then modifyThread running outQMv

@@ -97,6 +97,8 @@ commonOpConfigs =
     , ("eager", Async.eager True)
     -- XXX Need to use an unsorted eq operation for ahead
     , ("ordered", Async.ordered True)
+    , ("eager ordered", Async.eager True . Async.ordered True)
+    , ("eager interleaved", Async.eager True . Async.interleaved True)
 #ifdef USE_LARGE_MEMORY
     , ("maxThreads -1", Async.maxThreads (-1))
 #endif
@@ -304,6 +306,34 @@ testFromCallback = do
         threadDelay 100000
         return Nothing
 
+-- With a buffer smaller than the output, the stopped streams must be resumed
+-- in turn. The slow consumer keeps the buffer full.
+testInterleavedShare :: (Stream.Config -> Stream.Config) -> IO Bool
+testInterleavedShare cfg = do
+    xs <-
+        Stream.parList (Stream.interleaved True . Stream.maxBuffer 10 . cfg)
+            [Stream.repeat (1 :: Int), Stream.repeat 2]
+            & Stream.mapM (\x -> threadDelay 1000 >> return x)
+            -- skip the elements buffered before the buffer is full
+            & Stream.drop 100
+            & Stream.take 200
+            & Stream.fold Fold.toList
+    return $ elem 1 xs && elem 2 xs
+
+-- The timer keeps one worker and its buffer slot. The source keeps running if
+-- maxThreads and maxBuffer are at least the number of streams.
+testEagerBlocked :: IO Bool
+testEagerBlocked = do
+    n <-
+        Stream.parList
+            (Stream.eager True . Stream.maxBuffer 2 . Stream.maxThreads 2)
+            [ Stream.fromEffect (threadDelay 100000 >> return Nothing)
+            , Stream.repeat (Just (1 :: Int))
+            ]
+            & Stream.takeWhile isJust
+            & Stream.fold Fold.length
+    return $ n > 10
+
 -- The results of the later actions wait for the first action, they must not
 -- exceed the buffer limit. Returns the number of actions started when the first
 -- action ends.
@@ -323,6 +353,39 @@ testOrderedMaxBuffer cfg = do
             & Stream.fold Fold.toList
     xs `shouldBe` [0 .. 999]
     readIORef atEnd
+
+-- All the streams must start even if the consumer does not read any output
+-- after the first element. Returns the number of streams started.
+testEagerStart :: (Stream.Config -> Stream.Config) -> IO Int
+testEagerStart cfg = do
+    started <- newIORef (0 :: Int)
+    let start = atomicModifyIORef' started $ \n -> (n + 1, ())
+        source i
+            -- The output from the first stream keeps the consumer busy.
+            | i == 1 = Stream.before start (Stream.fromPure ())
+            | otherwise =
+                Stream.before start (Stream.delayPost 0.01 (Stream.repeat ()))
+        -- Wait for at most one second.
+        wait n = do
+            i <- readIORef started
+            if i == count || n <= (0 :: Int)
+            then return i
+            else threadDelay 1000 >> wait (n - 1)
+    r <-
+        Stream.parConcatMap cfg source
+            -- The streams are added after the consumer becomes busy.
+            (Stream.delayPost 0.005 (Stream.fromList [1 .. count]))
+            & Stream.indexed
+            & Stream.mapM
+                (\(i, _) -> if i == 0 then wait 1000 else return 0)
+            -- Do not use Fold.one, the channel must not be garbage collected
+            -- while the consumer is waiting.
+            & Stream.fold (Fold.take 2 Fold.maximum)
+    return $ fromJust r
+
+    where
+
+    count = 20
 
 -- | All the streams queued on the channel are removed from the count of live
 -- streams when they finish. The inner streams have zero, one and more elements
@@ -535,6 +598,17 @@ main = hspec
         -- Ad-hoc tests
         it "takes n from stream of streams" $ takeCombined 2
         it "fromCallback" $ testFromCallback `shouldReturn` (50*101)
+        it "interleaved streams share a small buffer"
+            $ testInterleavedShare id `shouldReturn` True
+        it "eager interleaved streams share a small buffer"
+            $ testInterleavedShare (Stream.eager True) `shouldReturn` True
+        it "eager streams start without waiting for the consumer"
+            $ testEagerStart (Stream.eager True) `shouldReturn` 20
+        it "eager interleaved streams start without waiting for the consumer"
+            $ testEagerStart (Stream.eager True . Stream.interleaved True)
+                `shouldReturn` 20
+        it "eager streams run when one of them is blocked"
+            $ testEagerBlocked `shouldReturn` True
         -- The check is not atomic, so allow a few more.
         it "ordered maxBuffer"
             $ testOrderedMaxBuffer (Stream.maxBuffer 10)

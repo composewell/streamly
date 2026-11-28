@@ -210,13 +210,20 @@ import Streamly.Internal.Data.Stream.Prelude
 -- latter, however, we can enforce the original order by using the 'ordered'
 -- option.
 --
--- Another important option controls whether the number of worker threads are
--- automatically increased and decreased based on the consumption rate or
--- threads are started as aggresively as possible until the 'maxThreads' or
--- 'maxBuffer' limits are hit. The default is the former. However, the 'eager'
--- option can be enabled to use the latter behavior. When 'eager' is on, even
--- if the stream consumer thread blocks it does not make any impact on the
--- scheduling of the available tasks.
+-- Another important option controls when the worker threads are dispatched. By
+-- default, the number of workers is automatically increased and decreased
+-- based on the consumer demand. When the 'eager' option is on, a worker is
+-- dispatched as soon as a stream is added, without waiting for the consumer,
+-- if the 'maxThreads' and 'maxBuffer' limits allow it.
+--
+-- The 'interleaved' option controls the order in which the streams are
+-- evaluated. The default order is depth first: the streams already started are
+-- evaluated before starting new streams. When 'interleaved' is on, the order
+-- is breadth first: all the streams are evaluated in a round robin fashion.
+-- Use 'eager' along with 'interleaved' if all the streams must make progress
+-- even if the consumer is slow. With 'eager' alone, a few streams may fill the
+-- buffer, and the streams already started are evaluated first when there is
+-- space in the buffer.
 --
 -- == Exceptions
 --

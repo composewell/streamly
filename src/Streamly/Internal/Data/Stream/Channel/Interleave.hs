@@ -16,6 +16,7 @@ where
 
 import Control.Concurrent (myThreadId)
 import Control.Concurrent.MVar (newEmptyMVar, newMVar)
+import Control.Monad (when, void)
 import Control.Monad.IO.Class (MonadIO(liftIO))
 #if defined(javascript_HOST_ARCH)
 import Streamly.Internal.Data.LinkedQueue (LinkedQueue, newQ, nullQ, tryPopR, pushL)
@@ -26,13 +27,15 @@ import Data.IORef (newIORef, readIORef)
 import Streamly.Internal.Control.Concurrent
     (MonadRunInIO, MonadAsync, RunInIO(..), askRunInIO, restoreM)
 import Streamly.Internal.Data.Atomics (newCounter)
-import Streamly.Internal.Data.Channel.Dispatcher (addThread, delThread)
+import Streamly.Internal.Data.Channel.Dispatcher
+    (addThread, delThread, modifyThread)
 
 import qualified Data.Set as Set
 import qualified Streamly.Internal.Data.StreamK as K
 
 import Streamly.Internal.Data.Channel.Types
 import Streamly.Internal.Data.Stream.Channel.Consumer
+import Streamly.Internal.Data.Stream.Channel.Dispatcher (dispatchWorker)
 import Streamly.Internal.Data.Stream.Channel.Type
 
 ------------------------------------------------------------------------------
@@ -56,6 +59,8 @@ enqueueFIFO sv q m = do
     pushL q m
     ringDoorBell (doorBellOnWorkQ sv) (outputDoorBell sv)
 
+-- The stream is queued at the end of the work queue after each element and the
+-- worker picks the next stream from the queue.
 {-# INLINE workLoopFIFO #-}
 workLoopFIFO
     :: MonadRunInIO m
@@ -118,6 +123,7 @@ workLoopFIFO q sv winfo = run
         runInIO <- askRunInIO
         liftIO $ enqueueFIFO sv q (runInIO, r)
 
+-- | Like 'workLoopFIFO' but with a yield limit.
 {-# INLINE workLoopFIFOLimited #-}
 workLoopFIFOLimited
     :: forall m a. MonadRunInIO m
@@ -223,6 +229,8 @@ getFifoSVar mrun cfg = do
             qEmpty <- nullQ q
             return $ qEmpty || yieldsDone
 
+    let eagerEval = getEagerDispatch cfg
+
     let getSVar :: Channel m a
             -> (Channel m a -> m [ChildEvent a])
             -> (Channel m a -> m Bool)
@@ -248,7 +256,8 @@ getFifoSVar mrun cfg = do
             , enqueue          = \m -> do
                 incrLiveStreams sv
                 enqueueFIFO sv q m
-            , eagerDispatch    = return ()
+            , eagerDispatch    =
+                when eagerEval $ liftIO $ void $ dispatchWorker 0 sv
             , isWorkDone       = workDone sv
             , hasQueuedWork    = not <$> workDone sv
             , reorderHeapSize  = return 0
@@ -256,8 +265,18 @@ getFifoSVar mrun cfg = do
             , svarMrun         = mrun
             , workerCount      = active
             , liveStreams      = live
-            , registerThread   = addThread running
-            , deregisterThread = delThread running
+            -- addThread/delThread are not safe in eager mode: workers also
+            -- dispatch workers, so the delThread for a worker can run before
+            -- its addThread, leaving the stopped worker in the set. See
+            -- modifyThread.
+            , registerThread   =
+                if eagerEval
+                then modifyThread running outQMv
+                else addThread running
+            , deregisterThread =
+                if eagerEval
+                then modifyThread running outQMv
+                else delThread running
             , workerStopMVar   = undefined
             , svarRef          = Nothing
             , svarInspectMode  = getInspectMode cfg
@@ -269,11 +288,11 @@ getFifoSVar mrun cfg = do
             case getStreamRate cfg of
                 Nothing ->
                     case getYieldLimit cfg of
-                        Nothing -> getSVar sv (readOutputQBounded False)
+                        Nothing -> getSVar sv (readOutputQBounded eagerEval)
                                               postProcessBounded
                                               isWorkFinished
                                               workLoopFIFO
-                        Just _  -> getSVar sv (readOutputQBounded False)
+                        Just _  -> getSVar sv (readOutputQBounded eagerEval)
                                               postProcessBounded
                                               isWorkFinishedLimited
                                               workLoopFIFOLimited

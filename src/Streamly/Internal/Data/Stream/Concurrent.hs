@@ -406,32 +406,38 @@ parListInterleaved = parList (interleaved True)
 parListOrdered :: MonadAsync m => [Stream m a] -> Stream m a
 parListOrdered = parList (ordered True)
 
--- | Like 'parListLazy' but with 'eager' on.
+-- TODO: Review the names parListEager, parListEagerFst and parListEagerMin.
+-- They use 'interleaved' as well, but the names say only 'eager'.
+
+-- | Like 'parListLazy' but with 'eager' and 'interleaved' on, so that all the
+-- streams are started and make progress even if the consumer is slow.
 --
--- >>> parListEager = Stream.parList (Stream.eager True)
+-- >>> parListEager = Stream.parList (Stream.eager True . Stream.interleaved True)
 --
 {-# INLINE parListEager #-}
 parListEager :: MonadAsync m => [Stream m a] -> Stream m a
-parListEager = parList (eager True)
+parListEager = parList (eager True . interleaved True)
 
 -- | Like 'parListEager' but stops the output as soon as the first stream stops.
 --
--- >>> parListEagerFst = Stream.parList (Stream.eager True . Stream.stopWhen Stream.FirstStops)
+-- >>> cfg = Stream.eager True . Stream.interleaved True
+-- >>> parListEagerFst = Stream.parList (cfg . Stream.stopWhen Stream.FirstStops)
 --
 {-# INLINE parListEagerFst #-}
 parListEagerFst :: MonadAsync m => [Stream m a] -> Stream m a
-parListEagerFst = parList (eager True . stopWhen FirstStops)
+parListEagerFst = parList (eager True . interleaved True . stopWhen FirstStops)
 
 -- | Like 'parListEager' but stops the output as soon as any of the two streams
 -- stops.
 --
 -- Definition:
 --
--- >>> parListEagerMin = Stream.parList (Stream.eager True . Stream.stopWhen Stream.AnyStops)
+-- >>> cfg = Stream.eager True . Stream.interleaved True
+-- >>> parListEagerMin = Stream.parList (cfg . Stream.stopWhen Stream.AnyStops)
 --
 {-# INLINE parListEagerMin #-}
 parListEagerMin :: MonadAsync m => [Stream m a] -> Stream m a
-parListEagerMin = parList (eager True . stopWhen AnyStops)
+parListEagerMin = parList (eager True . interleaved True . stopWhen AnyStops)
 
 -------------------------------------------------------------------------------
 -- Applicative
