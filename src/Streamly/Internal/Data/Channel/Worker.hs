@@ -30,7 +30,8 @@ import Control.Exception (SomeException(..), assert)
 import Control.Monad (when, void)
 import Data.IORef (IORef, readIORef, writeIORef)
 import Streamly.Internal.Data.Atomics
-       (atomicModifyIORefCAS, atomicModifyIORefCAS_, writeBarrier)
+    ( Counter, atomicModifyIORefCAS, atomicModifyIORefCAS_, incrCounter_
+    , readCounter, writeBarrier)
 import Streamly.Internal.Data.Time.Clock (Clock(Monotonic), getTime)
 import Streamly.Internal.Data.Time.Units
        (AbsTime, NanoSecond64(..), diffAbsTime64, fromRelTime64)
@@ -285,7 +286,7 @@ estimateWorkers workerLimit svarYields gainLossYields
 -- Returns true if we have have more than required workers.
 isBeyondMaxRate ::
        Limit -- ^ Channel's max worker limit
-    -> IORef Int -- ^ Current worker count
+    -> Counter -- ^ Current worker count
     -> YieldRateInfo -- ^ Channel's rate control info
     -> IO Bool -- ^ True if we are exceeding the specified rate
 isBeyondMaxRate workerLimit workerCount rateInfo = do
@@ -296,7 +297,7 @@ isBeyondMaxRate workerLimit workerCount rateInfo = do
     gainLoss <- readIORef (svarGainedLostYields rateInfo)
     let work = estimateWorkers workerLimit count gainLoss duration
                                wLatency targetLat (svarLatencyRange rateInfo)
-    cnt <- readIORef workerCount
+    cnt <- readCounter workerCount
     return $ case work of
         -- XXX set the worker's maxYields or polling interval based on yields
         PartialWorker _yields -> cnt > 1
@@ -313,7 +314,7 @@ isBeyondMaxRate workerLimit workerCount rateInfo = do
 {-# NOINLINE updateLatencyAndCheckRate #-}
 updateLatencyAndCheckRate ::
        Limit
-    -> IORef Int
+    -> Counter
     -> YieldRateInfo
     -> WorkerInfo
     -> Count
@@ -337,7 +338,7 @@ updateLatencyAndCheckRate workerLimit workerCount rateInfo workerInfo ycnt = do
 {-# NOINLINE incrWorkerYieldCount #-}
 incrWorkerYieldCount ::
        Limit -- ^ Channel's max worker limit
-    -> IORef Int -- ^ Current worker count
+    -> Counter -- ^ Current worker count
     -> YieldRateInfo -- ^ Channel's rate control info
     -> WorkerInfo -- ^ Worker's yield count info
     -> IO Bool -- ^ True means limits are ok and worker can continue
@@ -370,7 +371,7 @@ incrWorkerYieldCount workerLimit workerCount rateInfo workerInfo = do
 sendYield ::
        Limit -- ^ Channel's max buffer limit
     -> Limit -- ^ Channel's max worker limit
-    -> IORef Int -- ^ Current worker count
+    -> Counter -- ^ Current worker count
     -> Maybe YieldRateInfo -- ^ Channel's rate control info
     -> IORef ([ChildEvent a], Int) -- ^ Queue where the output is added
     -> MVar () -- ^ Door bell to ring
@@ -384,7 +385,7 @@ sendYield bufferLimit workerLimit workerCount rateInfo q bell workerInfo msg =
         case bufferLimit of
             Unlimited -> return True
             Limited lim -> do
-                active <- readIORef workerCount
+                active <- readCounter workerCount
                 return $ (oldlen + 1) < (fromIntegral lim - active)
     rateLimitOk <-
         case workerInfo of
@@ -410,14 +411,14 @@ workerStopUpdate winfo info = do
 -- is enabled, it pushes the worker latency stats to the channel.
 {-# INLINABLE sendStop #-}
 sendStop ::
-       IORef Int -- ^ Channel's current worker count
+       Counter -- ^ Channel's current worker count
     -> Maybe YieldRateInfo -- ^ Channel's rate control info
     -> IORef ([ChildEvent a], Int) -- ^ Queue where the stop event is added
     -> MVar () -- ^ Door bell to ring
     -> Maybe WorkerInfo -- ^ Worker's yield count info
     -> IO ()
 sendStop workerCount rateInfo q bell workerInfo = do
-    atomicModifyIORefCAS_ workerCount $ \n -> n - 1
+    incrCounter_ (-1) workerCount
     case (workerInfo, rateInfo) of
       (Just winfo, Just rinfo) ->
           workerStopUpdate winfo rinfo
@@ -431,12 +432,12 @@ sendStop workerCount rateInfo q bell workerInfo = do
 -- | Add a 'ChildStop' event with exception to the channel's output queue.
 {-# NOINLINE sendException #-}
 sendException ::
-       IORef Int -- ^ Channel's current worker count
+       Counter -- ^ Channel's current worker count
     -> IORef ([ChildEvent a], Int) -- ^ Queue where the event is added
     -> MVar () -- ^ Door bell to ring
     -> SomeException -- ^ The exception to send
     -> IO ()
 sendException workerCount q bell e = do
-    atomicModifyIORefCAS_ workerCount $ \n -> n - 1
+    incrCounter_ (-1) workerCount
     tid <- myThreadId
     void $ sendEvent q bell (ChildStop tid (Just e))

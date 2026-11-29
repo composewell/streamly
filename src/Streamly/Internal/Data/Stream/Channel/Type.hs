@@ -85,12 +85,12 @@ import Control.Exception (SomeException(..))
 import Control.Monad (void, when)
 import Control.Monad.IO.Class (MonadIO(..))
 import Data.Int (Int64)
-import Data.IORef (IORef, newIORef, readIORef, atomicWriteIORef, writeIORef)
+import Data.IORef (IORef, newIORef, atomicWriteIORef, writeIORef)
 import Data.List (intersperse)
 import Data.Set (Set)
 import Streamly.Internal.Control.Concurrent (RunInIO)
 import Streamly.Internal.Data.Atomics
-    (Counter, atomicModifyIORefCAS, incrCounter_)
+    (Counter, atomicModifyIORefCAS, incrCounter_, readCounter)
 import Streamly.Internal.Data.Channel.Dispatcher (dumpSVarStats)
 import Streamly.Internal.Data.Channel.Worker
     (sendYield, sendStop, sendEvent, sendException)
@@ -284,7 +284,7 @@ data Channel m a = Channel
     -- value. Updates to this must be async signal safe because we rely on it
     -- for cleanup and cleanup may hang and leave unfinished threads if this is
     -- not correct.
-    , workerCount :: IORef Int
+    , workerCount :: Counter
 
     -- | Number of streams queued by 'enqueue' that have not finished yet. A
     -- stream suspended and put back on the work queue is counted until it
@@ -886,7 +886,7 @@ cleanupChan chan reason = do
     go = do
         -- Empty the queue so that any new results put the doorbell MVar
         _ <- readOutputQBasic (outputQueue chan)
-        cnt <- readIORef (workerCount chan)
+        cnt <- readCounter (workerCount chan)
         -- Note that the workerSet may not have the threadIds of those workers
         -- which are in the process of dispatch but not yet dispatched. To
         -- ensure that we have aborted all the workers we need to wait until

@@ -33,7 +33,8 @@ import Control.Monad (when, void)
 import Control.Monad.IO.Class (MonadIO(liftIO))
 import Data.IORef (IORef, modifyIORef, readIORef, writeIORef)
 import Streamly.Internal.Data.Atomics
-    (atomicModifyIORefCAS, writeBarrier, atomicModifyIORefCAS_)
+    ( Counter, atomicModifyIORefCAS, atomicModifyIORefCAS_, readCounter
+    , writeBarrier)
 import Streamly.Internal.Data.Time.Clock (Clock(Monotonic), getTime)
 import Streamly.Internal.Data.Time.Units
        ( AbsTime, NanoSecond64(..), diffAbsTime64, showNanoSecond64
@@ -316,9 +317,9 @@ allThreadsDone ref = liftIO $ S.null <$> readIORef ref
 -------------------------------------------------------------------------------
 
 {-# NOINLINE recordMaxWorkers #-}
-recordMaxWorkers :: MonadIO m => IORef Int -> SVarStats -> m ()
-recordMaxWorkers countRef ss = liftIO $ do
-    active <- readIORef countRef
+recordMaxWorkers :: MonadIO m => Counter -> SVarStats -> m ()
+recordMaxWorkers counter ss = liftIO $ do
+    active <- readCounter counter
     maxWrk <- readIORef (maxWorkers ss)
     when (active > maxWrk) $ writeIORef (maxWorkers ss) active
     modifyIORef (totalDispatches ss) (+1)

@@ -27,11 +27,12 @@ import Control.Exception (assert, catch, mask)
 import Control.Monad (when, void)
 import Control.Monad.IO.Class (MonadIO(liftIO))
 import Data.Maybe (fromJust, fromMaybe)
-import Data.IORef (modifyIORef, newIORef, readIORef, writeIORef)
+import Data.IORef
+    (atomicWriteIORef, modifyIORef, newIORef, readIORef, writeIORef)
 import Streamly.Internal.Control.Concurrent (RunInIO(..))
 import Streamly.Internal.Control.ForkIO (rawForkIO)
 import Streamly.Internal.Data.Atomics
-    (atomicModifyIORefCAS_, readCounter, storeLoadBarrier)
+    (incrCounter_, readCounter, storeLoadBarrier)
 import Streamly.Internal.Data.Time.Clock (Clock(Monotonic), getTime)
 import Streamly.Internal.Data.Time.Units
        (MicroSecond64(..), diffAbsTime64, fromRelTime64, toRelTime64)
@@ -58,7 +59,7 @@ import Streamly.Internal.Data.Stream.Channel.Type
 doFork :: Bool -> Channel m a -> Maybe WorkerInfo -> IO ()
 doFork bound chan winfo =
     mask $ \restore -> do
-            liftIO $ atomicModifyIORefCAS_ (workerCount chan) $ \n -> n + 1
+            liftIO $ incrCounter_ 1 (workerCount chan)
             when (svarInspectMode chan)
                 $ recordMaxWorkers (workerCount chan) (svarStats chan)
             let frk =
@@ -217,7 +218,7 @@ dispatchWorker yieldCount sv = do
     then do
         qDone <- liftIO $ isQueueDone sv
         -- This count may be more until the sendStop events are processed.
-        active <- liftIO $ readIORef $ workerCount sv
+        active <- liftIO $ readCounter $ workerCount sv
         when (active < 0) $ error "Bug: dispatchWorker active negative"
         if not qDone
         then do
@@ -334,7 +335,7 @@ dispatchWorkerPaced sv = do
                 when (period < old) $
                     liftIO $ writeIORef periodRef period
 
-                cnt <- liftIO $ readIORef $ workerCount sv
+                cnt <- liftIO $ readCounter $ workerCount sv
                 if cnt < netWorkers
                 then do
                     let total = netWorkers - cnt
@@ -452,7 +453,7 @@ dispatchAllWait eagerEval delay dispatch sv = go
             -- that if we sleep because the queue was empty we are guaranteed
             -- to get a doorbell on the next enqueue.
 
-            liftIO $ atomicModifyIORefCAS_ (doorBellOnWorkQ sv) $ const True
+            liftIO $ atomicWriteIORef (doorBellOnWorkQ sv) True
             liftIO storeLoadBarrier
             canDoMore <- dispatch sv
 
@@ -475,10 +476,7 @@ dispatchAllWait eagerEval delay dispatch sv = go
                 (_, len) <- liftIO $ readIORef (outputQueue sv)
                 if len <= 0
                 then go
-                else
-                    liftIO
-                        $ atomicModifyIORefCAS_ (doorBellOnWorkQ sv)
-                        $ const False
+                else liftIO $ atomicWriteIORef (doorBellOnWorkQ sv) False
 
 -- | Start the evaluation of the channel's work queue by kicking off a worker.
 -- Note: Work queue must not be empty otherwise the worker will exit without

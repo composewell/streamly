@@ -196,7 +196,7 @@ getFifoSVar :: forall m a. MonadRunInIO m =>
 getFifoSVar mrun cfg = do
     outQ    <- newIORef ([], 0)
     outQMv  <- newEmptyMVar
-    active  <- newIORef 0
+    active  <- newCounter 0
     live    <- newCounter 0
     wfw     <- newIORef False
     running <- newIORef Set.empty
