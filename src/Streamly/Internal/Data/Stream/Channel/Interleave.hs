@@ -94,11 +94,29 @@ workLoopFIFO q sv winfo = run
     -- yielding.
     yieldk a r = do
         res <- liftIO $ yieldWith winfo sv a
+        if res
+        then do
+            -- If the queue is empty there is no other stream to switch to,
+            -- so continue evaluating this one.
+            --
+            -- XXX With this check the monadic benchmarks in
+            -- ConcurrentInterleaved are 3-6% slower and allocate about 7%
+            -- more. The cost is not in nullQ: an opaque False in place of
+            -- nullQ costs the same. INLINE on requeue does not help, and
+            -- splitting yieldk into a non-recursive step and a recursive
+            -- loop makes it worse. Worker dispatch counts do not change. A
+            -- standalone program with the same monadAp code does not show
+            -- the extra allocation. The cause is not known yet.
+            qEmpty <- liftIO $ nullQ q
+            if qEmpty
+            then K.foldStreamShared undefined yieldk single stop r
+            else requeue r >> return Continue
+        -- The buffer is full, queue the stream and stop.
+        else requeue r >> return Suspend
+
+    requeue r = do
         runInIO <- askRunInIO
-        -- XXX If the queue is empty we do not need to enqueue. We can just
-        -- continue evaluating the stream.
         liftIO $ enqueueFIFO sv q (runInIO, r)
-        return $ if res then Continue else Suspend
 
 {-# INLINE workLoopFIFOLimited #-}
 workLoopFIFOLimited
@@ -142,11 +160,28 @@ workLoopFIFOLimited q sv winfo = run
 
     yieldk a r = do
         res <- liftIO $ yieldWith winfo sv a
+        if res
+        then do
+            -- See the comment in workLoopFIFO.
+            qEmpty <- liftIO $ nullQ q
+            if qEmpty
+            then do
+                yieldLimitOk <-
+                    liftIO $ decrementYieldLimit (remainingWork sv)
+                if yieldLimitOk
+                then K.foldStreamShared undefined yieldk single incrContinue r
+                else do
+                    liftIO $ incrementYieldLimit (remainingWork sv)
+                    requeue r >> return Suspend
+            -- The yield limit for the rest of the stream is decremented when
+            -- it is dequeued in "run", not here.
+            else requeue r >> return Continue
+        -- The buffer is full, queue the stream and stop.
+        else requeue r >> return Suspend
+
+    requeue r = do
         runInIO <- askRunInIO
-        -- The yield limit for the rest of the stream is decremented when it
-        -- is dequeued in "run", not here.
         liftIO $ enqueueFIFO sv q (runInIO, r)
-        return $ if res then Continue else Suspend
 
 -------------------------------------------------------------------------------
 -- SVar creation
