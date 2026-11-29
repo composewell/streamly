@@ -137,13 +137,10 @@ workLoopFIFOLimited q sv winfo = run
     yieldk a r = do
         res <- liftIO $ yieldWith winfo sv a
         runInIO <- askRunInIO
+        -- The yield limit for the rest of the stream is decremented when it
+        -- is dequeued in "run", not here.
         liftIO $ enqueueFIFO sv q (runInIO, r)
-        yieldLimitOk <- liftIO $ decrementYieldLimit (remainingWork sv)
-        if res && yieldLimitOk
-        then return Continue
-        else liftIO $ do
-            incrementYieldLimit (remainingWork sv)
-            return Suspend
+        return $ if res then Continue else Suspend
 
 -------------------------------------------------------------------------------
 -- SVar creation
