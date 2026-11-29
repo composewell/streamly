@@ -66,6 +66,10 @@ module Streamly.Internal.Data.Stream.Channel.Type
     , exceptionWith
     , shutdown
 
+    -- ** Counting Streams
+    , incrLiveStreams
+    , decrLiveStreams
+
     -- ** Cleanup
     , channelDone
     , cleanupChan
@@ -85,7 +89,8 @@ import Data.IORef (IORef, newIORef, readIORef, atomicWriteIORef, writeIORef)
 import Data.List (intersperse)
 import Data.Set (Set)
 import Streamly.Internal.Control.Concurrent (RunInIO)
-import Streamly.Internal.Data.Atomics (atomicModifyIORefCAS)
+import Streamly.Internal.Data.Atomics
+    (Counter, atomicModifyIORefCAS, incrCounter_)
 import Streamly.Internal.Data.Channel.Dispatcher (dumpSVarStats)
 import Streamly.Internal.Data.Channel.Worker
     (sendYield, sendStop, sendEvent, sendException)
@@ -280,6 +285,16 @@ data Channel m a = Channel
     -- for cleanup and cleanup may hang and leave unfinished threads if this is
     -- not correct.
     , workerCount :: IORef Int
+
+    -- | Number of streams queued by 'enqueue' that have not finished yet. A
+    -- stream suspended and put back on the work queue is counted until it
+    -- finishes. A stream is evaluated by only one worker at a time, therefore,
+    -- the dispatcher does not dispatch more workers than this number.
+    --
+    -- [LOCKING] Updated by the thread that enqueues a stream and by the worker
+    -- that finishes it. The dispatcher reads it without a lock, therefore,
+    -- the limit is approximate.
+    , liveStreams :: Counter
 
     -- XXX Can we use IO instead of m here?
     , accountThread  :: ThreadId -> m ()
@@ -764,6 +779,18 @@ yieldWith winfo chan =
         (outputQueue chan)
         (outputDoorBell chan)
         winfo
+
+-- | Count a new stream in 'liveStreams'. Call it before queueing the stream,
+-- so that the count is never less than the number of streams in the queue.
+{-# INLINE incrLiveStreams #-}
+incrLiveStreams :: Channel m a -> IO ()
+incrLiveStreams chan = incrCounter_ 1 (liveStreams chan)
+
+-- | Called by a worker when a stream finishes, to remove it from
+-- 'liveStreams'.
+{-# INLINE decrLiveStreams #-}
+decrLiveStreams :: Channel m a -> IO ()
+decrLiveStreams chan = incrCounter_ (-1) (liveStreams chan)
 
 -- | Send a 'ChildStop' event to the channel, used when the worker stops
 -- yielding and exits. The final update of the collected latency stats in

@@ -31,7 +31,7 @@ import Data.IORef (modifyIORef, newIORef, readIORef, writeIORef)
 import Streamly.Internal.Control.Concurrent (RunInIO(..))
 import Streamly.Internal.Control.ForkIO (rawForkIO)
 import Streamly.Internal.Data.Atomics
-    (atomicModifyIORefCAS_, storeLoadBarrier)
+    (atomicModifyIORefCAS_, readCounter, storeLoadBarrier)
 import Streamly.Internal.Data.Time.Clock (Clock(Monotonic), getTime)
 import Streamly.Internal.Data.Time.Units
        (MicroSecond64(..), diffAbsTime64, fromRelTime64, toRelTime64)
@@ -119,23 +119,29 @@ forkWorker yieldMax sv = do
     stopping <- liftIO $ readIORef (channelStopping sv)
     when (not stopping) $ liftIO $ doFork False sv winfo
 
--- | Determine the maximum number of workers required based on 'maxWorkerLimit'
--- and 'remainingWork'.
+-- | Determine the maximum number of workers required based on
+-- 'maxWorkerLimit', 'remainingWork' and 'liveStreams'.
 {-# INLINE getEffectiveWorkerLimit #-}
 getEffectiveWorkerLimit :: MonadIO m => Channel m a -> m Limit
 getEffectiveWorkerLimit sv = do
-    let workerLimit = maxWorkerLimit sv
-    case remainingWork sv of
-        Nothing -> return workerLimit
-        Just ref -> do
-            n <- liftIO $ readIORef ref
-            case yieldRateInfo sv of
-                Just _ -> return workerLimit
-                Nothing ->
-                    return $
-                        case workerLimit of
-                            Unlimited -> Limited (fromIntegral n)
-                            Limited lim -> Limited $ min lim (fromIntegral n)
+    limit1 <-
+        case remainingWork sv of
+            Nothing -> return workerLimit
+            Just ref -> do
+                n <- liftIO $ readIORef ref
+                case yieldRateInfo sv of
+                    Just _ -> return workerLimit
+                    Nothing -> return $ limitTo n workerLimit
+    n <- liftIO $ readCounter (liveStreams sv)
+    return $ limitTo n limit1
+
+    where
+
+    workerLimit = maxWorkerLimit sv
+
+    limitTo :: Integral n => n -> Limit -> Limit
+    limitTo n Unlimited = Limited (fromIntegral n)
+    limitTo n (Limited lim) = Limited $ min lim (fromIntegral n)
 
 -- | Determine whether the active threads are more than the max threads we are
 -- allowed to dispatch.
