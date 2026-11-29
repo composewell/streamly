@@ -441,3 +441,8 @@ sendException workerCount q bell e = do
     incrCounter_ (-1) workerCount
     tid <- myThreadId
     void $ sendEvent q bell (ChildStop tid (Just e))
+    -- Ring the door bell even if the queue was not empty. The exception may
+    -- have interrupted this worker in "sendEvent", after it added an event to
+    -- an empty queue but before it rang the bell. In that case nobody else
+    -- would ring it and "cleanupChan" would wait forever.
+    void $ tryPutMVar bell ()
