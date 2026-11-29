@@ -82,9 +82,11 @@ import Control.Exception
     , BlockedIndefinitelyOnMVar(..), BlockedIndefinitelyOnSTM(..))
 import Control.Monad (void, when)
 import Data.Int (Int64)
-import Data.IORef (IORef, newIORef, readIORef, writeIORef)
+import Data.IORef
+    (IORef, atomicWriteIORef, newIORef, readIORef, writeIORef)
 import Streamly.Internal.Data.Atomics
-    (atomicModifyIORefCAS, atomicModifyIORefCAS_, storeLoadBarrier)
+    ( Counter, atomicModifyIORefCAS, atomicModifyIORefCAS_, readCounter
+    , storeLoadBarrier)
 import Streamly.Internal.Data.Time.Units (AbsTime, NanoSecond64(..))
 import System.IO (hPutStrLn, stderr)
 
@@ -387,7 +389,7 @@ ringDoorBell needBell bell = do
         -- outputDoorBell, otherwise the outputDoorBell may get processed too
         -- early and then we may set the flag to False to later making the
         -- consumer lose the flag, even without receiving a outputDoorBell.
-        atomicModifyIORefCAS_ needBell (const False)
+        atomicWriteIORef needBell False
         void $ tryPutMVar bell ()
 
 -------------------------------------------------------------------------------
@@ -420,9 +422,9 @@ dumpRunningThreads ref = do
     rthread <- readIORef ref
     return $ "running threads = " <> show rthread
 
-dumpWorkerCount :: Show a => IORef a -> IO String
-dumpWorkerCount ref = do
-    workers <- readIORef ref
+dumpWorkerCount :: Counter -> IO String
+dumpWorkerCount counter = do
+    workers <- readCounter counter
     return $ "running thread count = " <> show workers
 
 {-# NOINLINE mvarExcHandler #-}

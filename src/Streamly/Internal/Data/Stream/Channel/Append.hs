@@ -30,7 +30,7 @@ import GHC.Exts (inline)
 import Streamly.Internal.Control.Concurrent
     (MonadRunInIO, RunInIO(..), askRunInIO, restoreM)
 import Streamly.Internal.Data.Atomics
-    (atomicModifyIORefCAS, atomicModifyIORefCAS_, newCounter)
+    (atomicModifyIORefCAS, atomicModifyIORefCAS_, newCounter, readCounter)
 import Streamly.Internal.Data.Channel.Dispatcher (modifyThread)
 
 import qualified Data.Heap as H
@@ -468,7 +468,7 @@ underMaxHeap sv hp = do
 
     case maxHeap of
         Limited lim -> do
-            active <- readIORef (workerCount sv)
+            active <- readCounter (workerCount sv)
             return $ H.size hp + active <= fromIntegral lim
         Unlimited -> return True
 
@@ -961,7 +961,7 @@ getLifoSVar mrun cfg = do
     --  can start clearing the heap.
     outH    <- newIORef (H.empty, Just 0)
     outQMv  <- newEmptyMVar
-    active  <- newIORef 0
+    active  <- newCounter 0
     live    <- newCounter 0
     wfw     <- newIORef False
     running <- newIORef Set.empty
