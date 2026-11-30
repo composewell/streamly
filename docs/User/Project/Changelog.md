@@ -71,6 +71,10 @@
 
 * Performance improvements and bug fixes in concurrent streams.
 
+* Add `parConcatMapWith` and `parListWith`, which take a configuration for
+  each stream. `onStop` specifies what happens to the other streams when a
+  stream ends.
+
 * The workers of a concurrent stream are now stopped with an asynchronous
   exception. A handler in a worker that catches only synchronous exceptions,
   e.g. `catchAny` from `safe-exceptions`, does not catch it.

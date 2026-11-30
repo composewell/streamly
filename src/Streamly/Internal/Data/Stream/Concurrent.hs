@@ -371,8 +371,6 @@ parConcatMap modifier f stream =
 -- 1 sec
 -- 2 sec
 -- [1,2]
---
--- /Pre-release/
 {-# INLINE parConcatMapWith #-}
 parConcatMapWith :: MonadAsync m =>
        (Config -> Config) -- ^ Channel config
@@ -435,7 +433,6 @@ parList modifier = parConcat modifier . Stream.fromList
 -- >>> Stream.fold Fold.toList $ takeFor 1500000 $ Stream.fromList [1..3 :: Int]
 -- [1,2,3]
 --
--- /Pre-release/
 {-# INLINE parListWith #-}
 parListWith :: MonadAsync m =>
        (Config -> Config)

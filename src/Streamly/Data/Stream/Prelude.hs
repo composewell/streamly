@@ -61,6 +61,13 @@ module Streamly.Data.Stream.Prelude
     -- *** Diagnostics
     , inspect
 
+    -- ** Stream Configuration
+    -- | The configuration of one of the streams evaluated by a channel, see
+    -- 'parConcatMapWith'.
+    , StreamConfig
+    , OnStop (..)
+    , onStop
+
     -- ** Combinators
     -- | Stream combinators using a concurrent channel.
 
@@ -96,6 +103,7 @@ module Streamly.Data.Stream.Prelude
     -- | Shares a single channel across many streams.
 
     , parList
+    , parListWith
     -- , zipWithM
     -- , zipWith
 
@@ -109,6 +117,7 @@ module Streamly.Data.Stream.Prelude
 
     , parConcat
     , parConcatMap
+    , parConcatMapWith
 
     -- **** ConcatIterate
     , parConcatIterate
