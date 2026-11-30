@@ -65,6 +65,7 @@ module Streamly.Internal.Data.Stream.Channel.Type
     , stopWith
     , exceptionWith
     , shutdown
+    , abort
 
     -- ** Counting Streams
     , incrLiveStreams
@@ -73,13 +74,14 @@ module Streamly.Internal.Data.Stream.Channel.Type
     -- ** Cleanup
     , channelDone
     , cleanupChan
+    , cleanupChanAsync
 
     -- ** Diagnostics
     , dumpChannel
     )
 where
 
-import Control.Concurrent (ThreadId, throwTo, takeMVar)
+import Control.Concurrent (ThreadId, forkIO, throwTo, takeMVar)
 import Control.Concurrent.MVar (MVar, modifyMVar_)
 import Control.Exception (SomeException(..))
 import Control.Monad (unless, void, when)
@@ -252,6 +254,11 @@ data Channel m a = Channel
     -- information and communicate it to the channel.
     , workLoop :: Maybe WorkerInfo -> m ()
 
+    -- | Set by 'abort' and by the cleanup. When it is set no more workers are
+    -- dispatched. The work loops do not read it, a running worker continues
+    -- until the buffer is full or the consumer kills it.
+    --
+    -- [LOCKING] Written by any thread, read without a lock.
     , channelStopping :: IORef Bool
     , channelStopped :: MVar Bool
 
@@ -822,6 +829,10 @@ exceptionWith _winfo chan =
 -- | Send a 'ChildStopChannel' event to shutdown the channel. Upon receiving
 -- the event the event processing loop kills all the registered worker threads
 -- and stops the channel.
+--
+-- The output queued before the event is yielded, and the stream ends after all
+-- the workers have stopped. See 'abort' to end the stream without waiting for
+-- the workers.
 {-# INLINABLE shutdown #-}
 shutdown :: MonadIO m => Channel m a -> m ()
 shutdown chan = liftIO $ do
@@ -830,6 +841,34 @@ shutdown chan = liftIO $ do
             (outputQueue chan)
             (outputDoorBell chan)
             ChildStopChannel
+
+-- | Like 'shutdown' but the stream ends without waiting for the workers to
+-- stop.
+--
+-- * No more workers are dispatched.
+-- * A running worker continues until the buffer is full or the consumer kills
+-- it. The output it queues after the event is discarded.
+--
+-- The output queued before the event is yielded, including any exceptions.
+-- When the consumer receives the event the stream ends, and the workers are
+-- killed by another thread. A worker that cannot be interrupted, and the
+-- finalizers run by a worker, may keep running after the stream has ended. If
+-- the channel is cleaned up using 'useAcquire', the release waits for the
+-- workers to stop.
+--
+-- This is a thread-safe API, it can be called from any thread.
+--
+{-# INLINABLE abort #-}
+abort :: MonadIO m => Channel m a -> m ()
+abort chan = liftIO $ do
+    -- Set the flag before queuing the event, so that no worker is dispatched
+    -- after the event.
+    atomicWriteIORef (channelStopping chan) True
+    void
+        $ sendEvent
+            (outputQueue chan)
+            (outputDoorBell chan)
+            ChildAbortChannel
 
 -- | Dump the channel stats for diagnostics. Used when 'inspect' option is
 -- enabled.
@@ -916,3 +955,10 @@ cleanupChan chan reason =
             takeMVar (outputDoorBell chan)
             -- threadDelay 10000
             go
+
+-- | Like 'cleanupChan' but does not wait, the cleanup is done in another
+-- thread. Dispatch of workers is stopped before it returns.
+cleanupChanAsync :: Channel m a -> String -> IO ()
+cleanupChanAsync chan reason = do
+    atomicWriteIORef (channelStopping chan) True
+    void $ forkIO $ cleanupChan chan reason
