@@ -187,9 +187,23 @@ withOnStop chan action stream =
         Shutdown -> K.append stream (K.nilM (shutdown chan))
         Abort -> K.append stream (K.nilM (abort chan))
 
+-- | Exclude an auxiliary stream from the count of main streams.
+{-# INLINE withAuxiliary #-}
+withAuxiliary :: MonadAsync m =>
+    Channel m a -> Bool -> K.StreamK m a -> K.StreamK m a
+withAuxiliary chan isAuxiliary stream
+    | isAuxiliary =
+        K.before
+            (startAuxiliary chan)
+            (K.append stream (K.nilM (endAuxiliary chan)))
+    | otherwise = stream
+
 -- | Like 'chanConcatMapK' but with a configuration for each stream, computed
 -- from the element that generates the stream. The 'stopWhen' option determines
 -- the default value of 'onStop' for each stream.
+--
+-- To use 'auxiliary' the channel must be created with the 'allowAuxiliary'
+-- option, otherwise the auxiliary stream raises an exception.
 {-# INLINE chanConcatMapWithK #-}
 chanConcatMapWithK :: MonadAsync m =>
        (Config -> Config)
@@ -211,7 +225,8 @@ chanConcatMapWithK modifier chan streamModifier f stream =
     {-# INLINE g #-}
     g setDefault x =
         let cfg = streamModifier x (setDefault defaultStreamConfig)
-         in withOnStop chan (getOnStop cfg) (f x)
+         in withAuxiliary chan (getAuxiliary cfg)
+                $ withOnStop chan (getOnStop cfg) (f x)
 
 -- | Make a concurrent stream evaluator from a stream, to be used in
 -- 'withChannelK' or 'toChannelK'. Maps a stream generation function on each

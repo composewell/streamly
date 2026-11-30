@@ -15,7 +15,7 @@ module Streamly.Test.Data.Stream.Prelude.Concurrent (main) where
 import Control.Concurrent
     ( forkIO, newChan, newEmptyMVar, putMVar, readChan, readMVar, takeMVar
     , threadDelay, writeChan)
-import Control.Exception (Exception, try)
+import Control.Exception (ErrorCall, Exception, try)
 import Control.Monad (replicateM, when)
 import Control.Monad.Catch (throwM)
 import Data.Function ( (&) )
@@ -586,6 +586,94 @@ onStopException action =
         , (Async.onStop action, Stream.fromEffect (throwM (ExampleException "E")))
         ]
 
+-- | An auxiliary stream that never ends, the other streams have zero, one, or
+-- more elements, and end with a stop or a single continuation. Auxiliary
+-- streams that end are present as well. The elements of the auxiliary streams
+-- are 0.
+auxiliaryStreams ::
+    (Async.Config -> Async.Config) -> Bool -> Int -> IO (Maybe [Int])
+auxiliaryStreams cfg isLast count =
+    timeout 10000000
+        $ sort . filter (> 0)
+            <$> Stream.toList
+                (Async.parListWith
+                    cfg
+                    (if isLast then mains ++ [endless] else endless : mains))
+
+    where
+
+    aux = Async.auxiliary True
+
+    endless = (aux, Stream.mapM f (Stream.repeat 0))
+
+    f x = threadDelay 100 >> return x
+
+    mains = concatMap inner [1..count]
+
+    inner i =
+        case i `mod` 5 of
+            0 -> [(id, Stream.nil)]
+            1 -> [(id, Stream.fromPure i)]
+            2 -> [(id, Stream.mapM f (Stream.fromPure i))]
+            3 -> [(id, Stream.fromList [i, i]), (aux, Stream.fromPure 0)]
+            _ -> [(aux, Stream.nil), (id, Stream.mapM f (Stream.fromPure i))]
+
+auxiliaryExpected :: Int -> [Int]
+auxiliaryExpected count = concatMap f [1..count]
+
+    where
+
+    f i =
+        case i `mod` 5 of
+            0 -> []
+            3 -> [i, i]
+            _ -> [i]
+
+-- | Ends when the input ends.
+onlyAuxiliary :: (Async.Config -> Async.Config) -> IO (Maybe ())
+onlyAuxiliary cfg =
+    timeout 10000000
+        $ Stream.fold Fold.drain
+        $ Async.parListWith cfg
+            [ (Async.auxiliary True, Stream.repeatM (threadDelay 100))
+            , (Async.auxiliary True, Stream.repeatM (threadDelay 100))
+            ]
+
+-- | An auxiliary stream on a channel created without 'allowAuxiliary' raises
+-- an exception.
+auxiliaryNotAllowed :: IO (Maybe Bool)
+auxiliaryNotAllowed =
+    timeout 10000000 $ do
+        r <- try $ do
+            chan <- Async.newChannel id
+            Async.toChannelK chan
+                $ Async.chanConcatMapWithK
+                    id chan (const (Async.auxiliary True)) gen
+                $ Stream.toStreamK (Stream.fromList [1 .. 3 :: Int])
+            Stream.toList $ Async.fromChannel chan
+        return $ case r of
+            Left (_ :: ErrorCall) -> True
+            Right _ -> False
+
+    where
+
+    gen = Stream.toStreamK . Stream.fromPure
+
+-- | 'allowAuxiliary False' turns the option off in 'parListWith', so an
+-- auxiliary stream raises an exception.
+auxiliaryTurnedOff :: IO (Maybe Bool)
+auxiliaryTurnedOff =
+    timeout 10000000 $ do
+        r <- try
+            $ Stream.fold Fold.drain
+            $ Async.parListWith (Async.allowAuxiliary False)
+                [ (id, Stream.fromList [1 .. 3 :: Int])
+                , (Async.auxiliary True, Stream.fromList [4 .. 6])
+                ]
+        return $ case r of
+            Left (_ :: ErrorCall) -> True
+            Right _ -> False
+
 -- | Streams are added to a queue while the output is being consumed. The
 -- output does not end when there are no streams.
 streamQueue :: IO (Maybe ([Int], Int))
@@ -676,6 +764,35 @@ main = hspec
             it "Abort with exception"
                 $ onStopException Async.Abort
                     `shouldReturn` Just (Left (ExampleException "E"))
+
+        describe "auxiliary streams" $ do
+            let check name cfg isLast n =
+                    it name
+                        $ auxiliaryStreams cfg isLast n
+                            `shouldReturn` Just (auxiliaryExpected n)
+                eager = Async.eager True
+                configs =
+                    [ ("eager", eager)
+                    , ("eager interleaved maxBuffer 1"
+                      , eager . Async.interleaved True . Async.maxBuffer 1
+                      )
+                    , ("interleaved", Async.interleaved True)
+                    , ("interleaved maxThreads 1"
+                      , Async.interleaved True . Async.maxThreads 1
+                      )
+                    , ("default", id)
+                    , ("rate", Async.avgRate 100000)
+                    ]
+            makeSpec configs $ \cfg -> do
+                check "endless first" cfg False 50
+                check "endless last" cfg True 50
+                check "endless only" cfg True 0
+                it "only auxiliary streams"
+                    $ onlyAuxiliary cfg `shouldReturn` Just ()
+            it "auxiliary without allowAuxiliary"
+                $ auxiliaryNotAllowed `shouldReturn` Just True
+            it "auxiliary with allowAuxiliary False"
+                $ auxiliaryTurnedOff `shouldReturn` Just True
 
         it "queue of streams"
             $ streamQueue `shouldReturn` Just ([1,2,3,4], 2)

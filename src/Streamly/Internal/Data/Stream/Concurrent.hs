@@ -350,13 +350,22 @@ parConcatMap modifier f stream =
         $ parConcatMapK
             modifier (Stream.toStreamK . f) (Stream.toStreamK stream)
 
+-- allowAuxiliary requires two atomic updates for each stream. It cannot be
+-- set only when required because the configuration of a stream is known only
+-- after the channel is created. It is on by default, and the user can turn
+-- it off with allowAuxiliary False.
+
 -- | Like 'parConcatMap' but with a configuration for each stream, in addition
 -- to the configuration of the channel. The configuration of a stream is
 -- computed from the input element that generates the stream.
 --
+-- The channel allows 'auxiliary' streams by default. Use @allowAuxiliary
+-- False@ in the channel configuration to avoid its cost when no stream is
+-- auxiliary.
+--
 -- Definition:
 --
--- >>> parConcatMap modifier = Stream.parConcatMapWith modifier (const id)
+-- >>> parConcatMap modifier = Stream.parConcatMapWith (modifier . Stream.allowAuxiliary False) (const id)
 --
 -- Example, stop as soon as the stream generated from the element 2 ends:
 --
@@ -382,7 +391,7 @@ parConcatMapWith modifier streamModifier f stream =
 
     where
 
-    cfg = modifier
+    cfg = modifier . allowAuxiliary True
 
 -- | Same as 'mergeMapWith interleave' but concurrent.
 --

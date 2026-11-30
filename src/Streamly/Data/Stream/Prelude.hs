@@ -57,12 +57,16 @@ module Streamly.Data.Stream.Prelude
     -- *** Diagnostics
     , inspect
 
+    -- *** Auxiliary streams
+    , allowAuxiliary
+
     -- ** Stream Configuration
     -- | The configuration of one of the streams evaluated by a channel, see
     -- 'parConcatMapWith'.
     , StreamConfig
     , OnStop (..)
     , onStop
+    , auxiliary
 
     -- ** Combinators
     -- | Stream combinators using a concurrent channel.

@@ -72,7 +72,7 @@ workLoopFIFO q sv winfo = run
 
     where
 
-    stop = liftIO (decrLiveStreams sv) >> return Continue
+    stop = liftIO (streamStopped sv) >> return Continue
 
     run = do
         work <- liftIO $ tryPopR q
@@ -89,8 +89,7 @@ workLoopFIFO q sv winfo = run
                     Suspend -> return ()
 
     single a = do
-        liftIO $ decrLiveStreams sv
-        res <- liftIO $ yieldWith winfo sv a
+        res <- liftIO $ streamStoppedWith sv (yieldWith winfo sv a)
         return $ if res then Continue else Suspend
 
     -- XXX in general we would like to yield "n" elements from a single stream
@@ -136,7 +135,7 @@ workLoopFIFOLimited q sv winfo = run
     where
 
     incrContinue = do
-        liftIO $ decrLiveStreams sv
+        liftIO $ streamStopped sv
         liftIO (incrementYieldLimit (remainingYields sv)) >> return Continue
 
     run = do
@@ -161,8 +160,7 @@ workLoopFIFOLimited q sv winfo = run
                     incrementYieldLimit (remainingYields sv)
 
     single a = do
-        liftIO $ decrLiveStreams sv
-        res <- liftIO $ yieldWith winfo sv a
+        res <- liftIO $ streamStoppedWith sv (yieldWith winfo sv a)
         return $ if res then Continue else Suspend
 
     yieldk a r = do
@@ -213,6 +211,10 @@ getFifoSVar mrun cfg = do
                 Just x -> Just <$> newIORef x
     stoppingRef <- newIORef False
     stoppedMVar <- newMVar False
+    mainCount <-
+        if getAllowAuxiliary cfg
+        then Just <$> newCounter 0
+        else return Nothing
     rateInfo <- newRateInfo cfg
 
     stats <- newSVarStats
@@ -265,6 +267,7 @@ getFifoSVar mrun cfg = do
             , svarMrun         = mrun
             , workerCount      = active
             , liveStreams      = live
+            , mainStreams = mainCount
             -- addThread/delThread are not safe in eager mode: workers also
             -- dispatch workers, so the delThread for a worker can run before
             -- its addThread, leaving the stopped worker in the set. See
@@ -311,12 +314,18 @@ getFifoSVar mrun cfg = do
 -- XXX GHC: If instead of MonadAsync we use (MonadIO m, MonadBaseControl IO m)
 -- constraint we get a 2x perf regression. Need to look into that.
 
+-- The INLINABLE pragma is active only in phase 0, so that the SPECIALIZE rule
+-- is tried first. Otherwise GHC 9.14 may inline newInterleaveChannel at a call
+-- site with a known modifier function, and call the unspecialized
+-- getFifoSVar with dictionaries, which makes the stream evaluation 2x
+-- slower.
+
 -- | Create a new 'interleaved' style concurrent stream evaluation channel. The
 -- monad state used to run the stream actions is taken from the call site of
 -- newInterleaveChannel.
 --
 -- This is a low level API, use newChannel instead.
-{-# INLINABLE newInterleaveChannel #-}
+{-# INLINABLE [0] newInterleaveChannel #-}
 {-# SPECIALIZE newInterleaveChannel :: (Config -> Config) -> IO (Channel IO a) #-}
 newInterleaveChannel :: MonadAsync m =>
     (Config -> Config) -> m (Channel m a)

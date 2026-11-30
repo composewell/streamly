@@ -39,6 +39,7 @@ module Streamly.Internal.Data.Stream.Channel.Type
     , ordered
     , interleaved
     , boundThreads
+    , allowAuxiliary
 
     -- *** Diagnostics
     , inspect
@@ -53,6 +54,8 @@ module Streamly.Internal.Data.Stream.Channel.Type
     , OnStop (..)
     , onStop
     , getOnStop
+    , auxiliary
+    , getAuxiliary
 
     -- *** Get config
     , getMaxBuffer
@@ -65,6 +68,7 @@ module Streamly.Internal.Data.Stream.Channel.Type
     , StopCondition (..)
     , getStopCondition
     , getInterleaved
+    , getAllowAuxiliary
     , getCleanup
 
     -- ** Sending Worker Events
@@ -77,6 +81,11 @@ module Streamly.Internal.Data.Stream.Channel.Type
     -- ** Counting Streams
     , incrLiveStreams
     , decrLiveStreams
+    , decrMainStreams
+    , streamStoppedWith
+    , streamStopped
+    , startAuxiliary
+    , endAuxiliary
 
     -- ** Cleanup
     , channelDone
@@ -103,7 +112,8 @@ import Data.List (intersperse)
 import Data.Set (Set)
 import Streamly.Internal.Control.Concurrent (RunInIO)
 import Streamly.Internal.Data.Atomics
-    (Counter, atomicModifyIORefCAS, incrCounter_, readCounter)
+    ( Counter, atomicModifyIORefCAS, incrCounter, incrCounter_
+    , readCounter)
 import Streamly.Internal.Data.Channel.Dispatcher (dumpSVarStats)
 import Streamly.Internal.Data.Channel.Worker
     (sendYield, sendStop, sendEvent, sendException)
@@ -212,6 +222,20 @@ data Channel m a = Channel
     -- that finishes it. The dispatcher reads it without a lock, therefore,
     -- the limit is approximate.
     , liveStreams :: Counter
+
+    -- | Number of streams queued by 'enqueue', excluding the 'auxiliary'
+    -- streams, whose output has not been queued entirely. The channel is shut
+    -- down when it becomes 0. 'Nothing' if the 'allowAuxiliary' option is not
+    -- set.
+    --
+    -- The streams are counted when they are queued, but the configuration of a
+    -- stream is known only when it is evaluated. So an auxiliary stream
+    -- subtracts itself when it starts, and adds itself back when it ends as it
+    -- is subtracted like any other stream after that.
+    --
+    -- [LOCKING] Updated by the thread that enqueues a stream and by the
+    -- workers.
+    , mainStreams :: Maybe Counter
 
     -- | Tracks how many yields are remaining before the channel stops, used
     -- when the 'maxYields' or the 'promptStop' option is enabled. It is set
@@ -343,13 +367,13 @@ data Channel m a = Channel
     -- collected.
     , svarRef :: Maybe (IORef ())
 
-    -- | Set by 'shutdown', 'abort', a worker exception, and the cleanup. When
-    -- it is set no more workers are dispatched. The work loops do not read
-    -- it. When the channel has a 'remainingYields' counter, the counter is
-    -- set below zero at the same time, and a running worker stops at its
-    -- next yield and does not take another stream from the work queue.
-    -- Otherwise a running worker continues until the buffer is full or the
-    -- consumer kills it.
+    -- | Set by 'shutdown', 'abort', a worker exception, the end of the last
+    -- main stream, and the cleanup. When it is set no more workers are
+    -- dispatched. The work loops do not read it. When the channel has a
+    -- 'remainingYields' counter, the counter is set below zero at the same
+    -- time, and a running worker stops at its next yield and does not take
+    -- another stream from the work queue. Otherwise a running worker continues
+    -- until the buffer is full or the consumer kills it.
     --
     -- [LOCKING] Written by any thread, read without a lock.
     , channelStopping :: IORef Bool
@@ -423,6 +447,7 @@ data Config = Config
     , _ordered :: Bool
     , _interleaved :: Bool
     , _bound :: Bool
+    , _allowAuxiliary :: Bool
 
     -- XXX We can also use resource-t to release the channel. But that will
     -- require a MonadResource constraint. It is a bigger change, we can plan
@@ -461,6 +486,7 @@ defaultConfig = Config
     , _ordered = False
     , _interleaved = False
     , _bound = False
+    , _allowAuxiliary = False
     , _release = Nothing
     }
 
@@ -496,10 +522,10 @@ getYieldLimit = _yieldLimit
 
 -- | When 'True', a running worker stops at its next yield, and does not take
 -- another stream from the work queue, when the channel stops. The channel
--- stops on 'shutdown', 'abort', or an exception in a worker. When 'False', a
--- running worker continues until the buffer is full or the consumer kills it,
--- and it may take more streams from the work queue in the meantime. The
--- default value is 'False'.
+-- stops on 'shutdown', 'abort', an exception in a worker, or the end of the
+-- last main stream. When 'False', a running worker continues until the
+-- buffer is full or the consumer kills it, and it may take more streams from
+-- the work queue in the meantime. The default value is 'False'.
 --
 -- 'promptStop' 'True' is the same as 'maxYields' with an infinite limit: the
 -- workers check the yield limit at each yield, with the same performance
@@ -802,6 +828,22 @@ boundThreads flag st = st { _bound = flag }
 _getBound :: Config -> Bool
 _getBound = _bound
 
+-- | Allow 'auxiliary' streams on the channel. The default value is 'True'
+-- in 'parConcatMapWith' and 'parListWith', and 'False' in the other
+-- combinators.
+--
+-- When it is set, the channel counts the streams that are not 'auxiliary'
+-- streams, and stops when this count becomes 0. The count costs two atomic
+-- updates for each stream. Set it to 'False' to avoid the cost when no
+-- stream is 'auxiliary', e.g. when the streams use only 'onStop'. An
+-- 'auxiliary' stream on a channel without this option raises an exception.
+--
+allowAuxiliary :: Bool -> Config -> Config
+allowAuxiliary flag st = st { _allowAuxiliary = flag }
+
+getAllowAuxiliary :: Config -> Bool
+getAllowAuxiliary = _allowAuxiliary
+
 -- | A concurrent stream allocates worker threads to evaluates actions in the
 -- stream concurrently. When an exception (sync or async) occurs in the code
 -- outside the scope of the stream generation code, these workers need to be
@@ -902,14 +944,17 @@ data OnStop =
 -- | An abstract type for specifying the configuration of one of the streams
 -- evaluated by a 'Channel'. Use @StreamConfig -> StreamConfig@ modifier
 -- functions to modify the default configuration.
-newtype StreamConfig = StreamConfig
+data StreamConfig = StreamConfig
     { _onStop :: OnStop
+    , _auxiliary :: Bool
     }
 
--- | The default configuration: 'onStop' is 'Ignore'.
+-- | The default configuration: 'onStop' is 'Ignore' and 'auxiliary' is
+-- 'False'.
 defaultStreamConfig :: StreamConfig
 defaultStreamConfig = StreamConfig
     { _onStop = Ignore
+    , _auxiliary = False
     }
 
 -- | Specify what the 'Channel' does when the stream ends. The default is
@@ -928,6 +973,28 @@ onStop val cfg = cfg { _onStop = val }
 
 getOnStop :: StreamConfig -> OnStop
 getOnStop = _onStop
+
+-- | When 'True', the stream is marked as an auxiliary stream. When all the
+-- non-auxiliary streams end, the channel stops. The default value is 'False'.
+-- The channel must allow auxiliary streams, see 'allowAuxiliary'.
+--
+-- Use cases: an auxiliary timer, using @onStop Abort@, limits the time of
+-- multiple main streams; an auxiliary endless heartbeat stream, or a progress
+-- check stream or event source stream merging with the main streams.
+--
+-- An auxiliary stream is scheduled like any other stream. Without
+-- 'interleaved', the streams are not evaluated fairly in round-robin fashion.
+-- An endless auxiliary stream may keep the main streams from running, and then
+-- the channel does not end. A main stream may also keep an auxiliary stream
+-- from running. Use 'interleaved' for fair scheduling.
+--
+-- /Note:/ Not supported with 'ordered', the channel may not end.
+--
+auxiliary :: Bool -> StreamConfig -> StreamConfig
+auxiliary flag cfg = cfg { _auxiliary = flag }
+
+getAuxiliary :: StreamConfig -> Bool
+getAuxiliary = _auxiliary
 
 -------------------------------------------------------------------------------
 -- Initialization
@@ -1062,7 +1129,9 @@ yieldWith winfo chan =
 -- so that the count is never less than the number of streams in the queue.
 {-# INLINE incrLiveStreams #-}
 incrLiveStreams :: Channel m a -> IO ()
-incrLiveStreams chan = incrCounter_ 1 (liveStreams chan)
+incrLiveStreams chan = do
+    incrCounter_ 1 (liveStreams chan)
+    mapM_ (incrCounter_ 1) (mainStreams chan)
 
 -- | Called by a worker when a stream finishes, to remove it from
 -- 'liveStreams'.
@@ -1085,6 +1154,59 @@ stopWithEvent :: Channel m a -> ChildEvent a -> IO ()
 stopWithEvent chan ev = do
     setStopping chan
     void $ sendEvent (outputQueue chan) (outputDoorBell chan) ev
+
+-- | Decrement the 'mainStreams' counter. Stop the channel when it becomes 0.
+{-# NOINLINE decrMainCounter #-}
+decrMainCounter :: Channel m a -> Counter -> IO ()
+decrMainCounter chan counter = do
+    n <- incrCounter (-1) counter
+    when (n == 0) $ stopWithEvent chan ChildStopChannel
+
+-- | Called by a worker when all the output of a stream has been queued to the
+-- output queue. Shuts down the channel if no main streams are left.
+{-# INLINE decrMainStreams #-}
+decrMainStreams :: Channel m a -> IO ()
+decrMainStreams chan = mapM_ (decrMainCounter chan) (mainStreams chan)
+
+-- | Called by a worker when a stream ends. The action queues the last element
+-- of the stream to the output queue. 'liveStreams' is decremented before the
+-- action, so that the dispatcher does not count the stream when the element
+-- wakes up the consumer. 'mainStreams' is decremented after the action,
+-- because the event that stops the channel must be queued after the element.
+{-# INLINE streamStoppedWith #-}
+streamStoppedWith :: Channel m a -> IO b -> IO b
+streamStoppedWith chan action = do
+    decrLiveStreams chan
+    r <- action
+    decrMainStreams chan
+    return r
+
+-- | Called by a worker when a stream ends without an element to be queued.
+{-# INLINE streamStopped #-}
+streamStopped :: Channel m a -> IO ()
+streamStopped chan = streamStoppedWith chan (return ())
+
+-- | Called at the start of an auxiliary stream. 'enqueue' counted the stream
+-- in 'mainStreams' before its configuration was known, so remove it. If
+-- all the main streams have already ended, the count becomes 0 and the
+-- channel stops.
+--
+-- Raise an exception if the channel was not created with 'allowAuxiliary'.
+{-# INLINE startAuxiliary #-}
+startAuxiliary :: MonadIO m => Channel m a -> m ()
+startAuxiliary chan =
+    case mainStreams chan of
+        Just counter -> liftIO $ decrMainCounter chan counter
+        Nothing ->
+            error "auxiliary: the channel was not created with allowAuxiliary"
+
+-- | Called at the end of an auxiliary stream, before its stop is processed.
+-- Add the stream back to 'mainStreams', because the worker calls
+-- 'decrMainStreams' for every stream that stops.
+{-# INLINE endAuxiliary #-}
+endAuxiliary :: MonadIO m => Channel m a -> m ()
+endAuxiliary chan =
+    liftIO $ mapM_ (incrCounter_ 1) (mainStreams chan)
 
 -- | Send a 'ChildStop' event to the channel, used when the worker stops
 -- yielding and exits. The final update of the collected latency stats in

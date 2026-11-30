@@ -19,6 +19,7 @@ module Streamly.Internal.Data.Atomics
     , newCounter
     , readCounter
     , incrCounter_
+    , incrCounter
     )
 where
 
@@ -83,6 +84,11 @@ readCounter (Counter c) = C.readCounter c
 incrCounter_ :: Int -> Counter -> IO ()
 incrCounter_ n (Counter c) = C.incrCounter_ n c
 
+-- | Add the given value to the counter atomically, returns the new value.
+{-# INLINE incrCounter #-}
+incrCounter :: Int -> Counter -> IO Int
+incrCounter n (Counter c) = C.incrCounter n c
+
 #else
 
 {-# INLINE atomicModifyIORefCAS #-}
@@ -114,5 +120,9 @@ readCounter (Counter ref) = readIORef ref
 {-# INLINE incrCounter_ #-}
 incrCounter_ :: Int -> Counter -> IO ()
 incrCounter_ n (Counter ref) = modifyIORef' ref (+ n)
+
+{-# INLINE incrCounter #-}
+incrCounter :: Int -> Counter -> IO Int
+incrCounter n (Counter ref) = modifyIORef' ref (+ n) >> readIORef ref
 
 #endif

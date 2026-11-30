@@ -82,7 +82,7 @@ workLoopLIFO qref sv winfo = run
 
     where
 
-    stop = liftIO (decrLiveStreams sv) >> return Continue
+    stop = liftIO (streamStopped sv) >> return Continue
 
     run = do
         work <- dequeue qref
@@ -113,8 +113,7 @@ workLoopLIFO qref sv winfo = run
         where
 
         single a = do
-            liftIO $ decrLiveStreams sv
-            res <- liftIO $ yieldWith winfo sv a
+            res <- liftIO $ streamStoppedWith sv (yieldWith winfo sv a)
             return $ if res then Continue else Suspend
 
         yieldk a r = do
@@ -143,7 +142,7 @@ workLoopLIFOLimited qref sv winfo = run
     where
 
     incrContinue = do
-        liftIO $ decrLiveStreams sv
+        liftIO $ streamStopped sv
         liftIO (incrementYieldLimit (remainingYields sv)) >> return Continue
 
     run = do
@@ -183,8 +182,7 @@ workLoopLIFOLimited qref sv winfo = run
         where
 
         single a = do
-            liftIO $ decrLiveStreams sv
-            res <- liftIO $ yieldWith winfo sv a
+            res <- liftIO $ streamStoppedWith sv (yieldWith winfo sv a)
             return $ if res then Continue else Suspend
 
         -- XXX can we pass on the yield limit downstream to limit the
@@ -569,8 +567,7 @@ processHeap q heap sv winfo entry sno stopping = loopHeap sno entry
     -- only in yield continuation where we may have a remaining stream to be
     -- pushed on the heap.
     singleStreamFromHeap seqNo a = do
-        liftIO $ decrLiveStreams sv
-        void $ liftIO $ yieldWith winfo sv a
+        void $ liftIO $ streamStoppedWith sv (yieldWith winfo sv a)
         nextHeap seqNo
 
     yieldStreamFromHeap seqNo a r = do
@@ -597,7 +594,7 @@ processHeap q heap sv winfo entry sno stopping = loopHeap sno entry
         if continue && not chanStopping
         then do
             let stopk = do
-                  liftIO $ decrLiveStreams sv
+                  liftIO $ streamStopped sv
                   liftIO (incrementYieldLimit (remainingYields sv))
                   nextHeap seqNo
             K.foldStreamShared undefined
@@ -655,6 +652,9 @@ processHeap q heap sv winfo entry sno stopping = loopHeap sno entry
                     $ liftIO
                     $ sendEvent
                         (outputQueue sv) (outputDoorBell sv) (ChildYield a)
+                -- 'decrLiveStreams' was called when the element was put on
+                -- the heap. See 'streamStoppedWith' for the order.
+                liftIO $ decrMainStreams sv
                 nextHeap seqNo
             AheadEntryStream (RunInIO runin, Just a, r) -> do
                 let
@@ -729,7 +729,7 @@ processWithoutToken
 processWithoutToken q heap sv winfo m seqNo = do
     -- we have already decremented the yield limit for m
     let stopk = do
-            liftIO $ decrLiveStreams sv
+            liftIO $ streamStopped sv
             liftIO (incrementYieldLimit (remainingYields sv))
             -- If the stream stops without yielding anything, and we do not put
             -- anything on heap, but if heap was waiting for this seq number
@@ -749,6 +749,9 @@ processWithoutToken q heap sv winfo m seqNo = do
                     runIn <- askRunInIO
                     toHeap $ AheadEntryStream (runIn, Just a, r))
                 (\a -> do
+                    -- 'decrMainStreams' is called when the element is moved
+                    -- from the heap to the output queue. See
+                    -- 'streamStoppedWith' for the order.
                     liftIO $ decrLiveStreams sv
                     toHeap $ AheadEntryPure a)
                 stopk
@@ -827,7 +830,7 @@ processWithToken q heap sv winfo action sno = do
     -- Note, we enter this function with yield limit already decremented
     -- XXX deduplicate stop in all invocations
     let stopk = do
-            liftIO $ decrLiveStreams sv
+            liftIO $ streamStopped sv
             liftIO (incrementYieldLimit (remainingYields sv))
             return $ TokenContinue (sno + 1)
         mrun = runInIO $ svarMrun sv
@@ -846,8 +849,7 @@ processWithToken q heap sv winfo action sno = do
     where
 
     singleOutput seqNo a = do
-        liftIO $ decrLiveStreams sv
-        continue <- liftIO $ yieldWith winfo sv a
+        continue <- liftIO $ streamStoppedWith sv (yieldWith winfo sv a)
         if continue
         then return $ TokenContinue (seqNo + 1)
         else do
@@ -863,7 +865,7 @@ processWithToken q heap sv winfo action sno = do
         if continue && yieldLimitOk
         then do
             let stopk = do
-                    liftIO $ decrLiveStreams sv
+                    liftIO $ streamStopped sv
                     liftIO (incrementYieldLimit (remainingYields sv))
                     return $ TokenContinue (seqNo + 1)
             K.foldStreamShared undefined
@@ -901,7 +903,7 @@ processWithToken q heap sv winfo action sno = do
                 Nothing -> preExit >> workLoopAhead q heap sv winfo
                 Just m -> do
                     let stopk = do
-                            liftIO $ decrLiveStreams sv
+                            liftIO $ streamStopped sv
                             liftIO (incrementYieldLimit (remainingYields sv))
                             return $ TokenContinue (nextSeqNo + 1)
                         mrun = runInIO $ svarMrun sv
@@ -1020,6 +1022,10 @@ getLifoSVar mrun cfg = do
             Just x -> Just <$> newIORef x
     stoppingRef <- newIORef False
     stoppedMVar <- newMVar False
+    mainCount <-
+        if getAllowAuxiliary cfg
+        then Just <$> newCounter 0
+        else return Nothing
     rateInfo <- newRateInfo cfg
 
     stats <- newSVarStats
@@ -1094,6 +1100,7 @@ getLifoSVar mrun cfg = do
             , svarMrun         = mrun
             , workerCount      = active
             , liveStreams      = live
+            , mainStreams = mainCount
             -- addThread/delThread are not safe in eager mode: workers also
             -- dispatch workers, so the delThread for a worker can run before
             -- its addThread, leaving the stopped worker in the set. See
@@ -1173,12 +1180,18 @@ getLifoSVar mrun cfg = do
         (xs, _) <- readIORef q
         return $ null xs
 
+-- The INLINABLE pragma is active only in phase 0, so that the SPECIALIZE rule
+-- is tried first. Otherwise GHC 9.14 may inline newAppendChannel at a call
+-- site with a known modifier function, and call the unspecialized
+-- getLifoSVar with dictionaries, which makes the stream evaluation 2x
+-- slower.
+
 -- | Create a new async style concurrent stream evaluation channel. The monad
 -- state used to run the stream actions is taken from the call site of
 -- newAppendChannel.
 --
 -- This is a low level API, use newChannel instead.
-{-# INLINABLE newAppendChannel #-}
+{-# INLINABLE [0] newAppendChannel #-}
 {-# SPECIALIZE newAppendChannel :: (Config -> Config) -> IO (Channel IO a) #-}
 newAppendChannel :: MonadRunInIO m => (Config -> Config) -> m (Channel m a)
 newAppendChannel modifier = do
