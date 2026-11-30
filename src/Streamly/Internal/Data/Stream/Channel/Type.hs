@@ -79,10 +79,10 @@ module Streamly.Internal.Data.Stream.Channel.Type
     )
 where
 
-import Control.Concurrent (ThreadId, throwTo, takeMVar, putMVar)
-import Control.Concurrent.MVar (MVar)
+import Control.Concurrent (ThreadId, throwTo, takeMVar)
+import Control.Concurrent.MVar (MVar, modifyMVar_)
 import Control.Exception (SomeException(..))
-import Control.Monad (void, when)
+import Control.Monad (unless, void, when)
 import Control.Monad.IO.Class (MonadIO(..))
 import Data.Int (Int64)
 import Data.IORef (IORef, newIORef, atomicWriteIORef, writeIORef)
@@ -210,8 +210,10 @@ data Channel m a = Channel
 
     -- XXX We make this isChannelDone which should not include isQueueDone.
     --
-    -- | Determine if there is no more work to do. When 'maxYields' is set for
-    -- the channel we may be done even if the work queue still has work.
+    -- | Determine if there is no more work to do: the work queue is empty
+    -- and, for ordered streams, the reordering heap is empty. When
+    -- 'maxYields' is set, the work is also done when the yield limit is
+    -- reached, even if the work queue still has work.
     , isWorkDone :: IO Bool
 
     -- | Rate control information for the channel used when 'rate' control is
@@ -262,9 +264,6 @@ data Channel m a = Channel
     -- information and communicate it to the channel.
     , workLoop :: Maybe WorkerInfo -> m ()
 
-    , channelStopping :: IORef Bool
-    , channelStopped :: MVar Bool
-
     ---------------------------------------------------------------------------
     -- Worker thread accounting
     ---------------------------------------------------------------------------
@@ -309,6 +308,15 @@ data Channel m a = Channel
     -- | A weak IORef to call a cleanup function when the channel is garbage
     -- collected.
     , svarRef :: Maybe (IORef ())
+
+    -- | Set to 'True' when 'cleanupChan' starts. 'forkWorker' does not fork
+    -- new workers after that.
+    , channelStopping :: IORef Bool
+
+    -- | 'True' after 'cleanupChan' has finished. 'cleanupChan' takes the
+    -- 'MVar' while it runs, so only one caller runs the cleanup and the other
+    -- callers wait until it finishes.
+    , channelStopped :: MVar Bool
 
     ---------------------------------------------------------------------------
     -- Channel Stats --
@@ -868,18 +876,19 @@ channelDone chan reason = do
 -- XXX Handle ThreadAbort while this is running?
 
 -- | Never called from a worker thread. This can be called multiple times and
--- only one will succeed others will block until it finishes.
+-- only one will succeed others will block until it finishes. If it is
+-- interrupted by an exception the next call does the cleanup.
 --
 cleanupChan :: Channel m a -> String -> IO ()
-cleanupChan chan reason = do
-    stopped <- takeMVar (channelStopped chan)
-    when (not stopped) $ do
-        -- putStrLn "cleanupChan: START"
-        atomicWriteIORef (channelStopping chan) True
-        go
-        channelDone chan reason
-        putMVar (channelStopped chan) True
-        -- putStrLn "cleanupChan: DONE"
+cleanupChan chan reason =
+    modifyMVar_ (channelStopped chan) $ \stopped -> do
+        unless stopped $ do
+            -- putStrLn "cleanupChan: START"
+            atomicWriteIORef (channelStopping chan) True
+            go
+            channelDone chan reason
+            -- putStrLn "cleanupChan: DONE"
+        return True
 
     where
 

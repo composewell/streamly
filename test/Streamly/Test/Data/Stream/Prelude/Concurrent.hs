@@ -20,6 +20,7 @@ import Data.Maybe ( isJust, fromJust )
 import Data.Word (Word8)
 import Streamly.Data.Stream (Stream)
 import Streamly.Internal.Data.Atomics (readCounter)
+import System.Timeout (timeout)
 import Test.Hspec.QuickCheck
 import Test.QuickCheck (Testable, Property, choose, forAll)
 import Test.QuickCheck.Monadic (monadicIO, run)
@@ -344,6 +345,12 @@ maxYieldsLimit cfg = do
             (Stream.fromList [[1, 2, 3], [4, 5, 6 :: Int]])
     length xs `shouldBe` 4
 
+-- | Cleaning up a channel that is already cleaned up does nothing.
+cleanupRepeated :: IO (Maybe ())
+cleanupRepeated = do
+    chan <- Async.newChannel id :: IO (Async.Channel IO Int)
+    timeout 5000000 $ mapM_ (Async.cleanupChan chan) ["1", "2", "3", "4"]
+
 main :: IO ()
 main = hspec
   $ H.parallel
@@ -360,6 +367,9 @@ main = hspec
         it "maxYields ordered" $
             pendingWith "ordered streams can yield more than maxYields"
         it "maxYields eager" $ maxYieldsLimit (Async.eager True)
+
+        it "channel cleanup can be repeated"
+            $ cleanupRepeated `shouldReturn` Just ()
 
         describe "live stream count balances"
             $ makeSpec
