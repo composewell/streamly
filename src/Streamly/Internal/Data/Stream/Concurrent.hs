@@ -52,6 +52,7 @@ module Streamly.Internal.Data.Stream.Concurrent
     , parListEagerFst
     , parListEagerMin
     , parList
+    , parListWith
 
     -- ** Stream of streams
     -- *** Apply
@@ -61,6 +62,7 @@ module Streamly.Internal.Data.Stream.Concurrent
     -- | Shares a single channel across many streams.
     , parConcat
     , parConcatMap
+    , parConcatMapWith
     , parMergeMap
 
     -- *** ConcatIterate
@@ -348,6 +350,46 @@ parConcatMap modifier f stream =
         $ parConcatMapK
             modifier (Stream.toStreamK . f) (Stream.toStreamK stream)
 
+-- | Like 'parConcatMap' but with a configuration for each stream, in addition
+-- to the configuration of the channel. The configuration of a stream is
+-- computed from the input element that generates the stream.
+--
+-- The 'stopWhen' option of the channel determines the default value of
+-- 'onStop' for each stream, it is used for a stream that does not specify
+-- 'onStop'.
+--
+-- Definition:
+--
+-- >>> parConcatMap modifier = Stream.parConcatMapWith modifier (const id)
+--
+-- Example, stop as soon as the stream generated from the element 2 ends:
+--
+-- >>> gen n = Stream.fromEffect (delay n)
+-- >>> onEnd n = if n == 2 then Stream.onStop Stream.Shutdown else id
+-- >>> input = Stream.fromList [4,2,1]
+-- >>> Stream.fold Fold.toList $ Stream.parConcatMapWith (Stream.eager True) onEnd gen input
+-- 1 sec
+-- 2 sec
+-- [1,2]
+--
+-- /Pre-release/
+{-# INLINE parConcatMapWith #-}
+parConcatMapWith :: MonadAsync m =>
+       (Config -> Config) -- ^ Channel config
+    -> (a -> StreamConfig -> StreamConfig) -- ^ Stream config
+    -> (a -> Stream m b)
+    -> Stream m a
+    -> Stream m b
+parConcatMapWith modifier streamModifier f stream =
+    Stream.fromStreamK
+        $ withChannelK cfg (Stream.toStreamK stream)
+        $ \chan ->
+            chanConcatMapWithK cfg chan streamModifier (Stream.toStreamK . f)
+
+    where
+
+    cfg = modifier
+
 -- | Same as 'mergeMapWith interleave' but concurrent.
 --
 -- /Unimplemented/
@@ -379,6 +421,27 @@ parConcat modifier = parConcatMap modifier id
 {-# INLINE parList #-}
 parList :: MonadAsync m => (Config -> Config) -> [Stream m a] -> Stream m a
 parList modifier = parConcat modifier . Stream.fromList
+
+-- | Like 'parList' but with a configuration for each stream, see
+-- 'parConcatMapWith'.
+--
+-- >>> parListWith modifier = Stream.parConcatMapWith modifier fst snd . Stream.fromList
+--
+-- Example, stop the evaluation of a stream after an interval:
+--
+-- >>> timer d = Stream.before (threadDelay d) Stream.nil
+-- >>> cfg = Stream.eager True . Stream.interleaved True
+-- >>> takeFor d xs = Stream.parListWith cfg [(Stream.onStop Stream.Shutdown, xs), (Stream.onStop Stream.Abort, timer d)]
+-- >>> Stream.fold Fold.toList $ takeFor 1500000 $ Stream.fromList [1..3 :: Int]
+-- [1,2,3]
+--
+-- /Pre-release/
+{-# INLINE parListWith #-}
+parListWith :: MonadAsync m =>
+       (Config -> Config)
+    -> [(StreamConfig -> StreamConfig, Stream m a)]
+    -> Stream m a
+parListWith modifier = parConcatMapWith modifier fst snd . Stream.fromList
 
 -- | Like 'concat' but works on a list of streams.
 --

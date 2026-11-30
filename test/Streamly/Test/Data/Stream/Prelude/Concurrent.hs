@@ -9,12 +9,15 @@
 
 module Streamly.Test.Data.Stream.Prelude.Concurrent (main) where
 
-import Control.Concurrent (threadDelay)
+import Control.Concurrent
+    ( forkIO, newChan, newEmptyMVar, putMVar, readChan, readMVar, takeMVar
+    , threadDelay, writeChan)
 import Control.Exception (Exception, try)
 import Control.Monad (replicateM, when)
 import Control.Monad.Catch (throwM)
 import Data.Function ( (&) )
-import Data.IORef (atomicModifyIORef', newIORef, readIORef, writeIORef)
+import Data.IORef
+    (atomicModifyIORef', modifyIORef, newIORef, readIORef, writeIORef)
 import Data.List (sort)
 import Data.Maybe ( isJust, fromJust )
 import Data.Word (Word8)
@@ -433,6 +436,180 @@ cleanupRepeated = do
     chan <- Async.newChannel id :: IO (Async.Channel IO Int)
     timeout 5000000 $ mapM_ (Async.cleanupChan chan) ["1", "2", "3", "4"]
 
+-- The streams that never end on their own must be ended by 'onStop', so we use
+-- a timeout. The time is long enough to never expire otherwise.
+toListTimeout :: Stream IO a -> IO (Maybe [a])
+toListTimeout = timeout 10000000 . Stream.toList
+
+-- Yields an element, signals that it has done so, and then never ends.
+blocked :: a -> IO () -> Stream IO a
+blocked x done =
+    Stream.append
+        (Stream.fromPure x)
+        (Stream.fromEffect (done >> threadDelay maxBound >> return x))
+
+-- | A stream other than the first one ends the channel, the elements generated
+-- earlier are yielded.
+onStopShutdown :: (Async.Config -> Async.Config) -> IO (Maybe [Int])
+onStopShutdown cfg = do
+    ready <- newEmptyMVar
+    fmap sort <$> toListTimeout (Async.parListWith (Async.eager True . cfg)
+        [ (id, blocked 1 (putMVar ready ()))
+        , ( Async.onStop Async.Shutdown
+          , Stream.fromEffect (takeMVar ready >> return 2)
+          )
+        ])
+
+-- | Returns the elements yielded. The consumer blocks on the first element
+-- until the buffer has the rest of the elements and the channel has been
+-- stopped.
+onStopBuffered :: Async.OnStop -> IO (Maybe [Int])
+onStopBuffered action = do
+    full <- newEmptyMVar
+    toListTimeout
+        $ Stream.mapM
+            (\x -> do
+                -- The other stream ends immediately after "full" is set
+                _ <- readMVar full
+                threadDelay 200000
+                return x
+            )
+        $ Async.parListWith (Async.eager True)
+            [ (id, blockedAfter full)
+            , (Async.onStop action, Stream.before (readMVar full) Stream.nil)
+            ]
+
+    where
+
+    blockedAfter full =
+        Stream.append
+            (Stream.fromList [1..9])
+            (blocked 10 (putMVar full ()))
+
+-- | One stream yields 10 elements and the consumer takes 30 ms per element.
+-- Another stream stops the channel 20 ms after the first stream has yielded
+-- all its elements, before the consumer has taken them. In interleaved mode
+-- the first stream may take longer than 20 ms to yield all the elements, for
+-- example on Windows where a 1 ms delay can take 15 ms, so the stopping stream
+-- waits for it. The other 1000 streams take 1 ms each and end without an
+-- element. With 'promptStop', no more of them must be started after the stop.
+-- Without it they run until the consumer reaches the stop event, about 280 ms
+-- later.
+onStopNoMoreStreams ::
+    (Async.Config -> Async.Config) -> Async.OnStop -> IO Bool
+onStopNoMoreStreams f action = do
+    count <- newIORef (0 :: Int)
+    atStop <- newEmptyMVar
+    yielded <- newEmptyMVar
+    let incr = atomicModifyIORef' count (\n -> (n + 1, ()))
+        noOutput = (id, Stream.before (threadDelay 1000 >> incr) Stream.nil)
+        elems =
+            Stream.append
+                (Stream.fromList [1..10 :: Int])
+                (Stream.nilM (putMVar yielded ()))
+        stopper =
+            ( Async.onStop action
+            , Stream.before
+                (readMVar yielded
+                    >> threadDelay 20000
+                    >> readIORef count
+                    >>= putMVar atStop)
+                Stream.nil
+            )
+        cfg = f . Async.promptStop True . Async.eager True . Async.maxThreads 3
+    r <- toListTimeout
+        $ Stream.mapM (\x -> threadDelay 30000 >> return x)
+        $ Async.parListWith cfg
+        $ (id, elems) : stopper : replicate 1000 noOutput
+    -- Give the streams that were not stopped the time to run.
+    threadDelay 50000
+    n0 <- takeMVar atStop
+    n <- readIORef count
+    -- Each worker may finish the stream it is running when the channel stops.
+    return $ r == Just [1..10] && n - n0 <= 3
+
+-- | One stream yields an element every 1 ms and the consumer takes 10 ms per
+-- element. Another stream stops the channel after 20 ms, before the consumer
+-- has taken the elements. With 'promptStop' the first stream must stop at its
+-- next yield. Without it the stream runs until the consumer reaches the stop
+-- event, about 180 ms later.
+onStopNextYield :: (Async.Config -> Async.Config) -> Async.OnStop -> IO Bool
+onStopNextYield f action = do
+    count <- newIORef (0 :: Int)
+    atStop <- newEmptyMVar
+    let incr = atomicModifyIORef' count (\n -> (n + 1, ()))
+        endless =
+            ( id
+            , Stream.mapM (\x -> threadDelay 1000 >> incr >> return x)
+                $ Stream.enumerateFrom (1 :: Int)
+            )
+        stopper =
+            ( Async.onStop action
+            , Stream.before
+                (threadDelay 20000 >> readIORef count >>= putMVar atStop)
+                Stream.nil
+            )
+        cfg = f . Async.promptStop True . Async.eager True
+    r <- toListTimeout
+        $ Stream.mapM (\x -> threadDelay 10000 >> return x)
+        $ Async.parListWith cfg [endless, stopper]
+    -- Give the stream the time to run if it was not stopped.
+    threadDelay 50000
+    n0 <- takeMVar atStop
+    n <- readIORef count
+    -- The element being generated at the stop may complete, and one more may
+    -- start before the stop takes effect.
+    return $ case r of
+        Just xs -> xs == [1..length xs] && n - n0 <= 2
+        Nothing -> False
+
+-- | The streams that do not specify onStop use the stopWhen option.
+onStopDefault :: Async.StopWhen -> Bool -> IO (Maybe [Int])
+onStopDefault cond firstEnds = do
+    ready <- newEmptyMVar
+    let endless = (id, blocked 1 (putMVar ready ()))
+        ending = (id, Stream.fromEffect (takeMVar ready >> return 2))
+    fmap sort <$> toListTimeout
+        (Async.parListWith
+            (Async.eager True . Async.stopWhen cond)
+            (if firstEnds then [ending, endless] else [endless, ending]))
+
+-- | The stream that ends the channel does not do so if it raises an exception.
+onStopException :: Async.OnStop -> IO (Maybe (Either ExampleException [Int]))
+onStopException action =
+    timeout 10000000 $ try $ Stream.toList $ Async.parListWith
+        (Async.eager True)
+        [ (id, blocked 1 (return ()))
+        , (Async.onStop action, Stream.fromEffect (throwM (ExampleException "E")))
+        ]
+
+-- | Streams are added to a queue while the output is being consumed. The
+-- output does not end when there are no streams.
+streamQueue :: IO (Maybe ([Int], Int))
+streamQueue = timeout 10000000 $ do
+    q <- newChan
+    n <- newIORef 0
+    let next _ = fmap (\x -> (x, ())) <$> readChan q
+        add = writeChan q . Just . (id,)
+        out =
+            Async.parConcatMapWith
+                (Async.eager True . Async.interleaved True)
+                fst
+                snd
+                (Stream.unfoldrM next ())
+    _ <- forkIO $ do
+        add (Stream.fromPure 1)
+        threadDelay 50000
+        modifyIORef n (+ 1)
+        add (Stream.fromList [2, 3])
+        threadDelay 50000
+        modifyIORef n (+ 1)
+        add (Stream.mapM (\x -> threadDelay 50000 >> return x)
+                (Stream.fromPure 4))
+        writeChan q Nothing
+    xs <- Stream.toList out
+    (xs,) <$> readIORef n
+
 main :: IO ()
 main = hspec
   $ H.parallel
@@ -452,6 +629,53 @@ main = hspec
 
         it "channel cleanup can be repeated"
             $ cleanupRepeated `shouldReturn` Just ()
+
+        describe "per stream config" $ do
+            asyncSpec $
+                let f cfg =
+                        Async.parConcatMapWith cfg (const id) Stream.fromList
+                            . Stream.fromList
+                 in \cfg -> it "parConcatMapWith" $
+                        (sort <$> Stream.toList (f cfg [[1..10], [], [11]]))
+                            `shouldReturn` [1..11 :: Int]
+            it "Shutdown" $ onStopShutdown id `shouldReturn` Just [1,2]
+            it "Shutdown maxBuffer 2"
+                $ onStopShutdown (Async.maxBuffer 2) `shouldReturn` Just [1,2]
+            it "Shutdown interleaved"
+                $ onStopShutdown (Async.interleaved True)
+                    `shouldReturn` Just [1,2]
+            it "Shutdown yields the buffer"
+                $ onStopBuffered Async.Shutdown `shouldReturn` Just [1..10]
+            it "Abort yields the buffer"
+                $ onStopBuffered Async.Abort `shouldReturn` Just [1..10]
+            describe "promptStop" $ makeSpec
+                [ ("default", id)
+                , ("interleaved", Async.interleaved True)
+                , ("ordered", Async.ordered True)
+                ] $ \f -> do
+                it "Shutdown starts no more streams"
+                    $ onStopNoMoreStreams f Async.Shutdown `shouldReturn` True
+                it "Abort starts no more streams"
+                    $ onStopNoMoreStreams f Async.Abort `shouldReturn` True
+                it "Shutdown stops at the next yield"
+                    $ onStopNextYield f Async.Shutdown `shouldReturn` True
+                it "Abort stops at the next yield"
+                    $ onStopNextYield f Async.Abort `shouldReturn` True
+            it "FirstStops by default"
+                $ onStopDefault Async.FirstStops True
+                    `shouldReturn` Just [1,2]
+            it "AnyStops by default"
+                $ onStopDefault Async.AnyStops False
+                    `shouldReturn` Just [1,2]
+            it "Shutdown with exception"
+                $ onStopException Async.Shutdown
+                    `shouldReturn` Just (Left (ExampleException "E"))
+            it "Abort with exception"
+                $ onStopException Async.Abort
+                    `shouldReturn` Just (Left (ExampleException "E"))
+
+        it "queue of streams"
+            $ streamQueue `shouldReturn` Just ([1,2,3,4], 2)
 
         describe "live stream count balances"
             $ makeSpec

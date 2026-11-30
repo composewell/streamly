@@ -536,6 +536,9 @@ getMaxThreads = _threadsHigh
 -- A value of 0 resets the buffer size to default, a negative value means
 -- there is no limit. The default value is 1500.
 --
+-- Each active worker reserves one slot in the buffer, even if it is blocked,
+-- so the number of workers is limited to 'maxBuffer' as well as 'maxThreads'.
+--
 -- The consumer removes all the available results from the buffer at once and
 -- then processes them one at a time, while the workers may fill the buffer
 -- again. Therefore, up to twice 'maxBuffer' results may be evaluated ahead of
