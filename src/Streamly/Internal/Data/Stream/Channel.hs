@@ -19,6 +19,7 @@ module Streamly.Internal.Data.Stream.Channel
     , module Streamly.Internal.Data.Stream.Channel.Dispatcher
     , module Streamly.Internal.Data.Stream.Channel.Consumer
     , module Streamly.Internal.Data.Stream.Channel.Operations
+    , chanConcatMapWithK
     , chanConcatMapK
 
     -- ** Evaluation
@@ -156,20 +157,17 @@ parConcatMapChanKAll chan f stream =
     in K.concatMapEffect (`run` stream) (mkEnqueue chan run)
     -- K.parConcatMap (_appendWithChanK chan) f stream
 
-{-# INLINE parConcatMapChanKAny #-}
-parConcatMapChanKAny :: MonadAsync m =>
-    Channel m b -> (a -> K.StreamK m b) -> K.StreamK m a -> K.StreamK m b
-parConcatMapChanKAny chan f stream =
-   let done = K.nilM (shutdown chan)
-       run q = concatMapHeadK q (\x -> K.append (f x) done)
-    in K.concatMapEffect (`run` stream) (mkEnqueue chan run)
-
+-- | Like 'parConcatMapChanKAll' but uses a different function for the first
+-- element.
 {-# INLINE parConcatMapChanKFirst #-}
 parConcatMapChanKFirst :: MonadAsync m =>
-    Channel m b -> (a -> K.StreamK m b) -> K.StreamK m a -> K.StreamK m b
-parConcatMapChanKFirst chan f stream =
-   let done = K.nilM (shutdown chan)
-       run q = concatMapHeadK q f
+       Channel m b
+    -> (a -> K.StreamK m b) -- ^ Used for the first element
+    -> (a -> K.StreamK m b) -- ^ Used for the rest
+    -> K.StreamK m a
+    -> K.StreamK m b
+parConcatMapChanKFirst chan f1 f stream =
+   let run q = concatMapHeadK q f
     in K.concatEffect $ do
         res <- K.uncons stream
         case res of
@@ -177,7 +175,42 @@ parConcatMapChanKFirst chan f stream =
             Just (h, t) -> do
                 q <- mkEnqueue chan run
                 q t
-                return $ K.append (f h) done
+                return $ f1 h
+
+-- | Act on the channel when the stream ends.
+{-# INLINE withOnStop #-}
+withOnStop :: MonadAsync m =>
+    Channel m a -> OnStop -> K.StreamK m a -> K.StreamK m a
+withOnStop chan action stream =
+    case action of
+        Ignore -> stream
+        Shutdown -> K.append stream (K.nilM (shutdown chan))
+        Abort -> K.append stream (K.nilM (abort chan))
+
+-- | Like 'chanConcatMapK' but with a configuration for each stream, computed
+-- from the element that generates the stream. The 'stopWhen' option determines
+-- the default value of 'onStop' for each stream.
+{-# INLINE chanConcatMapWithK #-}
+chanConcatMapWithK :: MonadAsync m =>
+       (Config -> Config)
+    -> Channel m b
+    -> (a -> StreamConfig -> StreamConfig)
+    -> (a -> K.StreamK m b)
+    -> K.StreamK m a
+    -> K.StreamK m b
+chanConcatMapWithK modifier chan streamModifier f stream =
+    case getStopWhen (modifier defaultConfig) of
+        AllStop -> parConcatMapChanKAll chan (g id) stream
+        FirstStops ->
+            parConcatMapChanKFirst chan (g (onStop Shutdown)) (g id) stream
+        AnyStops -> parConcatMapChanKAll chan (g (onStop Shutdown)) stream
+
+    where
+
+    {-# INLINE g #-}
+    g setDefault x =
+        let cfg = streamModifier x (setDefault defaultStreamConfig)
+         in withOnStop chan (getOnStop cfg) (f x)
 
 -- | Make a concurrent stream evaluator from a stream, to be used in
 -- 'withChannelK' or 'toChannelK'. Maps a stream generation function on each
@@ -205,9 +238,4 @@ chanConcatMapK :: MonadAsync m =>
     -> (a -> K.StreamK m b)
     -> K.StreamK m a
     -> K.StreamK m b
-chanConcatMapK modifier chan f stream = do
-        let cfg = modifier defaultConfig
-        case getStopWhen cfg of
-            AllStop -> parConcatMapChanKAll chan f stream
-            FirstStops -> parConcatMapChanKFirst chan f stream
-            AnyStops -> parConcatMapChanKAny chan f stream
+chanConcatMapK modifier chan = chanConcatMapWithK modifier chan (const id)

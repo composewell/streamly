@@ -49,6 +49,13 @@ module Streamly.Internal.Data.Stream.Channel.Type
     , useAcquire
     , clearAcquire
 
+    -- ** Stream Configuration
+    , StreamConfig
+    , defaultStreamConfig
+    , OnStop (..)
+    , onStop
+    , getOnStop
+
     -- *** Get config
     , getMaxBuffer
     , getMaxThreads
@@ -674,6 +681,10 @@ getEagerDispatch st =
         DispatchEager -> True
         _ -> False
 
+-- XXX Can be deprecated, 'onStop' is more general. 'AnyStops' is equivalent to
+-- using 'Shutdown' for each stream, and 'FirstStops' to using 'Shutdown' for
+-- the first stream.
+
 -- | Specify when the 'Channel' should stop.
 stopWhen :: StopWhen -> Config -> Config
 stopWhen cond st = st { _stopWhen = cond }
@@ -795,6 +806,80 @@ clearAcquire cfg = cfg { _release = Nothing }
 
 getCleanup :: Config -> Maybe (IO () -> IO ())
 getCleanup = _release
+
+-------------------------------------------------------------------------------
+-- Stream Config
+-------------------------------------------------------------------------------
+
+-- | Specifies what the 'Channel' does when one of its streams ends. It does not
+-- apply to a stream that ends with an exception, the exception is raised in the
+-- output stream in all cases.
+data OnStop =
+      Ignore   -- ^ Keep evaluating the other streams. This is the default.
+    | Shutdown -- ^ Stop all streams, yield the output in the buffer and end
+               -- the output stream after all the workers have stopped.
+    | Abort    -- ^ Like 'Shutdown' but the output stream does not wait for
+               -- the workers to stop.
+    deriving (Eq, Show)
+
+-- XXX Possible StreamConfig options. An option belongs here only if it needs
+-- the channel: 'onStop' calls shutdown or abort on the channel, 'auxiliary'
+-- changes the count of main streams. If wrapping the stream before
+-- adding it has the same effect, the option is not needed:
+--
+-- * Exception handling: @Stream.handle (\_ -> Stream.nil)@ ends the stream
+--   normally, with @onStop Shutdown@ the channel stops without the exception.
+-- * A limit on the yields or the time of a stream: @take@, @takeInterval@.
+-- * An action when the stream ends: @Stream.append s (Stream.nilM action)@.
+--
+-- Options that need the channel:
+--
+-- * priority: with a priority queue as the work queue, the priority of the
+--   stream in the queue. It gives a best first traversal.
+-- * A dedicated worker: a thread is started for the stream when it is added,
+--   and it is not counted in maxThreads. For timer, heartbeat or monitor
+--   streams. 'parTakeInterval' uses eager, interleaved and an extra buffer
+--   slot so that its timer stream starts and keeps its worker. Workers take
+--   their work from the shared work queue, so this needs a separate dispatch
+--   path.
+-- * bound: run only this stream in a bound thread, e.g. for a stream calling
+--   C code that uses thread local state. It needs a separate dispatch path,
+--   like a dedicated worker.
+-- * A buffer quota: the maximum number of elements of this stream in the
+--   output buffer, so that a fast stream does not block the others. This
+--   needs a counter for each stream, updated on each yield.
+-- * A label: a name for the stream used in the 'inspect' statistics and in
+--   the debug output.
+
+-- | An abstract type for specifying the configuration of one of the streams
+-- evaluated by a 'Channel'. Use @StreamConfig -> StreamConfig@ modifier
+-- functions to modify the default configuration.
+newtype StreamConfig = StreamConfig
+    { _onStop :: OnStop
+    }
+
+-- | The default configuration: 'onStop' is 'Ignore'.
+defaultStreamConfig :: StreamConfig
+defaultStreamConfig = StreamConfig
+    { _onStop = Ignore
+    }
+
+-- | Specify what the 'Channel' does when the stream ends. The default is
+-- 'Ignore', unless 'stopWhen' specifies otherwise.
+--
+-- With 'Ignore' the channel keeps evaluating the other streams. With
+-- 'Shutdown' and 'Abort' no more workers are dispatched. A running worker
+-- continues until the buffer is full or it is killed, or with 'promptStop'
+-- until its next yield, its output after the stop is discarded. The output in
+-- the buffer, including any exceptions, is yielded before the output stream
+-- ends. With 'Shutdown' the output stream ends after all the workers have
+-- stopped, see 'shutdown'. With 'Abort' the output stream ends without waiting
+-- for the workers, see 'abort'.
+onStop :: OnStop -> StreamConfig -> StreamConfig
+onStop val cfg = cfg { _onStop = val }
+
+getOnStop :: StreamConfig -> OnStop
+getOnStop = _onStop
 
 -------------------------------------------------------------------------------
 -- Initialization

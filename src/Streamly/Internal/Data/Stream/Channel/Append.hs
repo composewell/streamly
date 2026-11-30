@@ -42,7 +42,7 @@ import Streamly.Internal.Data.Channel.Types
 import Streamly.Internal.Data.Channel.Worker
 import Streamly.Internal.Data.Stream.Channel.Consumer
 import Streamly.Internal.Data.Stream.Channel.Dispatcher
-import Streamly.Internal.Data.Stream.Channel.Type
+import Streamly.Internal.Data.Stream.Channel.Type hiding (OnStop(..))
 
 ------------------------------------------------------------------------------
 -- Concurrent streams with first-come-first serve results

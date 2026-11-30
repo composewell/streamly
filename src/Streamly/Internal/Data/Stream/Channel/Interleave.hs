@@ -36,7 +36,7 @@ import qualified Streamly.Internal.Data.StreamK as K
 import Streamly.Internal.Data.Channel.Types
 import Streamly.Internal.Data.Stream.Channel.Consumer
 import Streamly.Internal.Data.Stream.Channel.Dispatcher (dispatchWorker)
-import Streamly.Internal.Data.Stream.Channel.Type
+import Streamly.Internal.Data.Stream.Channel.Type hiding (OnStop(..))
 
 ------------------------------------------------------------------------------
 -- Creating a channel

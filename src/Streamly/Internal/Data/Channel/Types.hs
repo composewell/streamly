@@ -280,6 +280,9 @@ data Rate = Rate
     , rateBuffer :: Int    -- ^ Maximum yield count slack from the goal
     }
 
+-- XXX Can be deprecated along with the stopWhen option, see the per stream
+-- option onStop.
+
 -- | Specify when the 'Channel' should stop.
 data StopWhen =
       FirstStops -- ^ Stop when the first stream ends.
