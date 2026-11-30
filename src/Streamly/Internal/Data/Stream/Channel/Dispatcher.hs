@@ -97,7 +97,7 @@ doFork bound chan winfo =
 forkWorker :: MonadIO m =>
        Count -- ^ max yield limit for the worker
     -> Channel m a
-    -> m ()
+    -> m Bool -- ^ True if a worker was forked
 forkWorker yieldMax sv = do
     -- This allocation matters when significant number of workers are being
     -- sent. We allocate it only when needed.
@@ -118,7 +118,9 @@ forkWorker yieldMax sv = do
                     }
 
     stopping <- liftIO $ readIORef (channelStopping sv)
-    when (not stopping) $ liftIO $ doFork False sv winfo
+    if stopping
+    then return False
+    else liftIO (doFork False sv winfo) >> return True
 
 -- | Determine the maximum number of workers required based on
 -- 'maxWorkerLimit', 'remainingWork' and 'liveStreams'.
@@ -230,13 +232,16 @@ dispatchWorker yieldCount sv = do
             then do
                 r1 <- checkMaxBuffer active sv
                 if r1
-                then forkWorker yieldCount sv >> return True
+                -- When the channel is stopping 'forkWorker' does not fork
+                -- and returns False. If we return True, 'dispatchAllWait'
+                -- keeps calling us without waiting for the doorbell.
+                then forkWorker yieldCount sv
                 else return False
             else return False
         else do
             when (active <= 0) $ do
                 r <- liftIO $ isWorkDone sv
-                when (not r) $ forkWorker 0 sv
+                when (not r) $ void $ forkWorker 0 sv
             return False
     else return False
 
@@ -485,11 +490,11 @@ startChannel :: MonadIO m =>
     Channel m a -> m ()
 startChannel chan = do
     case yieldRateInfo chan of
-        Nothing -> forkWorker 0 chan
+        Nothing -> void $ forkWorker 0 chan
         Just yinfo  ->
             if svarLatencyTarget yinfo == maxBound
             then liftIO $ threadDelay maxBound
-            else forkWorker 1 chan
+            else void $ forkWorker 1 chan
 
 -- | Noop as of now.
 sendWorkerDelayPaced :: Channel m a -> IO ()

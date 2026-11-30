@@ -138,6 +138,9 @@ instance Exception ThreadAbort
 data ChildEvent a =
       ChildYield a
     | ChildStopChannel
+      -- | Like 'ChildStopChannel' but the consumer does not wait for the
+      -- workers to stop.
+    | ChildAbortChannel
     | ChildStop ThreadId (Maybe SomeException)
 
 -- | We measure the individual worker latencies to estimate the number of workers

@@ -164,6 +164,9 @@ fromChannelRaw sv = K.MkStream $ \st yld sng stp -> do
             ChildStopChannel -> do
                 liftIO $ cleanupChan sv "ChildStopChannel"
                 stp
+            ChildAbortChannel -> do
+                liftIO $ cleanupChanAsync sv "ChildAbortChannel"
+                stp
             ChildStop tid e -> do
                 accountThread sv tid
                 case e of
@@ -219,12 +222,24 @@ inspect $ hasNoTypeClassesExcept 'fromChannelRaw
 -- * the work queue becomes empty
 -- * channel's max yield limit is reached
 -- * an exception is thrown by a worker
--- * 'shutdown' is called on the channel
+-- * 'shutdown' or 'abort' is called on the channel
 --
--- Before the channel stops, all the workers are drained and no more workers
--- are dispatched. When the channel is garbage collected a 'ThreadAbort'
--- exception is thrown to all pending workers. If 'inspect' option is enabled
--- then channel's stats are printed on stdout when the channel stops.
+-- When the work queue becomes empty or the max yield limit is reached, the
+-- stream ends after all the workers have exited on their own.
+--
+-- When a worker throws an exception, or 'shutdown' or 'abort' is called, no
+-- more workers are dispatched and a 'ThreadAbort' exception is thrown to the
+-- running workers. The stream ends, or the worker's exception is raised by the
+-- stream, after all the workers have stopped. With 'abort' the stream ends
+-- without waiting for the workers to stop.
+--
+-- If the consumer does not evaluate the stream to the end, the workers are
+-- stopped in the same way when the cleanup handler passed to the register
+-- function is called, or when the channel is garbage collected, whichever
+-- happens first.
+--
+-- If 'inspect' option is enabled then channel's stats are printed on stdout
+-- when the channel stops.
 --
 -- CAUTION! This API must not be called more than once on a channel.
 {-# INLINE fromChannelK #-}
@@ -314,6 +329,9 @@ _fromChannelD svar = D.Stream step FromSVarInit
             ChildYield a -> return $ D.Yield a (FromSVarLoop sv es)
             ChildStopChannel -> do
                 liftIO $ cleanupChan sv "ChildStopChannel"
+                return $ D.Skip (FromSVarDone sv)
+            ChildAbortChannel -> do
+                liftIO $ cleanupChanAsync sv "ChildAbortChannel"
                 return $ D.Skip (FromSVarDone sv)
             ChildStop tid e -> do
                 accountThread sv tid
