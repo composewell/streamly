@@ -79,10 +79,10 @@ module Streamly.Internal.Data.Stream.Channel.Type
     )
 where
 
-import Control.Concurrent (ThreadId, throwTo, takeMVar, putMVar)
-import Control.Concurrent.MVar (MVar)
+import Control.Concurrent (ThreadId, throwTo, takeMVar)
+import Control.Concurrent.MVar (MVar, modifyMVar_)
 import Control.Exception (SomeException(..))
-import Control.Monad (void, when)
+import Control.Monad (unless, void, when)
 import Control.Monad.IO.Class (MonadIO(..))
 import Data.Int (Int64)
 import Data.IORef (IORef, newIORef, atomicWriteIORef, writeIORef)
@@ -868,18 +868,19 @@ channelDone chan reason = do
 -- XXX Handle ThreadAbort while this is running?
 
 -- | Never called from a worker thread. This can be called multiple times and
--- only one will succeed others will block until it finishes.
+-- only one will succeed others will block until it finishes. If it is
+-- interrupted by an exception the next call does the cleanup.
 --
 cleanupChan :: Channel m a -> String -> IO ()
-cleanupChan chan reason = do
-    stopped <- takeMVar (channelStopped chan)
-    when (not stopped) $ do
-        -- putStrLn "cleanupChan: START"
-        atomicWriteIORef (channelStopping chan) True
-        go
-        channelDone chan reason
-        putMVar (channelStopped chan) True
-        -- putStrLn "cleanupChan: DONE"
+cleanupChan chan reason =
+    modifyMVar_ (channelStopped chan) $ \stopped -> do
+        unless stopped $ do
+            -- putStrLn "cleanupChan: START"
+            atomicWriteIORef (channelStopping chan) True
+            go
+            channelDone chan reason
+            -- putStrLn "cleanupChan: DONE"
+        return True
 
     where
 
