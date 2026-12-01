@@ -472,6 +472,27 @@ underMaxHeap sv hp = do
             return $ H.size hp + active <= fromIntegral lim
         Unlimited -> return True
 
+-- | Determine if a worker can take a stream from the work queue to evaluate it
+-- out of sequence. If the heap is full the worker must return, otherwise the
+-- heap grows without limit while an earlier stream is blocked.
+--
+-- This is called when the top of the heap is not next in the output sequence.
+-- If the heap is not empty, the stream that is next in the sequence is already
+-- being evaluated by an active worker, because the sequence numbers are
+-- assigned in the order in which the streams are dequeued. That worker drains
+-- the heap, therefore, it is safe to return. If the heap is empty that may not
+-- be the case, so the worker has to take the work.
+{-# INLINE canTakeWork #-}
+canTakeWork ::
+       Channel m a
+    -> IORef (Heap (Entry Int (AheadHeapEntry m a)) , Maybe Int)
+    -> IO Bool
+canTakeWork sv heap = do
+    (hp, _) <- readIORef heap
+    if H.null hp
+    then return True
+    else underMaxHeap sv hp
+
 -- Return value:
 -- True => stop
 -- False => continue
@@ -615,7 +636,9 @@ processHeap q heap sv winfo entry sno stopping = loopHeap sno entry
                     if r
                     then return ()
                     else processWorkQueue prevSeqNo
-                else inline processWorkQueue prevSeqNo
+                else do
+                    r <- liftIO $ canTakeWork sv heap
+                    when r $ inline processWorkQueue prevSeqNo
 
     -- The main loop processing the heap. The seqNo is correct in sequence,
     -- this is the one we should be sending to output next.
@@ -933,7 +956,11 @@ workLoopAhead q heap sv winfo = do
                 -- output queue because it makes the code common to both async
                 -- and ahead streams.
                 --
-                yieldLimitOk <- liftIO $ decrementYieldLimit (remainingWork sv)
+                canTake <- liftIO $ canTakeWork sv heap
+                yieldLimitOk <-
+                    if canTake
+                    then liftIO $ decrementYieldLimit (remainingWork sv)
+                    else return False
                 if yieldLimitOk
                 then do
                     work <- dequeueAhead q
@@ -943,7 +970,8 @@ workLoopAhead q heap sv winfo = do
                             if seqNo == 0
                             then processWithToken q heap sv winfo m seqNo
                             else processWithoutToken q heap sv winfo m seqNo
-                else liftIO $ incrementYieldLimit (remainingWork sv)
+                else when canTake
+                    $ liftIO $ incrementYieldLimit (remainingWork sv)
 
 -------------------------------------------------------------------------------
 -- SVar creation
@@ -1047,6 +1075,10 @@ getLifoSVar mrun cfg = do
                 if inOrder
                 then isQueueDoneAhead sv aheadQ
                 else workDone sv
+            , reorderHeapSize =
+                if inOrder
+                then blockedHeapSize outH
+                else return 0
 
             , doorBellOnWorkQ  = wfw
             , svarMrun         = mrun
@@ -1100,6 +1132,14 @@ getLifoSVar mrun cfg = do
         -- are no workers running. If there are active workers they can
         -- later increment the yield count and therefore change the result.
         return $ yieldsDone || queueDone
+
+    -- See the docs of 'reorderHeapSize'.
+    blockedHeapSize ref = do
+        (hp, snum) <- readIORef ref
+        return
+            $ case (H.uncons hp, snum) of
+                (Just (Entry seqNo _, _), Just n) | seqNo == n -> 0
+                _ -> H.size hp
 
     {-# INLINE isWorkDoneAhead #-}
     isWorkDoneAhead sv q ref = do

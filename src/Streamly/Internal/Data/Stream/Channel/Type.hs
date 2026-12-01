@@ -256,6 +256,12 @@ data Channel m a = Channel
     -- to do.
     , isQueueDone :: IO Bool
 
+    -- | The number of entries in the reordering heap of an 'ordered' channel.
+    -- It is 0 if the channel is not 'ordered', or if the entry at the top of
+    -- the heap is next in the output sequence. In the latter case a worker can
+    -- reduce the heap, therefore, the heap must not limit the dispatch.
+    , reorderHeapSize :: IO Int
+
     -- | Worker function. It is implicitly aware of the work queue. It dequeues
     -- a work item from the queue and runs it. It keeps on doing this in a loop
     -- until it determines that it needs to stop.
@@ -477,6 +483,11 @@ promptStop flag st =
 -- A value of 0 resets the thread limit to default, a negative value means
 -- there is no limit. The default value is 1500.
 --
+-- The number of threads is also limited by 'maxBuffer', because each active
+-- worker reserves one slot in the buffer. A value greater than 'maxBuffer' has
+-- the same effect as a value equal to 'maxBuffer'. To use more than 1500
+-- threads, which is the default 'maxBuffer', increase 'maxBuffer' as well.
+--
 -- When the actions in a stream are IO bound, having blocking IO calls, this
 -- option can be used to control the maximum number of in-flight IO requests.
 -- When the actions are CPU bound this option can be used to control the amount
@@ -500,6 +511,12 @@ getMaxThreads = _threadsHigh
 -- concurrent tasks until there is space in the buffer.
 -- A value of 0 resets the buffer size to default, a negative value means
 -- there is no limit. The default value is 1500.
+--
+-- The consumer removes all the available results from the buffer at once and
+-- then processes them one at a time, while the workers may fill the buffer
+-- again. Therefore, up to twice 'maxBuffer' results may be evaluated ahead of
+-- the consumer. The limit is approximate, with 'eager' it may be exceeded by a
+-- few elements.
 --
 -- CAUTION! using an unbounded 'maxBuffer' value (i.e. a negative value)
 -- coupled with an unbounded 'maxThreads' value is a recipe for disaster in
