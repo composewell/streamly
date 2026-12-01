@@ -36,6 +36,7 @@
 - ignore: {name: "Use isDigit", within: Streamly.Internal.Unicode.Parser}
 # "not (d > 0)" is true for NaN, "d <= 0" is not.
 - ignore: {name: "Use <=", within: Streamly.Internal.Data.Stream.Time}
+- ignore: {name: "Use <=", within: Streamly.Internal.Data.Fold.Time}
 
 # Specify additional command line arguments
 #
