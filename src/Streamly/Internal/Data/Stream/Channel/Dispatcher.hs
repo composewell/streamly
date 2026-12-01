@@ -168,7 +168,10 @@ checkMaxThreads active sv = do
             Limited lim -> fromIntegral lim > active
 
 -- | Determine whether we would exceed max buffer if we dispatch more workers
--- based on the current outputQueue size and active workers.
+-- based on the current outputQueue size, reordering heap size and active
+-- workers. This must be consistent with the check that an ordered worker makes
+-- before taking work, otherwise we keep dispatching workers which return
+-- without doing anything.
 {-# INLINE checkMaxBuffer #-}
 checkMaxBuffer :: MonadIO m => Int -> Channel m a -> m Bool
 checkMaxBuffer active sv = do
@@ -177,7 +180,8 @@ checkMaxBuffer active sv = do
         Unlimited -> return True
         Limited lim -> do
             (_, n) <- liftIO $ readIORef (outputQueue sv)
-            return $ fromIntegral lim > n + active
+            heapSize <- liftIO $ reorderHeapSize sv
+            return $ fromIntegral lim > n + active + heapSize
 
 -- | Higher level API to dispatch a worker, it uses 'forkWorker' to create a
 -- worker.

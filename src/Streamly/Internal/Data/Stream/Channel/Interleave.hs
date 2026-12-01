@@ -250,6 +250,7 @@ getFifoSVar mrun cfg = do
             , eagerDispatch    = return ()
             , isWorkDone       = workDone sv
             , isQueueDone      = workDone sv
+            , reorderHeapSize  = return 0
             , doorBellOnWorkQ  = wfw
             , svarMrun         = mrun
             , workerCount      = active
