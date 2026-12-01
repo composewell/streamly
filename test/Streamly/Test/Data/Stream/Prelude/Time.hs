@@ -13,8 +13,10 @@
 
 module Streamly.Test.Data.Stream.Prelude.Time (main) where
 
-import Control.Concurrent ( threadDelay )
+import Control.Concurrent ( myThreadId, threadDelay )
+import Control.Exception ( SomeException, catch )
 import Control.Monad ( when)
+import Data.IORef ( modifyIORef', newIORef, readIORef, writeIORef )
 import System.Timeout (timeout)
 #ifdef DEVBUILD
 import Data.Int (Int64)
@@ -129,6 +131,48 @@ takeIntervalBlocked =
         $ Stream.mapM (\x -> when (x > 1) (threadDelay 100000000) >> return x)
         $ Stream.fromList [1..10]
 
+-- The stream must not be evaluated ahead of the consumer: the number of
+-- elements generated is the number of elements consumed.
+takeIntervalNoRunAhead :: IO (Int, Int)
+takeIntervalNoRunAhead = do
+    ref <- newIORef (0 :: Int)
+    xs <-
+        Stream.fold Fold.toList
+            $ Stream.take 5
+            $ Stream.takeInterval longInterval
+            $ Stream.mapM (\x -> modifyIORef' ref (+ 1) >> return x)
+            $ Stream.enumerateFrom (1 :: Int)
+    threadDelay 100000
+    n <- readIORef ref
+    return (length xs, n)
+
+takeIntervalSameThread :: IO Bool
+takeIntervalSameThread = do
+    me <- myThreadId
+    ref <- newIORef True
+    Stream.fold Fold.drain
+        $ Stream.takeInterval longInterval
+        $ Stream.mapM (\_ -> myThreadId >>= \t -> writeIORef ref (t == me))
+        $ Stream.fromList [1..10 :: Int]
+    readIORef ref
+
+-- The action generating the second element catches the exception that
+-- interrupts it and goes on. The stream ends when the action returns.
+takeIntervalSwallowed :: IO (Maybe [Int])
+takeIntervalSwallowed =
+    timeout 10000000
+        $ Stream.fold Fold.toList
+        $ Stream.takeInterval shortInterval
+        $ Stream.mapM (\x -> when (x > 1) swallow >> return x)
+        $ Stream.fromList [1..10]
+
+    where
+
+    swallow = threadDelay 100000000 `catch` goOn
+
+    goOn :: SomeException -> IO ()
+    goOn _ = threadDelay 100000
+
 -- An interval that overflows an Int64 when converted to nanoseconds.
 dropIntervalHuge :: Double -> IO [Int]
 dropIntervalHuge d =
@@ -228,6 +272,12 @@ main = hspec
                 (takeIntervalOf nan `shouldReturn` [])
             it "takeInterval ends a blocked stream after the interval"
                 (takeIntervalBlocked `shouldReturn` Just [1])
+            it "takeInterval does not evaluate the stream ahead"
+                (takeIntervalNoRunAhead `shouldReturn` (5, 5))
+            it "takeInterval evaluates the stream in the same thread"
+                (takeIntervalSameThread `shouldReturn` True)
+            it "takeInterval ends a stream that catches the interruption"
+                (takeIntervalSwallowed `shouldReturn` Just [1])
             it "takeInterval_ takes all the elements within the interval"
                 (takeInterval_Of longInterval `shouldReturn` [1..10])
             it "takeInterval_ takes all the elements if the interval is infinite"
