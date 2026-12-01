@@ -22,6 +22,7 @@ module Streamly.Internal.Data.Stream.Time
     , takeInterval_
     , takeLastInterval
     , dropInterval
+    , dropInterval_
     , dropLastInterval
 
     -- * Chunking
@@ -438,8 +439,9 @@ data DropIntervalState s
 --
 -- The interval begins when the stream is evaluated for the first time.
 --
--- An element is dropped or yielded depending on the time at which it is
--- generated, not on the time at which the action generating it starts.
+-- An element is dropped if it is generated before the end of the interval,
+-- whenever the evaluation generating it started. See 'dropInterval_' to drop
+-- the elements depending on the time at which their evaluation starts.
 --
 {-# INLINE dropInterval #-}
 dropInterval :: MonadIO m => Double -> Stream m a -> Stream m a
@@ -473,6 +475,56 @@ dropInterval d (Stream.Stream step state) =
                       else Skip (DropIntervalDrop end s)
             Skip s -> return $ Skip (DropIntervalDrop end s)
             Stop -> return Stop
+    step1 gst (DropIntervalDropAll st) = do
+        r <- step gst st
+        return
+            $ case r of
+                Yield _ s -> Skip (DropIntervalDropAll s)
+                Skip s -> Skip (DropIntervalDropAll s)
+                Stop -> Stop
+    step1 gst (DropIntervalYield st) = do
+        r <- step gst st
+        return
+            $ case r of
+                Yield x s -> Yield x (DropIntervalYield s)
+                Skip s -> Skip (DropIntervalYield s)
+                Stop -> Stop
+
+-- | Like 'dropInterval' but an element is dropped if the evaluation generating
+-- it starts before the end of the interval, whenever it finishes.
+--
+-- /Pre-release/
+{-# INLINE dropInterval_ #-}
+dropInterval_ :: MonadIO m => Double -> Stream m a -> Stream m a
+dropInterval_ d (Stream.Stream step state) =
+    Stream.Stream step1 (DropIntervalInit state)
+
+    where
+
+    -- See dropInterval.
+    maxInterval :: Double
+    maxInterval = fromIntegral (maxBound :: Int64) / 1000000000 - 1
+
+    -- The clock is read only until the interval has passed.
+    {-# INLINE_LATE step1 #-}
+    step1 _ (DropIntervalInit st)
+        | not (d > 0) = return $ Skip $ DropIntervalYield st
+        | d >= maxInterval = return $ Skip $ DropIntervalDropAll st
+        | otherwise = do
+            now <- liftIO $ getTime Monotonic
+            let i = toRelTime64 (NanoSecond64 (round (d * 1000000000)))
+            return $ Skip $ DropIntervalDrop (addToAbsTime64 now i) st
+    step1 gst (DropIntervalDrop end st) = do
+        now <- liftIO $ getTime Monotonic
+        if now >= end
+        then return $ Skip (DropIntervalYield st)
+        else do
+            r <- step gst st
+            return
+                $ case r of
+                    Yield _ s -> Skip (DropIntervalDrop end s)
+                    Skip s -> Skip (DropIntervalDrop end s)
+                    Stop -> Stop
     step1 gst (DropIntervalDropAll st) = do
         r <- step gst st
         return
