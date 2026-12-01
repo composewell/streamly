@@ -122,6 +122,19 @@ dropIntervalOf d =
         $ Stream.dropInterval d
         $ Stream.fromList [1..10]
 
+dropInterval_Of :: Double -> IO [Int]
+dropInterval_Of d =
+    Stream.fold Fold.toList
+        $ Stream.dropInterval_ d
+        $ Stream.fromList [1..10]
+
+-- The first element is generated after the end of the interval, by an action
+-- started before it: dropInterval yields it, dropInterval_ drops it.
+slowStart :: Stream.Stream IO Int
+slowStart =
+    Stream.mapM (\x -> when (x == 1) (threadDelay 300000) >> return x)
+        $ Stream.fromList [1..3]
+
 nan :: Double
 nan = 0 / 0
 
@@ -422,4 +435,22 @@ main = hspec
                 (dropIntervalHuge 1e300 `shouldReturn` [])
             it "dropInterval drops everything if the interval is infinite"
                 (dropIntervalHuge (1/0) `shouldReturn` [])
+            it "dropInterval yields the element of an action in progress"
+                (Stream.fold Fold.toList
+                    (Stream.dropInterval shortInterval slowStart)
+                    `shouldReturn` [1,2,3])
+            it "dropInterval_ drops the element of an action in progress"
+                (Stream.fold Fold.toList
+                    (Stream.dropInterval_ shortInterval slowStart)
+                    `shouldReturn` [2,3])
+            it "dropInterval_ drops nothing if the interval is zero"
+                (dropInterval_Of 0 `shouldReturn` [1..10])
+            it "dropInterval_ drops nothing if the interval is negative"
+                (dropInterval_Of (-1) `shouldReturn` [1..10])
+            it "dropInterval_ drops nothing if the interval is NaN"
+                (dropInterval_Of nan `shouldReturn` [1..10])
+            it "dropInterval_ drops everything within the interval"
+                (dropInterval_Of longInterval `shouldReturn` [])
+            it "dropInterval_ drops everything if the interval is infinite"
+                (dropInterval_Of (1/0) `shouldReturn` [])
 
