@@ -30,6 +30,7 @@ import Streamly.Internal.Data.Time.Units
 #endif
 
 import qualified Streamly.Internal.Data.Fold as Fold
+import qualified Streamly.Internal.Data.Fold.Prelude as Fold
 import qualified Streamly.Internal.Data.Stream as Stream
 import qualified Streamly.Internal.Data.Stream.Prelude as Stream
 
@@ -344,6 +345,40 @@ dropIntervalSuffix = do
         x : _ -> x > 1 && xs == [x .. x + 9]
         [] -> False
 
+-- The inputs arrive at 0, 0.2, 0.4, 0.6 seconds and so on.
+slowInput :: Stream.Stream IO Int
+slowInput = Stream.delay 0.2 $ Stream.fromList [1..10]
+
+foldTakeIntervalOf :: Double -> IO [Int]
+foldTakeIntervalOf d = Stream.fold (Fold.takeInterval d Fold.toList) slowInput
+
+foldTakeInterval_Of :: Double -> IO [Int]
+foldTakeInterval_Of d = Stream.fold (Fold.takeInterval_ d Fold.toList) slowInput
+
+-- No input is lost when the fold is used repeatedly.
+foldTakeInterval_Many :: IO [[Int]]
+foldTakeInterval_Many =
+    Stream.fold Fold.toList
+        $ Stream.foldMany (Fold.takeInterval_ 0.5 Fold.toList) slowInput
+
+-- A fused loop that does not allocate never yields the CPU on its own, the
+-- fold must let the timer thread run. See takeInterval_Spin.
+foldTakeIntervalSpin :: IO Bool
+foldTakeIntervalSpin = do
+    let total = 2000000000 :: Int
+    n <-
+        Stream.fold (Fold.takeInterval shortInterval Fold.length)
+            $ Stream.enumerateFromTo 1 total
+    return $ n < total
+
+foldTakeInterval_Spin :: IO Bool
+foldTakeInterval_Spin = do
+    let total = 2000000000 :: Int
+    n <-
+        Stream.fold (Fold.takeInterval_ shortInterval Fold.length)
+            $ Stream.enumerateFromTo 1 total
+    return $ n < total
+
 moduleName :: String
 moduleName = "Data.Stream.Time"
 
@@ -453,4 +488,31 @@ main = hspec
                 (dropInterval_Of longInterval `shouldReturn` [])
             it "dropInterval_ drops everything if the interval is infinite"
                 (dropInterval_Of (1/0) `shouldReturn` [])
-
+        describe "Fold" $ do
+            it "takeInterval discards the input arriving after the interval"
+                (foldTakeIntervalOf 0.5 `shouldReturn` [1,2,3])
+            it "takeInterval folds nothing if the interval is zero"
+                (foldTakeIntervalOf 0 `shouldReturn` [])
+            it "takeInterval folds nothing if the interval is negative"
+                (foldTakeIntervalOf (-1) `shouldReturn` [])
+            it "takeInterval folds nothing if the interval is NaN"
+                (foldTakeIntervalOf nan `shouldReturn` [])
+            it "takeInterval folds everything if the interval is infinite"
+                (foldTakeIntervalOf (1/0) `shouldReturn` [1..10])
+            it "takeInterval ends a loop that never yields the CPU"
+                (foldTakeIntervalSpin `shouldReturn` True)
+            it "takeInterval_ folds the input arriving after the interval"
+                (foldTakeInterval_Of 0.5 `shouldReturn` [1,2,3,4])
+            it "takeInterval_ folds nothing if the interval is zero"
+                (foldTakeInterval_Of 0 `shouldReturn` [])
+            it "takeInterval_ folds nothing if the interval is negative"
+                (foldTakeInterval_Of (-1) `shouldReturn` [])
+            it "takeInterval_ folds nothing if the interval is NaN"
+                (foldTakeInterval_Of nan `shouldReturn` [])
+            it "takeInterval_ folds everything if the interval is infinite"
+                (foldTakeInterval_Of (1/0) `shouldReturn` [1..10])
+            it "takeInterval_ loses no input when used repeatedly"
+                (foldTakeInterval_Many
+                    `shouldReturn` [[1,2,3,4],[5,6,7],[8,9,10]])
+            it "takeInterval_ ends a loop that never yields the CPU"
+                (foldTakeInterval_Spin `shouldReturn` True)
