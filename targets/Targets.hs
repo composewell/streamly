@@ -197,7 +197,6 @@ targets =
     , ("Data.Stream.Rate",
             [ "infinite_grp"
             , "concurrent_stream_grp"
-            , "testDevOnly"
             ]
       )
     , ("Data.StreamK",
