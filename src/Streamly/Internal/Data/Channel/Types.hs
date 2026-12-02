@@ -392,6 +392,13 @@ ringDoorBell needBell bell = do
         -- outputDoorBell, otherwise the outputDoorBell may get processed too
         -- early and then we may set the flag to False to later making the
         -- consumer lose the flag, even without receiving a outputDoorBell.
+        --
+        -- If an async exception is delivered between clearing the flag and
+        -- putting the bell, the flag is cleared and the bell is never rung,
+        -- so a waiting consumer is not woken up. This is safe as long as
+        -- workers are killed only when the channel is being torn down. If
+        -- workers can be killed while the consumer still waits on this
+        -- bell, use mask_ around these two operations.
         atomicWriteIORef needBell False
         void $ tryPutMVar bell ()
 
