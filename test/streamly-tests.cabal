@@ -497,10 +497,6 @@ test-suite Data.Stream.Rate
   type: exitcode-stdio-1.0
   main-is: Streamly/Test/Data/Stream/Prelude/Rate.hs
   ghc-options: -main-is Streamly.Test.Data.Stream.Prelude.Rate.main
-  if flag(dev)
-    buildable: True
-  else
-    buildable: False
   if flag(use-streamly-core) || !flag(include-flaky-tests)
     buildable: False
 
