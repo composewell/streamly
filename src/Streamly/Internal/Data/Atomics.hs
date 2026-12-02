@@ -22,10 +22,11 @@ module Streamly.Internal.Data.Atomics
     )
 where
 
-import Data.IORef (IORef, atomicModifyIORef)
+import Data.IORef (IORef)
 #if defined(javascript_HOST_ARCH)
-import Data.IORef (modifyIORef, modifyIORef', newIORef, readIORef)
+import Data.IORef (atomicModifyIORef', modifyIORef', newIORef, readIORef)
 #else
+import Data.IORef (atomicModifyIORef)
 import qualified Data.Atomics as A
 import qualified Data.Atomics.Counter as C
 #endif
@@ -86,11 +87,11 @@ incrCounter_ n (Counter c) = C.incrCounter_ n c
 
 {-# INLINE atomicModifyIORefCAS #-}
 atomicModifyIORefCAS :: IORef a -> (a -> (a,b)) -> IO b
-atomicModifyIORefCAS = atomicModifyIORef
+atomicModifyIORefCAS = atomicModifyIORef'
 
 {-# INLINE atomicModifyIORefCAS_ #-}
 atomicModifyIORefCAS_ :: IORef a -> (a -> a) -> IO ()
-atomicModifyIORefCAS_ = modifyIORef
+atomicModifyIORefCAS_ = modifyIORef'
 
 {-# INLINE writeBarrier #-}
 writeBarrier :: IO ()
