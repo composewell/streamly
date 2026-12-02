@@ -555,8 +555,14 @@ getMaxBuffer = _bufferHigh
 -- If we know the average latency of the tasks we can set 'maxThreads'
 -- accordingly.
 --
+-- 'rate' and 'eager' are mutually exclusive, the one applied last takes
+-- effect. A 'Just' value turns off 'eager'.
+--
 rate :: Maybe Rate -> Config -> Config
-rate r st = st { _maxStreamRate = r }
+rate r st =
+    case r of
+        Nothing -> st { _maxStreamRate = Nothing }
+        Just _ -> st { _maxStreamRate = r, _eagerDispatch = False }
 
 getStreamRate :: Config -> Maybe Rate
 getStreamRate = _maxStreamRate
@@ -592,12 +598,16 @@ getInspectMode = _inspect
 -- there is output pending to be processed by the stream consumer. However,
 -- dispatching may stop if 'maxThreads' or 'maxBuffer' is reached.
 --
--- /Note:/ This option has no effect when rate has been specified.
+-- 'eager' and 'rate' are mutually exclusive, the one applied last takes
+-- effect. @eager True@ removes any 'rate' setting.
 --
 -- /Note:/ Not supported with 'interleaved'.
 --
 eager :: Bool -> Config -> Config
-eager flag st = st { _eagerDispatch = flag }
+eager flag st =
+    if flag
+    then st { _eagerDispatch = True, _maxStreamRate = Nothing }
+    else st { _eagerDispatch = False }
 
 getEagerDispatch :: Config -> Bool
 getEagerDispatch = _eagerDispatch
