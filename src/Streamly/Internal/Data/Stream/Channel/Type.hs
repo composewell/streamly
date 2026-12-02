@@ -364,6 +364,12 @@ data Channel m a = Channel
 --
 -- XXX make all these Limited types and use phantom types to distinguish them
 
+-- | How workers are dispatched to evaluate the streams in a channel.
+data Dispatch =
+      DispatchLazy -- ^ dispatch workers on consumer demand
+    | DispatchEager -- ^ dispatch workers without waiting for demand
+    | DispatchRate Rate -- ^ dispatch workers to achieve the given rate
+
 -- | An abstract type for specifying the configuration parameters of a
 -- 'Channel'. Use @Config -> Config@ modifier functions to modify the default
 -- configuration. See the individual modifier documentation for default values.
@@ -378,11 +384,11 @@ data Config = Config
     , _threadsHigh    :: Limit
     , _bufferHigh     :: Limit
 
-    -- XXX these two can be collapsed into a single type
+    -- XXX _streamLatency is used only with DispatchRate, it can be moved
+    -- into that constructor.
     , _streamLatency  :: Maybe NanoSecond64 -- bootstrap latency
-    , _maxStreamRate  :: Maybe Rate
+    , _dispatch  :: Dispatch
     , _inspect    :: Bool
-    , _eagerDispatch  :: Bool
     , _stopWhen :: StopWhen
     , _ordered :: Bool
     , _interleaved :: Bool
@@ -418,11 +424,9 @@ defaultConfig = Config
       _yieldLimit = Nothing
     , _threadsHigh = defaultMaxThreads
     , _bufferHigh = defaultMaxBuffer
-    , _maxStreamRate = Nothing
     , _streamLatency = Nothing
+    , _dispatch = DispatchLazy
     , _inspect = False
-    -- XXX Set it to True when Rate is not set?
-    , _eagerDispatch = False
     , _stopWhen = AllStop
     , _ordered = False
     , _interleaved = False
@@ -562,11 +566,23 @@ getMaxBuffer = _bufferHigh
 -- If we know the average latency of the tasks we can set 'maxThreads'
 -- accordingly.
 --
+-- 'rate' and 'eager' are mutually exclusive, the one applied last takes
+-- effect. A 'Just' value turns off 'eager'.
+--
 rate :: Maybe Rate -> Config -> Config
-rate r st = st { _maxStreamRate = r }
+rate r st =
+    case r of
+        Just x -> st { _dispatch = DispatchRate x }
+        Nothing ->
+            case _dispatch st of
+                DispatchRate _ -> st { _dispatch = DispatchLazy }
+                _ -> st
 
 getStreamRate :: Config -> Maybe Rate
-getStreamRate = _maxStreamRate
+getStreamRate st =
+    case _dispatch st of
+        DispatchRate r -> Just r
+        _ -> Nothing
 
 _setStreamLatency :: Int -> Config -> Config
 _setStreamLatency n st =
@@ -599,15 +615,25 @@ getInspectMode = _inspect
 -- there is output pending to be processed by the stream consumer. However,
 -- dispatching may stop if 'maxThreads' or 'maxBuffer' is reached.
 --
--- /Note:/ This option has no effect when rate has been specified.
+-- 'eager' and 'rate' are mutually exclusive, the one applied last takes
+-- effect. @eager True@ removes any 'rate' setting.
 --
 -- /Note:/ Not supported with 'interleaved'.
 --
 eager :: Bool -> Config -> Config
-eager flag st = st { _eagerDispatch = flag }
+eager flag st =
+    if flag
+    then st { _dispatch = DispatchEager }
+    else
+        case _dispatch st of
+            DispatchEager -> st { _dispatch = DispatchLazy }
+            _ -> st
 
 getEagerDispatch :: Config -> Bool
-getEagerDispatch = _eagerDispatch
+getEagerDispatch st =
+    case _dispatch st of
+        DispatchEager -> True
+        _ -> False
 
 -- | Specify when the 'Channel' should stop.
 stopWhen :: StopWhen -> Config -> Config
