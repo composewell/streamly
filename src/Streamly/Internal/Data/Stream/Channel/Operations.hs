@@ -242,7 +242,7 @@ inspect $ hasNoTypeClassesExcept 'fromChannelRaw
 -- when the channel stops.
 --
 -- CAUTION! This API must not be called more than once on a channel.
-{-# INLINE fromChannelK #-}
+{-# INLINABLE fromChannelK #-}
 fromChannelK :: MonadAsync m =>
     Maybe (IO () -> IO ()) -> Channel m a -> K.StreamK m a
 fromChannelK register chan =
