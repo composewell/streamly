@@ -61,6 +61,10 @@
 
 * Performance improvements and bug fixes in concurrent streams.
 
+* The workers of a concurrent stream are now stopped with an asynchronous
+  exception. A handler in a worker that catches only synchronous exceptions,
+  e.g. `catchAny` from `safe-exceptions`, does not catch it.
+
 ## 0.11.1 (May 2026)
 
 * Fix `parDemuxScan` deadlock when a worker throws an exception while the
