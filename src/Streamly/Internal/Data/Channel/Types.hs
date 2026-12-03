@@ -78,8 +78,9 @@ where
 import Control.Concurrent (ThreadId, MVar, tryReadMVar)
 import Control.Concurrent.MVar (tryPutMVar)
 import Control.Exception
-    ( SomeException(..), Exception, catches, throwIO, Handler(..)
-    , BlockedIndefinitelyOnMVar(..), BlockedIndefinitelyOnSTM(..))
+    ( SomeException(..), Exception(..), catches, throwIO, Handler(..)
+    , BlockedIndefinitelyOnMVar(..), BlockedIndefinitelyOnSTM(..)
+    , asyncExceptionFromException, asyncExceptionToException)
 import Control.Monad (void, when)
 import Data.Int (Int64)
 import Data.IORef
@@ -131,7 +132,11 @@ instance Ord Limit where
 -- the channel.
 data ThreadAbort = ThreadAbort deriving Show
 
-instance Exception ThreadAbort
+-- It is an asynchronous exception, so that a handler that catches only
+-- synchronous exceptions does not catch it.
+instance Exception ThreadAbort where
+    toException = asyncExceptionToException
+    fromException = asyncExceptionFromException
 
 -- XXX Use a ChildSingle event to speed up mapM?
 -- | Events that a child thread may send to a parent thread.
