@@ -254,9 +254,10 @@ data Channel m a = Channel
     -- information and communicate it to the channel.
     , workLoop :: Maybe WorkerInfo -> m ()
 
-    -- | Set by 'abort' and by the cleanup. When it is set no more workers are
-    -- dispatched. The work loops do not read it, a running worker continues
-    -- until the buffer is full or the consumer kills it.
+    -- | Set by 'shutdown', 'abort', a worker exception, and the cleanup. When
+    -- it is set no more workers are dispatched. The work loops do not read
+    -- it, a running worker continues until the buffer is full or the consumer
+    -- kills it.
     --
     -- [LOCKING] Written by any thread, read without a lock.
     , channelStopping :: IORef Bool
@@ -820,22 +821,35 @@ stopWith winfo chan =
 -- | Like 'stopWith' but marks the stop event with the specified exception.
 {-# INLINE exceptionWith #-}
 exceptionWith :: Maybe WorkerInfo -> Channel m a -> SomeException -> IO ()
-exceptionWith _winfo chan =
+exceptionWith _winfo chan e = do
+    -- The consumer stops the channel when it receives the exception.
+    atomicWriteIORef (channelStopping chan) True
     sendException
         (workerCount chan)
         (outputQueue chan)
         (outputDoorBell chan)
+        e
 
--- | Send a 'ChildStopChannel' event to shutdown the channel. Upon receiving
--- the event the event processing loop kills all the registered worker threads
--- and stops the channel.
+-- | Send a 'ChildStopChannel' event to shutdown the channel.
 --
--- The output queued before the event is yielded, and the stream ends after all
--- the workers have stopped. See 'abort' to end the stream without waiting for
--- the workers.
+-- * No more workers are dispatched.
+-- * A running worker continues until the buffer is full or the consumer kills
+-- it, and it may take more streams from the work queue. The output it queues
+-- after the event is discarded.
+--
+-- The output queued before the event is yielded, including any exceptions.
+-- When the consumer receives the event it kills the workers, and the stream
+-- ends after all the workers have stopped. See 'abort' to end the stream
+-- without waiting for the workers.
+--
+-- This is a thread-safe API, it can be called from any thread.
+--
 {-# INLINABLE shutdown #-}
 shutdown :: MonadIO m => Channel m a -> m ()
 shutdown chan = liftIO $ do
+    -- Set the flag before queuing the event, so that no worker is dispatched
+    -- after the event.
+    atomicWriteIORef (channelStopping chan) True
     void
         $ sendEvent
             (outputQueue chan)
@@ -844,10 +858,6 @@ shutdown chan = liftIO $ do
 
 -- | Like 'shutdown' but the stream ends without waiting for the workers to
 -- stop.
---
--- * No more workers are dispatched.
--- * A running worker continues until the buffer is full or the consumer kills
--- it. The output it queues after the event is discarded.
 --
 -- The output queued before the event is yielded, including any exceptions.
 -- When the consumer receives the event the stream ends, and the workers are
