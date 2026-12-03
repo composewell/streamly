@@ -34,6 +34,7 @@ module Streamly.Internal.Data.Stream.Channel.Type
     -- *** Stop behavior
     , StopWhen (..)
     , stopWhen
+    , promptStop
 
     -- *** Scheduling behavior
     , eager
@@ -193,7 +194,8 @@ data Channel m a = Channel
     ---------------------------------------------------------------------------
 
     -- | Tracks how many yields are remaining before the channel stops, used
-    -- when 'maxYields' option is enabled.
+    -- when the 'maxYields' or the 'promptStop' option is enabled. It is set
+    -- below zero when the channel stops, see 'channelStopping'.
     --
     -- [LOCKING] Read only access by event loop when dispatching a worker.
     -- Decremented by workers when picking work and undo decrement if the
@@ -256,8 +258,11 @@ data Channel m a = Channel
 
     -- | Set by 'shutdown', 'abort', a worker exception, and the cleanup. When
     -- it is set no more workers are dispatched. The work loops do not read
-    -- it, a running worker continues until the buffer is full or the consumer
-    -- kills it.
+    -- it. When the channel has a 'remainingWork' counter, the counter is set
+    -- below zero at the same time, and a running worker stops at its next
+    -- yield and does not take another stream from the work queue. Otherwise a
+    -- running worker continues until the buffer is full or the consumer kills
+    -- it.
     --
     -- [LOCKING] Written by any thread, read without a lock.
     , channelStopping :: IORef Bool
@@ -441,6 +446,25 @@ maxYields lim st =
 
 getYieldLimit :: Config -> Maybe Count
 getYieldLimit = _yieldLimit
+
+-- | When 'True', a running worker stops at its next yield, and does not take
+-- another stream from the work queue, when the channel stops. The channel
+-- stops on 'shutdown', 'abort', or an exception in a worker. When 'False', a
+-- running worker continues until the buffer is full or the consumer kills it,
+-- and it may take more streams from the work queue in the meantime. The
+-- default value is 'False'.
+--
+-- 'promptStop' 'True' is the same as 'maxYields' with an infinite limit: the
+-- workers check the yield limit at each yield, with the same performance
+-- overhead, and the limit is exhausted when the channel stops. If 'maxYields'
+-- is set the stop is always prompt, and 'promptStop' has no effect.
+-- 'maxYields' 'Nothing' after 'promptStop' 'True' disables the prompt stop.
+promptStop :: Bool -> Config -> Config
+promptStop flag st =
+    case _yieldLimit st of
+        Nothing | flag -> st { _yieldLimit = Just maxBound }
+        Just n | not flag && n == maxBound -> st { _yieldLimit = Nothing }
+        _ -> st
 
 -- | Specify the maximum number of threads that can be spawned by the channel.
 -- A value of 0 resets the thread limit to default, a negative value means
@@ -800,6 +824,22 @@ incrLiveStreams chan = incrCounter_ 1 (liveStreams chan)
 decrLiveStreams :: Channel m a -> IO ()
 decrLiveStreams chan = incrCounter_ (-1) (liveStreams chan)
 
+-- | Set 'channelStopping' so that no more workers are dispatched. Set
+-- 'remainingWork' far below zero, so that the workers stop at their next
+-- yield, and the increments by the running workers do not make it positive.
+setStopping :: Channel m a -> IO ()
+setStopping chan = do
+    atomicWriteIORef (channelStopping chan) True
+    mapM_ (`atomicWriteIORef` (minBound `div` 2)) (remainingWork chan)
+
+-- | Call 'setStopping' and queue an event that stops the channel. The flag is
+-- set before the event is queued, so that no worker is dispatched after the
+-- event.
+stopWithEvent :: Channel m a -> ChildEvent a -> IO ()
+stopWithEvent chan ev = do
+    setStopping chan
+    void $ sendEvent (outputQueue chan) (outputDoorBell chan) ev
+
 -- | Send a 'ChildStop' event to the channel, used when the worker stops
 -- yielding and exits. The final update of the collected latency stats in
 -- 'WorkerInfo' is pushed to the channel. Upon receiving the 'ChildStop' event
@@ -823,7 +863,7 @@ stopWith winfo chan =
 exceptionWith :: Maybe WorkerInfo -> Channel m a -> SomeException -> IO ()
 exceptionWith _winfo chan e = do
     -- The consumer stops the channel when it receives the exception.
-    atomicWriteIORef (channelStopping chan) True
+    setStopping chan
     sendException
         (workerCount chan)
         (outputQueue chan)
@@ -834,8 +874,9 @@ exceptionWith _winfo chan e = do
 --
 -- * No more workers are dispatched.
 -- * A running worker continues until the buffer is full or the consumer kills
--- it, and it may take more streams from the work queue. The output it queues
--- after the event is discarded.
+-- it, and it may take more streams from the work queue. With 'promptStop' it
+-- stops at its next yield. The output it queues after the event is
+-- discarded.
 --
 -- The output queued before the event is yielded, including any exceptions.
 -- When the consumer receives the event it kills the workers, and the stream
@@ -846,15 +887,7 @@ exceptionWith _winfo chan e = do
 --
 {-# INLINABLE shutdown #-}
 shutdown :: MonadIO m => Channel m a -> m ()
-shutdown chan = liftIO $ do
-    -- Set the flag before queuing the event, so that no worker is dispatched
-    -- after the event.
-    atomicWriteIORef (channelStopping chan) True
-    void
-        $ sendEvent
-            (outputQueue chan)
-            (outputDoorBell chan)
-            ChildStopChannel
+shutdown chan = liftIO $ stopWithEvent chan ChildStopChannel
 
 -- | Like 'shutdown' but the stream ends without waiting for the workers to
 -- stop.
@@ -870,15 +903,7 @@ shutdown chan = liftIO $ do
 --
 {-# INLINABLE abort #-}
 abort :: MonadIO m => Channel m a -> m ()
-abort chan = liftIO $ do
-    -- Set the flag before queuing the event, so that no worker is dispatched
-    -- after the event.
-    atomicWriteIORef (channelStopping chan) True
-    void
-        $ sendEvent
-            (outputQueue chan)
-            (outputDoorBell chan)
-            ChildAbortChannel
+abort chan = liftIO $ stopWithEvent chan ChildAbortChannel
 
 -- | Dump the channel stats for diagnostics. Used when 'inspect' option is
 -- enabled.
@@ -925,7 +950,7 @@ cleanupChan chan reason =
     modifyMVar_ (channelStopped chan) $ \stopped -> do
         unless stopped $ do
             -- putStrLn "cleanupChan: START"
-            atomicWriteIORef (channelStopping chan) True
+            setStopping chan
             go
             channelDone chan reason
             -- putStrLn "cleanupChan: DONE"
@@ -970,5 +995,5 @@ cleanupChan chan reason =
 -- thread. Dispatch of workers is stopped before it returns.
 cleanupChanAsync :: Channel m a -> String -> IO ()
 cleanupChanAsync chan reason = do
-    atomicWriteIORef (channelStopping chan) True
+    setStopping chan
     void $ forkIO $ cleanupChan chan reason
