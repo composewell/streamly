@@ -81,6 +81,10 @@ rtsOpts exeName benchName0 = unwords [general, exeSpecific, benchSpecific]
         | "Data.Stream/o-n-heap.readsPrec pure streams"
             == benchName = "-M64M"
 
+        -- foldUnfoldTree and foldUnfoldTreeWith recurse to the depth of the
+        -- lambda and comb trees
+        | "Data.Stream/o-n-stack.iterate/"
+            `isPrefixOf` benchName = "-K8M"
         | "Data.Stream/o-n-space.foldrM/"
             `isPrefixOf` benchName = "-K4M"
         | "Data.Stream/o-n-space.iterated/"

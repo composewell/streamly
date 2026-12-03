@@ -12,6 +12,7 @@ import Data.IORef (modifyIORef, newIORef, readIORef)
 import Streamly.Internal.Data.Stream (Stream)
 import Streamly.Internal.Data.Unfold (Unfold)
 
+import qualified Streamly.Data.Fold as Fold
 import qualified Streamly.Internal.Data.Stream as Stream
 import qualified Streamly.Internal.Data.Unfold as Unfold
 
@@ -327,6 +328,66 @@ testConcatIterateScan = do
     result `shouldBe` [1, 2, 4, 5]
 
 -------------------------------------------------------------------------------
+-- Unfold and Fold
+-------------------------------------------------------------------------------
+
+-- | The elements of the subtree in post-order, each element after its
+-- children.
+postOrder :: Int -> Stream IO [Int] -> IO [Int]
+postOrder b results = (++ [b]) . concat <$> Stream.toList results
+
+testFoldUnfoldTreeWith :: Expectation
+testFoldUnfoldTreeWith = do
+    let size _ results = (+ 1) <$> Stream.fold Fold.sum results
+    Stream.foldUnfoldTreeWith treeSeed treeUnfold size 1
+        `shouldReturn` (7 :: Int)
+    Stream.foldUnfoldTreeWith treeSeed treeUnfold postOrder 1
+        `shouldReturn` [4, 5, 2, 6, 7, 3, 1]
+    -- A leaf as the root
+    Stream.foldUnfoldTreeWith treeSeed treeUnfold postOrder 4
+        `shouldReturn` [4]
+    Stream.foldUnfoldTreeWith deepTreeSeed deepTreeUnfold postOrder 1
+        `shouldReturn` [7, 4, 2, 6, 5, 3, 1]
+
+-- The subtree of a child is folded before the next child is generated.
+testFoldUnfoldTreeWithEffects :: Expectation
+testFoldUnfoldTreeWithEffects = do
+    ref <- newIORef []
+    let unf = Unfold.mapM (\x -> modifyIORef ref (x :) >> return x) treeUnfold
+    Stream.foldUnfoldTreeWith treeSeed unf postOrder 1
+        `shouldReturn` [4, 5, 2, 6, 7, 3, 1]
+    reverse <$> readIORef ref `shouldReturn` [2, 4, 5, 3, 6, 7]
+
+-- | The elements of the subtree in post-order, as a fold of the results of
+-- the children.
+postOrderFold :: Int -> Fold.Fold IO [Int] [Int]
+postOrderFold b = (++ [b]) . concat <$> Fold.toList
+
+testFoldUnfoldTree :: Expectation
+testFoldUnfoldTree = do
+    let size _ = (+ 1) <$> Fold.sum
+    Stream.foldUnfoldTree treeSeed treeUnfold size 1
+        `shouldReturn` (7 :: Int)
+    Stream.foldUnfoldTree treeSeed treeUnfold postOrderFold 1
+        `shouldReturn` [4, 5, 2, 6, 7, 3, 1]
+    -- A leaf as the root
+    Stream.foldUnfoldTree treeSeed treeUnfold postOrderFold 4
+        `shouldReturn` [4]
+    Stream.foldUnfoldTree deepTreeSeed deepTreeUnfold postOrderFold 1
+        `shouldReturn` [7, 4, 2, 6, 5, 3, 1]
+
+-- When the fold of a node returns 'Done', the remaining children of the node
+-- are not generated.
+testFoldUnfoldTreeDone :: Expectation
+testFoldUnfoldTreeDone = do
+    ref <- newIORef []
+    let unf = Unfold.mapM (\x -> modifyIORef ref (x :) >> return x) treeUnfold
+        firstChild b = maybe [b] (++ [b]) <$> Fold.one
+    Stream.foldUnfoldTree treeSeed unf firstChild 1
+        `shouldReturn` [4, 2, 1]
+    reverse <$> readIORef ref `shouldReturn` [2, 4]
+
+-------------------------------------------------------------------------------
 -- Fold Iterate
 -------------------------------------------------------------------------------
 
@@ -365,4 +426,8 @@ main = hspec
     it "unfoldIterateMaybe(_), wideDfs, bfs unfold traversals deep"
         testUnfoldIterateDeep
     it "concatIterateScan" testConcatIterateScan
+    it "foldUnfoldTreeWith" testFoldUnfoldTreeWith
+    it "foldUnfoldTreeWith effect order" testFoldUnfoldTreeWithEffects
+    it "foldUnfoldTree" testFoldUnfoldTree
+    it "foldUnfoldTree Done" testFoldUnfoldTreeDone
     it "bfsReduceIterate" testBfsReduceIterate

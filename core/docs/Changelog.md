@@ -109,6 +109,9 @@
   variants that start the streams of a level in reverse order.
 * Added `Stream.concatIterate_` and `unfoldIterateMaybe_`, faster DFS variants
   for deep and narrow trees.
+* Added `Stream.foldUnfoldTree` and `foldUnfoldTreeWith`, which generate a
+  tree from a seed and fold it bottom up without building it, like
+  `foldTree f . unfoldTree g` of `Data.Tree`.
 
 ## 0.3.2 (Oct 2026)
 
