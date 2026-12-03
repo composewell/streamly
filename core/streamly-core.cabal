@@ -511,6 +511,7 @@ library
                     , Streamly.Internal.Data.Fold.Container
                     , Streamly.Internal.Data.Fold.Exception
                     , Streamly.Internal.Data.Fold.Tee
+                    , Streamly.Internal.Data.Fold.Tree
                     , Streamly.Internal.Data.Fold.Window
 
                     , Streamly.Internal.Data.Scanl.Step

@@ -112,6 +112,9 @@
 * Added `Stream.foldUnfoldTree` and `foldUnfoldTreeWith`, which generate a
   tree from a seed and fold it bottom up without building it, like
   `foldTree f . unfoldTree g` of `Data.Tree`.
+* Added `Stream.unfoldTreeEvents_`, a DFS that outputs an `Enter` and an
+  `Exit` event around the children of a node, and `Fold.foldTreeEventsWith`
+  and `Fold.foldTreeEvents`, which fold the events bottom up.
 
 ## 0.3.2 (Oct 2026)
 

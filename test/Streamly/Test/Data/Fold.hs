@@ -12,6 +12,7 @@ import qualified Streamly.Test.Data.Fold.Combinators as Combinators
 import qualified Streamly.Test.Data.Fold.Container as Container
 import qualified Streamly.Test.Data.Fold.Exception as Exception
 import qualified Streamly.Test.Data.Fold.Tee as Tee
+import qualified Streamly.Test.Data.Fold.Tree as Tree
 import qualified Streamly.Test.Data.Fold.Type as Type
 main :: IO ()
 main = do
@@ -20,3 +21,4 @@ main = do
     Container.main
     Exception.main
     Tee.main
+    Tree.main

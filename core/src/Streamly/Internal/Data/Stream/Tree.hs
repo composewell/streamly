@@ -15,6 +15,8 @@ module Streamly.Internal.Data.Stream.Tree
     -- * Unfold Iterate
       unfoldIterateMaybe
     , unfoldIterateMaybe_
+    , TreeEvent (..)
+    , unfoldTreeEvents_
     , bfsUnfoldIterateMaybe
     , bfsUnfoldIterateRev
     , wideDfsUnfoldIterate
@@ -62,6 +64,7 @@ import GHC.Exts (SpecConstrAnnotation(..))
 #endif
 import GHC.Types (SPEC(..))
 
+import Streamly.Internal.Data.Fold.Tree (TreeEvent(..))
 import Streamly.Internal.Data.Fold.Type (Fold(..))
 import Streamly.Internal.Data.Stream.Type (Stream(..), Step(..))
 import Streamly.Internal.Data.SVar.Type (adaptState, defState)
@@ -603,6 +606,119 @@ unfoldIterateMaybe_ f (Unfold istep inject) (Stream ostep ost) =
                         return $ Skip (IterateUnfoldAheadInner o s (List ys))
                     [] -> return $ Skip (IterateUnfoldAheadOuter o)
 
+-- | The stack of the open nodes of 'unfoldTreeEvents_' whose 'Exit' has
+-- not been output yet, innermost first, with the children of each node that
+-- are left. 'EventsAhead' holds the next child, obtained by stepping the
+-- unfold ahead, and the state of the unfold after it. 'EventsSkipped' holds
+-- an unfold state that returned 'Skip' when it was stepped ahead.
+-- 'EventsExit' is a node that has no children left. The rest of the stack is
+-- a field of each frame rather than a list of frames, so that a frame does
+-- not need a separate cons cell.
+ANN_TYPE(EventsStack,NoSpecConstr)
+data EventsStack b i =
+      EventsAhead b b i (EventsStack b i)
+    | EventsSkipped b i (EventsStack b i)
+    | EventsExit b (EventsStack b i)
+    | EventsEmpty
+
+-- The node whose children are being generated, the state of its unfold,
+-- and the stack of the open nodes above it.
+ANN_TYPE(TreeEventsState,Fuse)
+data TreeEventsState o b i =
+      TreeEventsOuter o
+    | TreeEventsInner o b i (EventsStack b i)
+    | TreeEventsAhead o b b i (EventsStack b i)
+    | TreeEventsExit o b (EventsStack b i)
+
+-- | Like 'unfoldIterateMaybe', but outputs the events of the depth first
+-- traversal instead of the elements: 'Enter' for an element that has
+-- children, before its children, and 'Exit' for the same element after its
+-- children, and 'Leaf' for an element without children. The events specify
+-- the tree, and folds such as
+-- 'Streamly.Internal.Data.Fold.foldTreeEventsWith' reconstruct it, or
+-- compute a value for each node from the values of its children.
+--
+-- >>> f n = if n < 3 then Just n else Nothing
+-- >>> children = Unfold.lmap (\n -> [2 * n + 1, 2 * n + 2]) Unfold.fromList
+-- >>> events = Stream.unfoldTreeEvents_ f children (Stream.fromPure 0)
+-- >>> Stream.toList events
+-- [Enter 0,Enter 1,Leaf 3,Leaf 4,Exit 1,Enter 2,Leaf 5,Leaf 6,Exit 2,Exit 0]
+--
+-- The memory use is proportional to the depth of the tree: each ancestor of
+-- the current element is kept in memory until its 'Exit' event is output. A
+-- linked list of @n@ elements keeps @n@ elements, whereas
+-- 'unfoldIterateMaybe_' uses constant memory. As in 'unfoldIterateMaybe_',
+-- the next sibling of an element is generated before the children of the
+-- element, so if the consumer stops the stream early, one element may have
+-- been generated but not emitted.
+--
+-- /Pre-release/
+{-# INLINE_NORMAL unfoldTreeEvents_ #-}
+unfoldTreeEvents_ :: Monad m =>
+       (b -> Maybe a)
+    -> Unfold m a b
+    -> Stream m b
+    -> Stream m (TreeEvent b)
+unfoldTreeEvents_ f (Unfold istep inject) (Stream ostep ost) =
+    Stream step (TreeEventsOuter ost)
+
+    where
+
+    {-# INLINE pop #-}
+    pop o frames =
+        case frames of
+            EventsAhead b x i xs -> TreeEventsAhead o b x i xs
+            EventsSkipped b i xs -> TreeEventsInner o b i xs
+            EventsExit b xs -> TreeEventsExit o b xs
+            EventsEmpty -> TreeEventsOuter o
+
+    -- Output the events of x, a child of b; i is the state of the unfold of
+    -- the remaining children of b. If x has children, step i ahead and push
+    -- b. The stack is forced before it is stored in the state, otherwise a
+    -- thunk is allocated for every element.
+    {-# INLINE visit #-}
+    visit o b x i frames =
+        case f x of
+            Nothing ->
+                return $ Yield (Leaf x) (TreeEventsInner o b i frames)
+            Just a -> do
+                i1 <- inject a
+                r <- istep i
+                let !frames1 =
+                        case r of
+                            Yield y i2 -> EventsAhead b y i2 frames
+                            Skip i2 -> EventsSkipped b i2 frames
+                            Stop -> EventsExit b frames
+                i1 `seq` return
+                    $ Yield (Enter x) (TreeEventsInner o x i1 frames1)
+
+    {-# INLINE_LATE step #-}
+    step gst (TreeEventsOuter o) = do
+        r <- ostep (adaptState gst) o
+        case r of
+            Yield x s ->
+                case f x of
+                    Nothing -> return $ Yield (Leaf x) (TreeEventsOuter s)
+                    Just a -> do
+                        i <- inject a
+                        i `seq` return
+                            $ Yield (Enter x)
+                            $ TreeEventsInner s x i EventsEmpty
+            Skip s -> return $ Skip (TreeEventsOuter s)
+            Stop -> return Stop
+
+    step _ (TreeEventsInner o b i frames) = do
+        r <- istep i
+        case r of
+            Yield x i1 -> visit o b x i1 frames
+            Skip i1 -> return $ Skip (TreeEventsInner o b i1 frames)
+            Stop -> return $ Yield (Exit b) (pop o frames)
+
+    step _ (TreeEventsAhead o b x i frames) = visit o b x i frames
+
+    step _ (TreeEventsExit o b frames) =
+        return $ Yield (Exit b) (pop o frames)
+
 -- | Same as @unfoldIterateMaybe Just@.
 {-# DEPRECATED unfoldIterate "Please use unfoldIterateMaybe instead." #-}
 {-# INLINE unfoldIterate #-}
@@ -1026,11 +1142,15 @@ bfsFoldIterate = undefined
 -- as an Unfold has for the children. A traversal that keeps the open nodes
 -- in a stack on the heap, instead of recursing on the Haskell stack, can then
 -- store the state of each open node directly. With @b -> Fold m r r@ it would
--- have to store a Fold for each node. Such a traversal does not use the
--- Haskell stack in proportion to the depth, and it can output the result of
--- each node as a stream. With the recursive implementation below, a Refold is
--- not expected to be faster: the variant would be
+-- have to store a Fold for each node; Fold.foldTreeEvents allocates a Fold
+-- for each child in the same way and takes 2.5 to 3 times as long as
+-- foldTreeEventsWith. Such a traversal does not use the Haskell stack in
+-- proportion to the depth, and it can output the result of each node as a
+-- stream. With the recursive implementation below, a Refold is not expected
+-- to be faster: the variant would be
 -- @foldUnfoldTree f unf (Fold.fromRefold r)@.
+-- foldTreeEventsWith could take the same Refold in place of its three
+-- functions.
 
 -- | @foldUnfoldTreeWith f unf alg b@ generates a tree from the root @b@ and
 -- folds it bottom up, without building the tree. When @f@ returns @Just a@

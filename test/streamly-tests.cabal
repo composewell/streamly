@@ -290,6 +290,7 @@ test-suite Data.Fold
     Streamly.Test.Data.Fold.Container
     Streamly.Test.Data.Fold.Exception
     Streamly.Test.Data.Fold.Tee
+    Streamly.Test.Data.Fold.Tree
     Streamly.Test.Data.Fold.Type
 
 test-suite Data.Scanl
