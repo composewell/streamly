@@ -32,13 +32,15 @@ module Streamly.Internal.Data.Stream.Exception
     , onException
     , ghandle
     , handle
+    , try
     )
 where
 
 #include "inline.hs"
 
 import Control.Monad.IO.Class (MonadIO(..))
-import Control.Exception (Exception, SomeException, mask_)
+import Control.Exception
+    (Exception(..), SomeAsyncException, SomeException, mask_)
 import Control.Monad.Catch (MonadCatch)
 import Data.IORef (newIORef)
 import GHC.Exts (inline)
@@ -762,6 +764,38 @@ handle :: (MonadCatch m, Exception e)
     => (e -> m (Stream m a)) -> Stream m a -> Stream m a
 handle f stream =
     gbracket_ (return ()) return (\_ e _ -> f e) (inline MC.try) (const stream)
+
+-- | Wrap each element of the stream in 'Right'. When the stream throws a
+-- synchronous exception of type @e@, yield it as a 'Left' element and end the
+-- stream. An asynchronous exception, i.e. one wrapped in
+-- 'SomeAsyncException', is thrown again, even when it is of type @e@.
+--
+-- >>> import Control.Exception (ErrorCall(..), throwIO)
+-- >>> err = Stream.fromEffect (throwIO (ErrorCall "failed"))
+-- >>> s = Stream.append (Stream.fromList [1,2]) err :: Stream IO Int
+-- >>> r = Stream.try s :: Stream IO (Either ErrorCall Int)
+-- >>> Stream.fold Fold.toList r
+-- [Right 1,Right 2,Left failed]
+--
+-- A concurrent channel kills its workers with an asynchronous exception.
+-- Therefore, 'try' can be used in the streams evaluated by a channel, to
+-- continue with the other streams after an exception in one of them,
+-- even with @e@ as 'SomeException'.
+--
+-- /Inhibits stream fusion/
+--
+-- /Pre-release/
+--
+{-# INLINE try #-}
+try :: (MonadCatch m, Exception e) => Stream m a -> Stream m (Either e a)
+try = handle f . fmap Right
+
+    where
+
+    f e =
+        case fromException (toException e) of
+            Just (_ :: SomeAsyncException) -> MC.throwM e
+            Nothing -> return (fromPure (Left e))
 
 -- | Alternate (custom) implementation of 'handle'.
 --
