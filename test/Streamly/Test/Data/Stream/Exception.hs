@@ -9,7 +9,8 @@
 
 module Streamly.Test.Data.Stream.Exception (main) where
 
-import Control.Exception (Exception, SomeException, try)
+import Control.Exception
+    (AsyncException(..), Exception, SomeException, try)
 import Data.IORef (newIORef, readIORef, writeIORef)
 
 import qualified Control.Monad.Catch as MC
@@ -312,6 +313,29 @@ testGhandleRethrow = do
     res `shouldBe` (Left (ExampleException "E") :: Either ExampleException [Int])
 
 -------------------------------------------------------------------------------
+-- try
+-------------------------------------------------------------------------------
+
+testTry :: Expectation
+testTry = do
+    xs <- Stream.toList $ Stream.try $
+            Stream.append
+                (Stream.fromList [1, 2 :: Int])
+                (Stream.append
+                    (Stream.fromEffect (MC.throwM (ExampleException "E")))
+                    (Stream.fromList [3]))
+    xs `shouldBe` [Right 1, Right 2, Left (ExampleException "E")]
+
+testTryAsync :: Expectation
+testTryAsync = do
+    res <- try $ Stream.toList
+            (Stream.try (Stream.fromEffect (MC.throwM ThreadKilled))
+                :: Stream.Stream IO (Either SomeException Int))
+    case res of
+        Left ThreadKilled -> return ()
+        _ -> expectationFailure "ThreadKilled was not thrown again"
+
+-------------------------------------------------------------------------------
 -- Main
 -------------------------------------------------------------------------------
 
@@ -353,6 +377,10 @@ main = hspec $ describe moduleName $ do
 
     describe "finallyIO'" $ do
         it "runs after normal stream" testFinallyIO'
+
+    describe "try" $ do
+        it "yields the exception and ends" testTry
+        it "throws an async exception again" testTryAsync
 
     describe "finallyIO''" $ do
         it "runs after normal stream" testFinallyIO''
