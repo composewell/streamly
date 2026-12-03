@@ -18,21 +18,8 @@ import qualified Streamly.Internal.Data.Stream as Stream
 
 import Test.Tasty.Bench
 import Stream.Type.Basic (benchIO)
+import Stream.Type.Tree (Tree(..), kary, lambda, comb)
 import Streamly.Benchmark.Common
-
--------------------------------------------------------------------------------
--- Tree
--------------------------------------------------------------------------------
-
--- A complete k-ary tree with nodes numbered in level order from 0, node n has
--- the children k * n + 1 to k * n + k if n < limit. The tree has
--- k * limit + 1 nodes.
-
-{-# INLINE childrenStream #-}
-childrenStream :: Int -> Int -> Int -> Maybe (Stream IO Int)
-childrenStream k limit n
-    | n < limit = Just (Stream.enumerateFromTo (k * n + 1) (k * n + k))
-    | otherwise = Nothing
 
 -------------------------------------------------------------------------------
 -- Traversals
@@ -42,62 +29,62 @@ childrenStream k limit n
 sumTree :: Stream IO Int -> IO Int
 sumTree = Stream.fold Fold.sum
 
-{-# INLINE concatIterate #-}
-concatIterate :: Int -> Int -> IO Int
-concatIterate k limit =
-    sumTree
-        $ Stream.concatIterate (childrenStream k limit) (Stream.fromPure 0)
+{-# INLINE traversals #-}
+traversals :: Tree -> [(String, IO Int)]
+traversals tree =
+    [ ("concatIterate", run Stream.concatIterate)
+    , ("concatIterate_", run Stream.concatIterate_)
+    , ("wideDfsConcatIterate", run Stream.wideDfsConcatIterate)
+    , ("wideDfsConcatIterateRev", run Stream.wideDfsConcatIterateRev)
+    , ("bfsConcatIterate", run Stream.bfsConcatIterate)
+    , ("bfsConcatIterateRev", run Stream.bfsConcatIterateRev)
+    ]
 
-{-# INLINE wideDfsConcatIterate #-}
-wideDfsConcatIterate :: Int -> Int -> IO Int
-wideDfsConcatIterate k limit =
-    sumTree
-        $ Stream.wideDfsConcatIterate
-            (childrenStream k limit) (Stream.fromPure 0)
+    where
 
-{-# INLINE wideDfsConcatIterateRev #-}
-wideDfsConcatIterateRev :: Int -> Int -> IO Int
-wideDfsConcatIterateRev k limit =
-    sumTree
-        $ Stream.wideDfsConcatIterateRev
-            (childrenStream k limit) (Stream.fromPure 0)
+    children n
+        | hasChildren tree n =
+            Just (uncurry Stream.enumerateFromTo (childRange tree n))
+        | otherwise = Nothing
 
-{-# INLINE bfsConcatIterate #-}
-bfsConcatIterate :: Int -> Int -> IO Int
-bfsConcatIterate k limit =
-    sumTree
-        $ Stream.bfsConcatIterate (childrenStream k limit) (Stream.fromPure 0)
-
-{-# INLINE bfsConcatIterateRev #-}
-bfsConcatIterateRev :: Int -> Int -> IO Int
-bfsConcatIterateRev k limit =
-    sumTree
-        $ Stream.bfsConcatIterateRev
-            (childrenStream k limit) (Stream.fromPure 0)
+    {-# INLINE run #-}
+    run ::
+           (  (Int -> Maybe (Stream IO Int))
+           -> Stream IO Int
+           -> Stream IO Int
+           )
+        -> IO Int
+    run iter = sumTree $ iter children (Stream.fromPure 0)
 
 -------------------------------------------------------------------------------
 -- Benchmarks
 -------------------------------------------------------------------------------
 
--- The BFS traversals hold a level of the tree in memory, the others hold
--- memory proportional to the depth times the number of children per node.
-benchmarks :: Int -> [(SpaceComplexity, Benchmark)]
-benchmarks size =
-    concatMap shape [("binary", 2), ("10-ary", 10), ("1000-ary", 1000)]
+-- | The benchmarks of the traversals of a tree, the traversals named in the
+-- list use O(n) space on the tree.
+{-# INLINE treeBenchmarks #-}
+treeBenchmarks :: [String] -> Tree -> [(SpaceComplexity, Benchmark)]
+treeBenchmarks spaceO_n tree =
+    [ (space name, benchIO ("iterate/" ++ treeName tree ++ "/" ++ name) io)
+    | (name, io) <- traversals tree
+    ]
 
     where
 
-    shape (name, k) =
-        let limit = size `div` k
-            prefix x = "iterate/" ++ name ++ "/" ++ x
-         in [ (SpaceO_1, benchIO (prefix "concatIterate")
-                $ concatIterate k limit)
-            , (SpaceO_1, benchIO (prefix "wideDfsConcatIterate")
-                $ wideDfsConcatIterate k limit)
-            , (SpaceO_1, benchIO (prefix "wideDfsConcatIterateRev")
-                $ wideDfsConcatIterateRev k limit)
-            , (SpaceO_n, benchIO (prefix "bfsConcatIterate")
-                $ bfsConcatIterate k limit)
-            , (SpaceO_n, benchIO (prefix "bfsConcatIterateRev")
-                $ bfsConcatIterateRev k limit)
-            ]
+    space name = if name `elem` spaceO_n then SpaceO_n else SpaceO_1
+
+-- On the k-ary trees, the BFS traversals hold a level of the tree in memory,
+-- and DFS holds memory proportional to the depth. On the lambda tree,
+-- concatIterate holds memory proportional to the depth and concatIterate_
+-- constant memory. On the comb, both DFS traversals hold memory proportional
+-- to the depth.
+benchmarks :: Int -> [(SpaceComplexity, Benchmark)]
+benchmarks size =
+       treeBenchmarks bfs (kary "binary" 2 size)
+    ++ treeBenchmarks bfs (kary "1000-ary" 1000 size)
+    ++ treeBenchmarks ["concatIterate"] (lambda size)
+    ++ treeBenchmarks ["concatIterate", "concatIterate_"] (comb size)
+
+    where
+
+    bfs = ["bfsConcatIterate", "bfsConcatIterateRev"]

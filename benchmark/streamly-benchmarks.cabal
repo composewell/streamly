@@ -474,6 +474,7 @@ benchmark Data.Stream
       Stream.Type.ConcatIterate
       Stream.Type.MultiStream
       Stream.Type.Nested
+      Stream.Type.Tree
       Stream.Type.UnfoldIterate
       Stream.Type.Logic
   if flag(limit-build-mem)
