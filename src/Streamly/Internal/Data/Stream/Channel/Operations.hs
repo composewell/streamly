@@ -138,8 +138,19 @@ joinChannel = undefined
 -- Read a stream from a channel
 -------------------------------------------------------------------------------
 
+-- fromChannelRaw is specialized to IO. The SPECIALIZE rule has the activation
+-- of the NOINLINE pragma, so a plain NOINLINE would stop the rule from firing;
+-- NOINLINE [0] makes it active from phase 0.
+--
+-- With GHC 9.10 the specialization makes most concurrent benchmarks 15-20%
+-- faster and maxBuffer 1 benchmarks up to 6x faster. But benchmarks in which
+-- the consumer is faster than the workers (parBuffered, parTwo, parConcat)
+-- are slower at -N2, up to 2x with GHC 9.14.1: a faster consumer causes more
+-- OS context switches, see the PERF note in dispatchAllWait.
+
 -- | Pull a stream from an SVar.
-{-# NOINLINE fromChannelRaw #-}
+{-# NOINLINE [0] fromChannelRaw #-}
+{-# SPECIALIZE fromChannelRaw :: Channel IO a -> K.StreamK IO a #-}
 fromChannelRaw :: (MonadIO m, MonadThrow m) => Channel m a -> K.StreamK m a
 fromChannelRaw sv = K.MkStream $ \st yld sng stp -> do
     list <- readOutputQ sv

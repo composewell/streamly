@@ -480,6 +480,13 @@ dispatchAllWait eagerEval delay dispatch sv = go
                 limited <- isDispatchLimited sv
                 when limited
                     $ atomicWriteIORef (doorBellOnWorkQ sv) False
+
+                -- PERF: a faster consumer causes more OS context switches.
+                -- It empties the output queue sooner and blocks here more
+                -- often. At -N2 the blocked consumer's capability often goes
+                -- to sleep, and the worker's doorbell has to wake it up with
+                -- a system call. If a consumer change is slower at -N2 but
+                -- not at -N1, check perf stat -e context-switches first.
                 liftIO
                     $ withDiagMVar
                         (svarInspectMode sv)
