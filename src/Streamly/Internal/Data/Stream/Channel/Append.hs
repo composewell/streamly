@@ -563,9 +563,16 @@ processHeap q heap sv winfo entry sno stopping = loopHeap sno entry
     -- to yield items from unfinished stream before them. For this reason, if
     -- there are pending items in the heap we drain them unconditionally
     -- without considering the yield limit.
+    --
+    -- When the channel is stopping the limit is exhausted, and we stop. The
+    -- stopping flag is read only when the limit is exhausted.
     runStreamWithYieldLimit continue seqNo r = do
-        _ <- liftIO $ decrementYieldLimit (remainingWork sv)
-        if continue -- see comment above -- && yieldLimitOk
+        yieldLimitOk <- liftIO $ decrementYieldLimit (remainingWork sv)
+        chanStopping <-
+            if yieldLimitOk
+            then return False
+            else liftIO $ readIORef (channelStopping sv)
+        if continue && not chanStopping
         then do
             let stopk = do
                   liftIO $ decrLiveStreams sv
