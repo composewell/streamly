@@ -161,6 +161,9 @@ where
 import Streamly.Data.Stream
 import Streamly.Internal.Data.Stream.Prelude
 
+-- TODO: When maxYields is exported, add the max yield limit to the cases in
+-- which a channel stops, in the "Stopping the channel" section below.
+
 -- $concurrency
 --
 -- == Channels
@@ -251,7 +254,7 @@ import Streamly.Internal.Data.Stream.Prelude
 --
 -- > parConcatMap cfg (Stream.try . g)
 -- > parConcatMap cfg (Stream.try . fromEffect . f)
--- > parMapM cfg (try . f)
+-- > parMapM cfg (try @IOException . f)
 --
 -- @Stream.try@ is the pre-release @try@ in "Streamly.Internal.Data.Stream".
 -- It wraps each element of the stream in @Right@. When the stream throws a
@@ -259,11 +262,62 @@ import Streamly.Internal.Data.Stream.Prelude
 -- rest of the stream is not evaluated. The second line is 'parMapM' with
 -- @Stream.try@, the output has a @Left@ element for each action that failed.
 --
--- The channel kills its workers with an asynchronous exception, which
--- @Stream.try@ does not catch. @try@ from "Control.Exception", in the third
--- line, catches it if the exception type is @SomeException@, and the worker
--- then yields a @Left@ element instead of stopping at once. Use it with a
--- specific exception type.
+-- Use @Stream.try@ to catch all the synchronous exceptions, with the exception
+-- type @SomeException@. Use @try@ from "Control.Exception" only with a
+-- specific exception type, such as @IOException@ in the third line. Do not use
+-- @try@ from "Control.Exception" with @SomeException@: it also catches the
+-- asynchronous exception @ThreadAbort@ that the channel uses to stop a worker,
+-- and the worker then yields a @Left@ element instead of stopping.
+--
+-- == Stopping the channel
+--
+-- A channel stops when any of the following occurs:
+--
+-- * the input and all the streams evaluated by the channel have ended,
+-- * the evaluation of a stream in a worker throws an exception,
+-- * a stream with @onStop Shutdown@ or @onStop Abort@ ends, or all the
+--   streams other than the 'auxiliary' streams have ended,
+-- * the consumer does not evaluate the output stream to the end, for example
+--   when it uses @Stream.take@.
+--
+-- In the first case, the output stream ends after all the workers have
+-- exited on their own.
+--
+-- In the other cases, no more workers are dispatched, and the channel stops
+-- its running workers by throwing the asynchronous exception @ThreadAbort@ to
+-- them:
+--
+-- * When the evaluation of a stream in a worker throws an exception, the
+--   output queued before the exception is yielded, and the exception is raised
+--   by the output stream after all the workers have stopped.
+-- * With @onStop Shutdown@ or 'auxiliary', the output in the buffer is
+--   yielded, and the output stream ends after all the workers have stopped.
+-- * With @onStop Abort@, the output in the buffer is yielded, and the output
+--   stream ends without waiting for the workers to stop.
+-- * When the consumer does not evaluate the output stream to the end, the
+--   workers are stopped when the channel is garbage collected, or earlier,
+--   when the scope specified by 'useAcquire' ends.
+--
+-- When a worker is stopped, the finalizers of its stream, installed by
+-- 'bracket' or 'finally', run in the worker thread before it exits. With
+-- @onStop Abort@, or when the consumer does not evaluate the output stream to
+-- the end, the finalizers may run after the output stream has ended.
+--
+-- A worker must not catch @ThreadAbort@ and continue. Inside a stream
+-- evaluated by a channel, catch only a specific exception type, or only
+-- synchronous exceptions, for example, use @Stream.try@ and not @try@ from
+-- "Control.Exception" to catch @SomeException@. A handler that catches
+-- @SomeException@ must throw the exception again if it is asynchronous.
+--
+-- By default, the output stream ends only after all the workers have exited.
+-- Therefore, if a worker catches @ThreadAbort@ and continues, the output
+-- stream does not end until that worker exits. With @onStop Abort@, or when
+-- the consumer does not evaluate the output stream to the end, the output
+-- stream does not wait for the workers, and the worker keeps running after
+-- the output stream has ended.
+--
+-- If the 'inspect' option is enabled, the stats of the channel are printed on
+-- stdout when the channel stops.
 --
 -- == Combinators
 --

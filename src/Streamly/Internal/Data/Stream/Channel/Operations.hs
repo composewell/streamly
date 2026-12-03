@@ -232,17 +232,18 @@ inspect $ hasNoTypeClassesExcept 'fromChannelRaw
 --
 -- * the work queue becomes empty
 -- * channel's max yield limit is reached
--- * an exception is thrown by a worker
+-- * the evaluation of a stream in a worker throws an exception
 -- * 'shutdown' or 'abort' is called on the channel
 --
 -- When the work queue becomes empty or the max yield limit is reached, the
 -- stream ends after all the workers have exited on their own.
 --
--- When a worker throws an exception, or 'shutdown' or 'abort' is called, no
--- more workers are dispatched and a 'ThreadAbort' exception is thrown to the
--- running workers. The stream ends, or the worker's exception is raised by the
--- stream, after all the workers have stopped. With 'abort' the stream ends
--- without waiting for the workers to stop.
+-- When the evaluation of a stream in a worker throws an exception, or
+-- 'shutdown' or 'abort' is called, no more workers are dispatched and a
+-- 'ThreadAbort' exception is thrown to the running workers. The stream ends,
+-- or the exception is raised by the stream, after all the workers have
+-- stopped. With 'abort' the stream ends without waiting for the workers to
+-- stop.
 --
 -- If the consumer does not evaluate the stream to the end, the workers are
 -- stopped in the same way when the cleanup handler passed to the register
