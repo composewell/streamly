@@ -107,6 +107,8 @@
 * Added `Stream.wideDfsUnfoldIterate`.
 * Added `Stream.bfsConcatIterateRev` and `bfsUnfoldIterateRev`, faster BFS
   variants that start the streams of a level in reverse order.
+* Added `Stream.concatIterate_` and `unfoldIterateMaybe_`, faster DFS variants
+  for deep and narrow trees.
 
 ## 0.3.2 (Oct 2026)
 

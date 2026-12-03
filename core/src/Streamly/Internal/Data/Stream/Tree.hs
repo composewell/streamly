@@ -14,6 +14,7 @@ module Streamly.Internal.Data.Stream.Tree
     (
     -- * Unfold Iterate
       unfoldIterateMaybe
+    , unfoldIterateMaybe_
     , bfsUnfoldIterateMaybe
     , bfsUnfoldIterateRev
     , wideDfsUnfoldIterate
@@ -22,6 +23,7 @@ module Streamly.Internal.Data.Stream.Tree
     -- * Concat Iterate
     , concatIterateScan
     , concatIterate
+    , concatIterate_
     , bfsConcatIterate
     , bfsConcatIterateRev
     , wideDfsConcatIterate
@@ -309,8 +311,11 @@ bfsConcatIterateRev f stream = Stream step (stream, [], [])
 -- streams of all the nodes on the path have to be kept open; the number of
 -- open streams and the memory used are proportional to the depth of the
 -- current path. For example, during a directory traversal DFS keeps a file
--- descriptor open for each directory on the current path. DFS is preferred
--- when the tree is shallow and wide, and BFS when the tree is deep and narrow.
+-- descriptor open for each directory on the current path. DFS uses less
+-- resources (open streams) when the tree is shallow and wide, and BFS when the
+-- tree is deep and narrow. 'concatIterate_' is optimized to use less memory
+-- for narrow trees, for example, the degenerate case when the tree becomes a
+-- linked list.
 --
 -- Example, list a directory tree using DFS:
 --
@@ -348,11 +353,81 @@ concatIterate f stream = Stream step (stream, [])
 
 RENAME(concatIterateDfs,concatIterate)
 
--- Specializing the list in the Unfold state does not help performance and also
+-- Specializing the list in the DFS stack does not help performance and also
 -- blows up the memory required for compilation. Blocking the list cuts the
 -- noise helps specialize on other types that matter.
 ANN_TYPE(List,NoSpecConstr)
 newtype List a = List [a]
+
+-- | A stream suspended on the DFS stack of 'concatIterate_'. 'ConcatAhead'
+-- holds the element that the stream yielded when it was stepped ahead, and
+-- the rest of the stream. 'ConcatSkipped' holds a stream that returned 'Skip'
+-- when it was stepped ahead.
+data ConcatSuspended m a =
+      ConcatAhead a (Stream m a)
+    | ConcatSkipped (Stream m a)
+
+-- | Like 'concatIterate', but optimized for trees that start degenerating
+-- into a linked list. For normal trees 'concatIterate' is more efficient.
+--
+-- 'concatIterate_' keeps a stream open for each ancestor of the current
+-- element only if it has siblings left, while 'concatIterate' keeps a stream
+-- open for each ancestor unconditionally. Traversing a linked list of n
+-- elements with 'concatIterate_' uses constant memory, whereas 'concatIterate'
+-- keeps @n@ streams open. In a benchmark on a tree held in memory, consisting
+-- of two paths of 5 * 10^5 nodes each, 'concatIterate_' was 11 times faster
+-- than 'concatIterate'. On a path in which every node has a second child, a
+-- leaf, it was up to 15 percent slower, because each stored stream also holds
+-- the element generated ahead.
+--
+-- The output order is the same as that of 'concatIterate', but the order of
+-- the effects of the streams is not: the next sibling of an element is
+-- generated before the children of the element. For example, in a directory
+-- traversal the next entry of a directory is read before the traversal
+-- enters the current subdirectory. If the consumer stops the stream early,
+-- one element may have been generated but not emitted.
+--
+-- /Pre-release/
+{-# INLINE_NORMAL concatIterate_ #-}
+concatIterate_ :: Monad m =>
+       (a -> Maybe (Stream m a))
+    -> Stream m a
+    -> Stream m a
+concatIterate_ f stream = Stream step (stream, List [])
+
+    where
+
+    -- Emit a, the rest of whose stream is s. If a has children, step s ahead
+    -- and push it only if it has elements left. xs1 is forced before it is
+    -- stored in the state, otherwise a thunk is allocated for every element.
+    {-# INLINE yieldNext #-}
+    yieldNext gst a s xs =
+        case f a of
+            Nothing -> return $ Yield a (s, List xs)
+            Just x ->
+                case s of
+                    UnStream step1 st -> do
+                        r <- step1 (adaptState gst) st
+                        let !xs1 =
+                                case r of
+                                    Yield a1 s1 ->
+                                        ConcatAhead a1 (Stream step1 s1) : xs
+                                    Skip s1 ->
+                                        ConcatSkipped (Stream step1 s1) : xs
+                                    Stop -> xs
+                        return $ Yield a (x, List xs1)
+
+    {-# INLINE_LATE step #-}
+    step gst (UnStream step1 st, List xs) = do
+        r <- step1 (adaptState gst) st
+        case r of
+            Yield a s -> yieldNext gst a (Stream step1 s) xs
+            Skip s -> return $ Skip (Stream step1 s, List xs)
+            Stop ->
+                case xs of
+                    (ConcatAhead a s : ys) -> yieldNext gst a s ys
+                    (ConcatSkipped s : ys) -> return $ Skip (s, List ys)
+                    [] -> return Stop
 
 ANN_TYPE(IterateUnfoldState,Fuse)
 data IterateUnfoldState o i =
@@ -363,7 +438,8 @@ data IterateUnfoldState o i =
 -- leaves: when it returns @Just a@ for an element, the 'Unfold' is used to
 -- generate the children of the element from @a@; when it returns 'Nothing',
 -- the element is a leaf. The traversal order and the resource use are the same
--- as those of 'concatIterate'.
+-- as those of 'concatIterate'. 'unfoldIterateMaybe_' uses less memory when
+-- many nodes are the last child of their parent.
 --
 -- The 'Unfold' fuses with the traversal loop. This makes 'unfoldIterateMaybe'
 -- faster than 'concatIterate' when the cost of the traversal itself dominates
@@ -428,6 +504,97 @@ unfoldIterateMaybe f (Unfold istep inject) (Stream ostep ost) =
                 case ii of
                     (y:ys) -> return $ Skip (IterateUnfoldInner o y (List ys))
                     [] -> return $ Skip (IterateUnfoldOuter o)
+
+-- | A stream suspended on the DFS stack of 'unfoldIterateMaybe_'.
+-- 'UnfoldAhead' holds the element that the stream yielded when it was stepped
+-- ahead, and the rest of the stream. 'UnfoldSkipped' holds a stream that
+-- returned 'Skip' when it was stepped ahead.
+data UnfoldSuspended b i =
+      UnfoldAhead b i
+    | UnfoldSkipped i
+
+ANN_TYPE(IterateUnfoldAheadState,Fuse)
+data IterateUnfoldAheadState o i b =
+      IterateUnfoldAheadOuter o
+    | IterateUnfoldAheadInner o i (List (UnfoldSuspended b i))
+
+-- | Fusion enabled version of 'concatIterate_'. This is faster than
+-- 'unfoldIterateMaybe' on narrow trees and complete binary trees but starts
+-- getting slower as the arity of the tree increases further.
+--
+-- 'unfoldIterateMaybe_' keeps a stream open for each ancestor of the current
+-- element only if it has siblings left, while 'unfoldIterateMaybe' stores a
+-- stream for each ancestor. Traversing a linked list of @n@ elements with this
+-- combinator uses constant memory, whereas 'unfoldIterateMaybe' stores @n@
+-- streams. In a benchmark on a tree held in memory, consisting of two paths of
+-- 5 * 10^5 nodes each, 'unfoldIterateMaybe_' was 8 times faster than
+-- 'unfoldIterateMaybe'. On complete binary and 1000-ary trees it was between 6
+-- percent faster and 25 percent slower. The difference depends on how GHC
+-- compiles the loop: when the leaf function uses a boxed value from its
+-- closure, GHC can place the loop outside the code that unboxes the value, and
+-- the value is then unboxed again for every element.
+--
+-- The output order is the same as that of 'unfoldIterateMaybe', but the
+-- order of the effects of the 'Unfold' is not: the next sibling of an
+-- element is generated before the children of the element. If the consumer
+-- stops the stream early, one element may have been generated but not
+-- emitted.
+--
+-- /Pre-release/
+{-# INLINE_NORMAL unfoldIterateMaybe_ #-}
+unfoldIterateMaybe_ :: Monad m =>
+       (b -> Maybe a)
+    -> Unfold m a b
+    -> Stream m b
+    -> Stream m b
+unfoldIterateMaybe_ f (Unfold istep inject) (Stream ostep ost) =
+    Stream step (IterateUnfoldAheadOuter ost)
+
+    where
+
+    -- Emit b, the rest of whose stream is s. If b has children, step s ahead
+    -- and push it only if it has elements left. ii1 is forced before it is
+    -- stored in the state, otherwise a thunk is allocated for every element.
+    {-# INLINE yieldInner #-}
+    yieldInner o b s ii =
+        case f b of
+            Nothing -> return $ Yield b (IterateUnfoldAheadInner o s (List ii))
+            Just a -> do
+                i <- inject a
+                r <- istep s
+                let !ii1 =
+                        case r of
+                            Yield b1 s1 -> UnfoldAhead b1 s1 : ii
+                            Skip s1 -> UnfoldSkipped s1 : ii
+                            Stop -> ii
+                i `seq` return
+                    $ Yield b (IterateUnfoldAheadInner o i (List ii1))
+
+    {-# INLINE_LATE step #-}
+    step gst (IterateUnfoldAheadOuter o) = do
+        r <- ostep (adaptState gst) o
+        case r of
+            Yield b s ->
+                case f b of
+                    Nothing -> return $ Yield b (IterateUnfoldAheadOuter s)
+                    Just a -> do
+                        i <- inject a
+                        i `seq` return
+                            $ Yield b (IterateUnfoldAheadInner s i (List []))
+            Skip s -> return $ Skip (IterateUnfoldAheadOuter s)
+            Stop -> return Stop
+
+    step _ (IterateUnfoldAheadInner o i (List ii)) = do
+        r <- istep i
+        case r of
+            Yield b s -> yieldInner o b s ii
+            Skip s -> return $ Skip (IterateUnfoldAheadInner o s (List ii))
+            Stop ->
+                case ii of
+                    (UnfoldAhead b s : ys) -> yieldInner o b s ys
+                    (UnfoldSkipped s : ys) ->
+                        return $ Skip (IterateUnfoldAheadInner o s (List ys))
+                    [] -> return $ Skip (IterateUnfoldAheadOuter o)
 
 -- | Same as @unfoldIterateMaybe Just@.
 {-# DEPRECATED unfoldIterate "Please use unfoldIterateMaybe instead." #-}
