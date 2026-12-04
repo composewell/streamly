@@ -19,8 +19,7 @@ where
 
 import Control.Monad (when, void)
 import Control.Monad.IO.Class (MonadIO(liftIO))
-import Data.IORef (readIORef)
-
+import Streamly.Internal.Data.Atomics (readCounter)
 import Streamly.Internal.Data.Channel.Dispatcher
 import Streamly.Internal.Data.Channel.Types
 import Streamly.Internal.Data.Stream.Channel.Dispatcher
@@ -59,10 +58,10 @@ readOutputQBounded eagerEval sv = do
     where
 
     sendOneWorker = do
-        cnt <- liftIO $ readIORef $ workerCount sv
+        cnt <- liftIO $ readCounter $ workerCount sv
         when (cnt <= 0) $ do
             done <- liftIO $ isWorkDone sv
-            when (not done) (forkWorker 0 sv)
+            when (not done) (void $ forkWorker 0 sv)
 
     {-# INLINE blockingRead #-}
     blockingRead = do
@@ -112,7 +111,7 @@ postProcessPaced sv = do
             -- finished, therefore we cannot just rely on dispatchWorkerPaced
             -- which may or may not send a worker.
             noWorker <- allThreadsDone (workerThreads  sv)
-            when noWorker $ forkWorker 0 sv
+            when noWorker $ void $ forkWorker 0 sv
         return r
     else return False
 
@@ -136,7 +135,7 @@ postProcessBounded sv = do
         r <- liftIO $ isWorkDone sv
         -- Note that we need to guarantee a worker, therefore we cannot just
         -- use dispatchWorker which may or may not send a worker.
-        when (not r) (forkWorker 0 sv)
+        when (not r) (void $ forkWorker 0 sv)
         -- XXX do we need to dispatch many here?
         -- void $ dispatchWorker sv
         return r

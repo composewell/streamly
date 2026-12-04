@@ -25,6 +25,7 @@ import Data.Concurrent.Queue.MichaelScott (LinkedQueue, newQ, nullQ, tryPopR, pu
 import Data.IORef (newIORef, readIORef)
 import Streamly.Internal.Control.Concurrent
     (MonadRunInIO, MonadAsync, RunInIO(..), askRunInIO, restoreM)
+import Streamly.Internal.Data.Atomics (newCounter)
 import Streamly.Internal.Data.Channel.Dispatcher (delThread)
 
 import qualified Data.Set as Set
@@ -66,6 +67,8 @@ workLoopFIFO q sv winfo = run
 
     where
 
+    stop = liftIO (decrLiveStreams sv) >> return Continue
+
     run = do
         work <- liftIO $ tryPopR q
         case work of
@@ -74,13 +77,14 @@ workLoopFIFO q sv winfo = run
                 r <- liftIO
                         $ runin
                         $ K.foldStreamShared
-                            undefined yieldk single (return Continue) m
+                            undefined yieldk single stop m
                 res <- restoreM r
                 case res of
                     Continue -> run
                     Suspend -> return ()
 
     single a = do
+        liftIO $ decrLiveStreams sv
         res <- liftIO $ yieldWith winfo sv a
         return $ if res then Continue else Suspend
 
@@ -90,11 +94,29 @@ workLoopFIFO q sv winfo = run
     -- yielding.
     yieldk a r = do
         res <- liftIO $ yieldWith winfo sv a
+        if res
+        then do
+            -- If the queue is empty there is no other stream to switch to,
+            -- so continue evaluating this one.
+            --
+            -- XXX With this check the monadic benchmarks in
+            -- ConcurrentInterleaved are 3-6% slower and allocate about 7%
+            -- more. The cost is not in nullQ: an opaque False in place of
+            -- nullQ costs the same. INLINE on requeue does not help, and
+            -- splitting yieldk into a non-recursive step and a recursive
+            -- loop makes it worse. Worker dispatch counts do not change. A
+            -- standalone program with the same monadAp code does not show
+            -- the extra allocation. The cause is not known yet.
+            qEmpty <- liftIO $ nullQ q
+            if qEmpty
+            then K.foldStreamShared undefined yieldk single stop r
+            else requeue r >> return Continue
+        -- The buffer is full, queue the stream and stop.
+        else requeue r >> return Suspend
+
+    requeue r = do
         runInIO <- askRunInIO
-        -- XXX If the queue is empty we do not need to enqueue. We can just
-        -- continue evaluating the stream.
         liftIO $ enqueueFIFO sv q (runInIO, r)
-        return $ if res then Continue else Suspend
 
 {-# INLINE workLoopFIFOLimited #-}
 workLoopFIFOLimited
@@ -107,7 +129,8 @@ workLoopFIFOLimited q sv winfo = run
 
     where
 
-    incrContinue =
+    incrContinue = do
+        liftIO $ decrLiveStreams sv
         liftIO (incrementYieldLimit (remainingWork sv)) >> return Continue
 
     run = do
@@ -131,19 +154,34 @@ workLoopFIFOLimited q sv winfo = run
                     incrementYieldLimit (remainingWork sv)
 
     single a = do
+        liftIO $ decrLiveStreams sv
         res <- liftIO $ yieldWith winfo sv a
         return $ if res then Continue else Suspend
 
     yieldk a r = do
         res <- liftIO $ yieldWith winfo sv a
+        if res
+        then do
+            -- See the comment in workLoopFIFO.
+            qEmpty <- liftIO $ nullQ q
+            if qEmpty
+            then do
+                yieldLimitOk <-
+                    liftIO $ decrementYieldLimit (remainingWork sv)
+                if yieldLimitOk
+                then K.foldStreamShared undefined yieldk single incrContinue r
+                else do
+                    liftIO $ incrementYieldLimit (remainingWork sv)
+                    requeue r >> return Suspend
+            -- The yield limit for the rest of the stream is decremented when
+            -- it is dequeued in "run", not here.
+            else requeue r >> return Continue
+        -- The buffer is full, queue the stream and stop.
+        else requeue r >> return Suspend
+
+    requeue r = do
         runInIO <- askRunInIO
         liftIO $ enqueueFIFO sv q (runInIO, r)
-        yieldLimitOk <- liftIO $ decrementYieldLimit (remainingWork sv)
-        if res && yieldLimitOk
-        then return Continue
-        else liftIO $ do
-            incrementYieldLimit (remainingWork sv)
-            return Suspend
 
 -------------------------------------------------------------------------------
 -- SVar creation
@@ -158,7 +196,8 @@ getFifoSVar :: forall m a. MonadRunInIO m =>
 getFifoSVar mrun cfg = do
     outQ    <- newIORef ([], 0)
     outQMv  <- newEmptyMVar
-    active  <- newIORef 0
+    active  <- newCounter 0
+    live    <- newCounter 0
     wfw     <- newIORef False
     running <- newIORef Set.empty
     q       <- newQ
@@ -205,13 +244,17 @@ getFifoSVar mrun cfg = do
             , workLoop         = wloop q sv
             , channelStopping   = stoppingRef
             , channelStopped   = stoppedMVar
-            , enqueue          = enqueueFIFO sv q
+            , enqueue          = \m -> do
+                incrLiveStreams sv
+                enqueueFIFO sv q m
             , eagerDispatch    = return ()
             , isWorkDone       = workDone sv
             , isQueueDone      = workDone sv
+            , reorderHeapSize  = return 0
             , doorBellOnWorkQ  = wfw
             , svarMrun         = mrun
             , workerCount      = active
+            , liveStreams      = live
             , accountThread    = delThread running
             , workerStopMVar   = undefined
             , svarRef          = Nothing

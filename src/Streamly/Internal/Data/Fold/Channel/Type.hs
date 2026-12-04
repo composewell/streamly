@@ -369,6 +369,8 @@ fromInputQueue svar = D.Stream step (FromSVarRead svar)
             -- event.
             ChildYield a -> return $ D.Yield a (FromSVarLoop sv es)
             ChildStopChannel -> return D.Stop
+            ChildAbortChannel ->
+                error "Bug: fromInputQueue: unexpected ChildAbortChannel event"
             ChildStop _ _ ->
                 error "Bug: fromInputQueue: unexpected ChildStop event"
 

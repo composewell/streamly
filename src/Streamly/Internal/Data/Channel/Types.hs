@@ -78,13 +78,16 @@ where
 import Control.Concurrent (ThreadId, MVar, tryReadMVar)
 import Control.Concurrent.MVar (tryPutMVar)
 import Control.Exception
-    ( SomeException(..), Exception, catches, throwIO, Handler(..)
-    , BlockedIndefinitelyOnMVar(..), BlockedIndefinitelyOnSTM(..))
+    ( SomeException(..), Exception(..), catches, throwIO, Handler(..)
+    , BlockedIndefinitelyOnMVar(..), BlockedIndefinitelyOnSTM(..)
+    , asyncExceptionFromException, asyncExceptionToException)
 import Control.Monad (void, when)
 import Data.Int (Int64)
-import Data.IORef (IORef, newIORef, readIORef, writeIORef)
+import Data.IORef
+    (IORef, atomicWriteIORef, newIORef, readIORef, writeIORef)
 import Streamly.Internal.Data.Atomics
-    (atomicModifyIORefCAS, atomicModifyIORefCAS_, storeLoadBarrier)
+    ( Counter, atomicModifyIORefCAS, atomicModifyIORefCAS_, readCounter
+    , storeLoadBarrier)
 import Streamly.Internal.Data.Time.Units (AbsTime, NanoSecond64(..))
 import System.IO (hPutStrLn, stderr)
 
@@ -129,13 +132,20 @@ instance Ord Limit where
 -- the channel.
 data ThreadAbort = ThreadAbort deriving Show
 
-instance Exception ThreadAbort
+-- It is an asynchronous exception, so that a handler that catches only
+-- synchronous exceptions does not catch it.
+instance Exception ThreadAbort where
+    toException = asyncExceptionToException
+    fromException = asyncExceptionFromException
 
 -- XXX Use a ChildSingle event to speed up mapM?
 -- | Events that a child thread may send to a parent thread.
 data ChildEvent a =
       ChildYield a
     | ChildStopChannel
+      -- | Like 'ChildStopChannel' but the consumer does not wait for the
+      -- workers to stop.
+    | ChildAbortChannel
     | ChildStop ThreadId (Maybe SomeException)
 
 -- | We measure the individual worker latencies to estimate the number of workers
@@ -387,7 +397,14 @@ ringDoorBell needBell bell = do
         -- outputDoorBell, otherwise the outputDoorBell may get processed too
         -- early and then we may set the flag to False to later making the
         -- consumer lose the flag, even without receiving a outputDoorBell.
-        atomicModifyIORefCAS_ needBell (const False)
+        --
+        -- If an async exception is delivered between clearing the flag and
+        -- putting the bell, the flag is cleared and the bell is never rung,
+        -- so a waiting consumer is not woken up. This is safe as long as
+        -- workers are killed only when the channel is being torn down. If
+        -- workers can be killed while the consumer still waits on this
+        -- bell, use mask_ around these two operations.
+        atomicWriteIORef needBell False
         void $ tryPutMVar bell ()
 
 -------------------------------------------------------------------------------
@@ -420,9 +437,9 @@ dumpRunningThreads ref = do
     rthread <- readIORef ref
     return $ "running threads = " <> show rthread
 
-dumpWorkerCount :: Show a => IORef a -> IO String
-dumpWorkerCount ref = do
-    workers <- readIORef ref
+dumpWorkerCount :: Counter -> IO String
+dumpWorkerCount counter = do
+    workers <- readCounter counter
     return $ "running thread count = " <> show workers
 
 {-# NOINLINE mvarExcHandler #-}

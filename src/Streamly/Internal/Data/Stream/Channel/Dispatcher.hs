@@ -27,11 +27,12 @@ import Control.Exception (assert, catch, mask)
 import Control.Monad (when, void)
 import Control.Monad.IO.Class (MonadIO(liftIO))
 import Data.Maybe (fromJust, fromMaybe)
-import Data.IORef (modifyIORef, newIORef, readIORef, writeIORef)
+import Data.IORef
+    (atomicWriteIORef, modifyIORef, newIORef, readIORef, writeIORef)
 import Streamly.Internal.Control.Concurrent (RunInIO(..))
 import Streamly.Internal.Control.ForkIO (rawForkIO)
 import Streamly.Internal.Data.Atomics
-    (atomicModifyIORefCAS_, storeLoadBarrier)
+    (incrCounter_, readCounter, storeLoadBarrier)
 import Streamly.Internal.Data.Time.Clock (Clock(Monotonic), getTime)
 import Streamly.Internal.Data.Time.Units
        (MicroSecond64(..), diffAbsTime64, fromRelTime64, toRelTime64)
@@ -58,7 +59,7 @@ import Streamly.Internal.Data.Stream.Channel.Type
 doFork :: Bool -> Channel m a -> Maybe WorkerInfo -> IO ()
 doFork bound chan winfo =
     mask $ \restore -> do
-            liftIO $ atomicModifyIORefCAS_ (workerCount chan) $ \n -> n + 1
+            liftIO $ incrCounter_ 1 (workerCount chan)
             when (svarInspectMode chan)
                 $ recordMaxWorkers (workerCount chan) (svarStats chan)
             let frk =
@@ -96,7 +97,7 @@ doFork bound chan winfo =
 forkWorker :: MonadIO m =>
        Count -- ^ max yield limit for the worker
     -> Channel m a
-    -> m ()
+    -> m Bool -- ^ True if a worker was forked
 forkWorker yieldMax sv = do
     -- This allocation matters when significant number of workers are being
     -- sent. We allocate it only when needed.
@@ -117,25 +118,33 @@ forkWorker yieldMax sv = do
                     }
 
     stopping <- liftIO $ readIORef (channelStopping sv)
-    when (not stopping) $ liftIO $ doFork False sv winfo
+    if stopping
+    then return False
+    else liftIO (doFork False sv winfo) >> return True
 
--- | Determine the maximum number of workers required based on 'maxWorkerLimit'
--- and 'remainingWork'.
+-- | Determine the maximum number of workers required based on
+-- 'maxWorkerLimit', 'remainingWork' and 'liveStreams'.
 {-# INLINE getEffectiveWorkerLimit #-}
 getEffectiveWorkerLimit :: MonadIO m => Channel m a -> m Limit
 getEffectiveWorkerLimit sv = do
-    let workerLimit = maxWorkerLimit sv
-    case remainingWork sv of
-        Nothing -> return workerLimit
-        Just ref -> do
-            n <- liftIO $ readIORef ref
-            case yieldRateInfo sv of
-                Just _ -> return workerLimit
-                Nothing ->
-                    return $
-                        case workerLimit of
-                            Unlimited -> Limited (fromIntegral n)
-                            Limited lim -> Limited $ min lim (fromIntegral n)
+    limit1 <-
+        case remainingWork sv of
+            Nothing -> return workerLimit
+            Just ref -> do
+                n <- liftIO $ readIORef ref
+                case yieldRateInfo sv of
+                    Just _ -> return workerLimit
+                    Nothing -> return $ limitTo n workerLimit
+    n <- liftIO $ readCounter (liveStreams sv)
+    return $ limitTo n limit1
+
+    where
+
+    workerLimit = maxWorkerLimit sv
+
+    limitTo :: Integral n => n -> Limit -> Limit
+    limitTo n Unlimited = Limited (fromIntegral n)
+    limitTo n (Limited lim) = Limited $ min lim (fromIntegral n)
 
 -- | Determine whether the active threads are more than the max threads we are
 -- allowed to dispatch.
@@ -159,7 +168,10 @@ checkMaxThreads active sv = do
             Limited lim -> fromIntegral lim > active
 
 -- | Determine whether we would exceed max buffer if we dispatch more workers
--- based on the current outputQueue size and active workers.
+-- based on the current outputQueue size, reordering heap size and active
+-- workers. This must be consistent with the check that an ordered worker makes
+-- before taking work, otherwise we keep dispatching workers which return
+-- without doing anything.
 {-# INLINE checkMaxBuffer #-}
 checkMaxBuffer :: MonadIO m => Int -> Channel m a -> m Bool
 checkMaxBuffer active sv = do
@@ -168,7 +180,8 @@ checkMaxBuffer active sv = do
         Unlimited -> return True
         Limited lim -> do
             (_, n) <- liftIO $ readIORef (outputQueue sv)
-            return $ fromIntegral lim > n + active
+            heapSize <- liftIO $ reorderHeapSize sv
+            return $ fromIntegral lim > n + active + heapSize
 
 -- | Higher level API to dispatch a worker, it uses 'forkWorker' to create a
 -- worker.
@@ -211,7 +224,7 @@ dispatchWorker yieldCount sv = do
     then do
         qDone <- liftIO $ isQueueDone sv
         -- This count may be more until the sendStop events are processed.
-        active <- liftIO $ readIORef $ workerCount sv
+        active <- liftIO $ readCounter $ workerCount sv
         when (active < 0) $ error "Bug: dispatchWorker active negative"
         if not qDone
         then do
@@ -223,13 +236,16 @@ dispatchWorker yieldCount sv = do
             then do
                 r1 <- checkMaxBuffer active sv
                 if r1
-                then forkWorker yieldCount sv >> return True
+                -- When the channel is stopping 'forkWorker' does not fork
+                -- and returns False. If we return True, 'dispatchAllWait'
+                -- keeps calling us without waiting for the doorbell.
+                then forkWorker yieldCount sv
                 else return False
             else return False
         else do
             when (active <= 0) $ do
                 r <- liftIO $ isWorkDone sv
-                when (not r) $ forkWorker 0 sv
+                when (not r) $ void $ forkWorker 0 sv
             return False
     else return False
 
@@ -328,7 +344,7 @@ dispatchWorkerPaced sv = do
                 when (period < old) $
                     liftIO $ writeIORef periodRef period
 
-                cnt <- liftIO $ readIORef $ workerCount sv
+                cnt <- liftIO $ readCounter $ workerCount sv
                 if cnt < netWorkers
                 then do
                     let total = netWorkers - cnt
@@ -446,7 +462,7 @@ dispatchAllWait eagerEval delay dispatch sv = go
             -- that if we sleep because the queue was empty we are guaranteed
             -- to get a doorbell on the next enqueue.
 
-            liftIO $ atomicModifyIORefCAS_ (doorBellOnWorkQ sv) $ const True
+            liftIO $ atomicWriteIORef (doorBellOnWorkQ sv) True
             liftIO storeLoadBarrier
             canDoMore <- dispatch sv
 
@@ -469,10 +485,7 @@ dispatchAllWait eagerEval delay dispatch sv = go
                 (_, len) <- liftIO $ readIORef (outputQueue sv)
                 if len <= 0
                 then go
-                else
-                    liftIO
-                        $ atomicModifyIORefCAS_ (doorBellOnWorkQ sv)
-                        $ const False
+                else liftIO $ atomicWriteIORef (doorBellOnWorkQ sv) False
 
 -- | Start the evaluation of the channel's work queue by kicking off a worker.
 -- Note: Work queue must not be empty otherwise the worker will exit without
@@ -481,11 +494,11 @@ startChannel :: MonadIO m =>
     Channel m a -> m ()
 startChannel chan = do
     case yieldRateInfo chan of
-        Nothing -> forkWorker 0 chan
+        Nothing -> void $ forkWorker 0 chan
         Just yinfo  ->
             if svarLatencyTarget yinfo == maxBound
             then liftIO $ threadDelay maxBound
-            else forkWorker 1 chan
+            else void $ forkWorker 1 chan
 
 -- | Noop as of now.
 sendWorkerDelayPaced :: Channel m a -> IO ()

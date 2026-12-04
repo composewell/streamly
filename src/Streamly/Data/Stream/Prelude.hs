@@ -218,6 +218,35 @@ import Streamly.Internal.Data.Stream.Prelude
 -- if the stream consumer thread blocks it does not make any impact on the
 -- scheduling of the available tasks.
 --
+-- == Exceptions
+--
+-- When an action or a stream evaluated by a channel throws an exception, the
+-- channel stops. No more workers are dispatched, the output queued before the
+-- exception is yielded, the workers are killed, and the exception is thrown
+-- in the output stream. The exception ends the output stream, catching it in
+-- the output stream does not resume the evaluation of the other actions or
+-- streams.
+--
+-- To continue with the other actions or streams after an exception, convert
+-- the exception into an element inside the action or the stream, before it
+-- reaches the channel:
+--
+-- > parConcatMap cfg (Stream.try . g)
+-- > parConcatMap cfg (Stream.try . fromEffect . f)
+-- > parMapM cfg (try . f)
+--
+-- @Stream.try@ is the pre-release @try@ in "Streamly.Internal.Data.Stream".
+-- It wraps each element of the stream in @Right@. When the stream throws a
+-- synchronous exception, it yields the exception as a @Left@ element, and the
+-- rest of the stream is not evaluated. The second line is 'parMapM' with
+-- @Stream.try@, the output has a @Left@ element for each action that failed.
+--
+-- The channel kills its workers with an asynchronous exception, which
+-- @Stream.try@ does not catch. @try@ from "Control.Exception", in the third
+-- line, catches it if the exception type is @SomeException@, and the worker
+-- then yields a @Left@ element instead of stopping at once. Use it with a
+-- specific exception type.
+--
 -- == Combinators
 --
 -- Using the few fundamental concurrency primitives we can implement all the

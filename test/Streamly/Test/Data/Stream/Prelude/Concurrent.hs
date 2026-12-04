@@ -11,14 +11,16 @@ module Streamly.Test.Data.Stream.Prelude.Concurrent (main) where
 
 import Control.Concurrent (threadDelay)
 import Control.Exception (Exception, try)
-import Control.Monad (replicateM)
+import Control.Monad (replicateM, when)
 import Control.Monad.Catch (throwM)
 import Data.Function ( (&) )
-import Data.IORef ( newIORef, readIORef, writeIORef)
+import Data.IORef (atomicModifyIORef', newIORef, readIORef, writeIORef)
 import Data.List (sort)
 import Data.Maybe ( isJust, fromJust )
 import Data.Word (Word8)
 import Streamly.Data.Stream (Stream)
+import Streamly.Internal.Data.Atomics (readCounter)
+import System.Timeout (timeout)
 import Test.Hspec.QuickCheck
 import Test.QuickCheck (Testable, Property, choose, forAll)
 import Test.QuickCheck.Monadic (monadicIO, run)
@@ -32,7 +34,6 @@ import qualified Streamly.Internal.Data.Stream.Prelude as Async
 import Streamly.Test.Common (withNumTests, listEquals)
 
 #ifdef DEVBUILD
-import Control.Monad (when)
 import Data.Int (Int64)
 import Streamly.Internal.Data.Time.Units
        (AbsTime, NanoSecond64(..), toRelTime64, diffAbsTime64)
@@ -303,6 +304,72 @@ testFromCallback = do
         threadDelay 100000
         return Nothing
 
+-- The results of the later actions wait for the first action, they must not
+-- exceed the buffer limit. Returns the number of actions started when the first
+-- action ends.
+testOrderedMaxBuffer :: (Stream.Config -> Stream.Config) -> IO Int
+testOrderedMaxBuffer cfg = do
+    started <- newIORef (0 :: Int)
+    atEnd <- newIORef 0
+    let action i = do
+            atomicModifyIORef' started $ \n -> (n + 1, ())
+            when (i == 0) $ do
+                threadDelay 200000
+                readIORef started >>= writeIORef atEnd
+            return i
+    xs <-
+        Stream.fromList [0 .. 999 :: Int]
+            & Stream.parMapM (Stream.ordered True . cfg) action
+            & Stream.fold Fold.toList
+    xs `shouldBe` [0 .. 999]
+    readIORef atEnd
+
+-- | All the streams queued on the channel are removed from the count of live
+-- streams when they finish. The inner streams have zero, one and more elements
+-- and end with a stop or a single continuation.
+liveStreamsBalance :: (Async.Config -> Async.Config) -> IO ()
+liveStreamsBalance cfg = do
+    chan <- Async.newChannel cfg
+    Async.toChannelK chan
+        $ Async.chanConcatMapK cfg chan (Stream.toStreamK . inner)
+        $ Stream.toStreamK (Stream.fromList [1 .. count])
+    xs <- Stream.toList $ Async.fromChannel chan
+    sort xs `shouldBe` sort (concatMap elems [1 .. count])
+    readCounter (Async.liveStreams chan) `shouldReturn` 0
+
+    where
+
+    count = 60 :: Int
+
+    elems i =
+        case i `mod` 4 of
+            0 -> []
+            1 -> [i]
+            2 -> [i]
+            _ -> [i .. i + 9]
+
+    inner i =
+        case i `mod` 4 of
+            0 -> Stream.nil
+            1 -> Stream.fromPure i
+            _ -> Stream.mapM return $ Stream.fromList $ elems i
+
+-- | maxYields limits the number of elements yielded by a concurrent stream.
+maxYieldsLimit :: (Async.Config -> Async.Config) -> IO ()
+maxYieldsLimit cfg = do
+    xs <- Stream.toList
+        $ Async.parConcatMap
+            (cfg . Async.maxThreads 1 . Async.maxYields (Just 4))
+            Stream.fromList
+            (Stream.fromList [[1, 2, 3], [4, 5, 6 :: Int]])
+    length xs `shouldBe` 4
+
+-- | Cleaning up a channel that is already cleaned up does nothing.
+cleanupRepeated :: IO (Maybe ())
+cleanupRepeated = do
+    chan <- Async.newChannel id :: IO (Async.Channel IO Int)
+    timeout 5000000 $ mapM_ (Async.cleanupChan chan) ["1", "2", "3", "4"]
+
 main :: IO ()
 main = hspec
   $ H.parallel
@@ -311,6 +378,22 @@ main = hspec
 #endif
   $ describe moduleName $ do
         let transform = transformCombineFromList Stream.fromList sortEq
+
+        it "maxYields" $ maxYieldsLimit id
+        it "maxYields interleaved" $ maxYieldsLimit (Async.interleaved True)
+        -- XXX The ordered channel drains the streams it put on the heap
+        -- without checking the yield limit.
+        it "maxYields ordered" $
+            pendingWith "ordered streams can yield more than maxYields"
+        it "maxYields eager" $ maxYieldsLimit (Async.eager True)
+
+        it "channel cleanup can be repeated"
+            $ cleanupRepeated `shouldReturn` Just ()
+
+        describe "live stream count balances"
+            $ makeSpec
+                (opConfigs ++ [("interleaved", Async.interleaved True)])
+                (\cfg -> it "parConcatMap" $ liveStreamsBalance cfg)
 
         prop "parBuffered" $
             transform
@@ -452,3 +535,10 @@ main = hspec
         -- Ad-hoc tests
         it "takes n from stream of streams" $ takeCombined 2
         it "fromCallback" $ testFromCallback `shouldReturn` (50*101)
+        -- The check is not atomic, so allow a few more.
+        it "ordered maxBuffer"
+            $ testOrderedMaxBuffer (Stream.maxBuffer 10)
+                >>= (`shouldSatisfy` (<= 20))
+        it "ordered eager maxBuffer"
+            $ testOrderedMaxBuffer (Stream.eager True . Stream.maxBuffer 10)
+                >>= (`shouldSatisfy` (<= 20))

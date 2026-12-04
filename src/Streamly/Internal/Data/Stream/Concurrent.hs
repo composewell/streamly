@@ -332,6 +332,14 @@ parConcatMapK modifier f input =
 -- >>> f (Stream.maxThreads 1) [stream1, stream2]
 -- [1,4,2,5,3,6]
 --
+-- An exception thrown by a stream stops the channel and ends the output
+-- stream. To continue with the other streams, convert the exception into an
+-- element of the stream with 'Stream.try':
+--
+-- >>> parConcatMapTry cfg g = Stream.parConcatMap cfg (Stream.try . g)
+--
+-- See the exceptions section in "Streamly.Data.Stream.Prelude".
+--
 {-# INLINE parConcatMap #-}
 parConcatMap :: MonadAsync m =>
     (Config -> Config) -> (a -> Stream m b) -> Stream m a -> Stream m b
@@ -464,6 +472,15 @@ RENAME(parApply,parCrossApply)
 -- 2 sec
 -- 3 sec
 -- [3,2,1]
+--
+-- An exception thrown by @f@ stops the channel and ends the output stream. To
+-- continue with the other actions, convert the exception into a value with
+-- 'Stream.try':
+--
+-- >>> tryM = Stream.try . Stream.fromEffect
+-- >>> parMapMTry cfg f = Stream.parConcatMap cfg (tryM . f)
+--
+-- See the exceptions section in "Streamly.Data.Stream.Prelude".
 --
 {-# INLINE parMapM #-}
 parMapM :: MonadAsync m =>
