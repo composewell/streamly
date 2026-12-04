@@ -79,6 +79,12 @@
   exception. A handler in a worker that catches only synchronous exceptions,
   e.g. `catchAny` from `safe-exceptions`, does not catch it.
 
+### Deprecations
+
+* `stopWhen` and `StopWhen` in `Streamly.Data.Stream.Prelude` are deprecated.
+  Use the new `parListWith` or `parConcatMapWith` instead, with
+  `onStop Shutdown` for each stream that stops the other streams when it ends.
+
 ## 0.11.1 (May 2026)
 
 * Fix `parDemuxScan` deadlock when a worker throws an exception while the

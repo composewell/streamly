@@ -32,8 +32,6 @@ module Streamly.Internal.Data.Stream.Channel.Type
     , constRate
 
     -- *** Stop behavior
-    , StopWhen (..)
-    , stopWhen
     , promptStop
 
     -- *** Scheduling behavior
@@ -64,7 +62,8 @@ module Streamly.Internal.Data.Stream.Channel.Type
     , getStreamRate
     , getEagerDispatch
     , getOrdered
-    , getStopWhen
+    , StopCondition (..)
+    , getStopCondition
     , getInterleaved
     , getCleanup
 
@@ -86,6 +85,10 @@ module Streamly.Internal.Data.Stream.Channel.Type
 
     -- ** Diagnostics
     , dumpChannel
+
+    -- * Deprecated
+    , StopWhen (..)
+    , stopWhen
     )
 where
 
@@ -390,6 +393,13 @@ data Dispatch =
     | DispatchEager -- ^ dispatch workers without waiting for demand
     | DispatchRate Rate -- ^ dispatch workers to achieve the given rate
 
+-- | When the channel stops, set by the deprecated 'stopWhen' option. This is
+-- used internally in place of the deprecated 'StopWhen'.
+data StopCondition =
+      FirstStreamStops -- ^ Stop when the first stream ends.
+    | AllStreamsStop   -- ^ Stop when all the streams end.
+    | AnyStreamStops   -- ^ Stop when any one stream ends.
+
 -- | An abstract type for specifying the configuration parameters of a
 -- 'Channel'. Use @Config -> Config@ modifier functions to modify the default
 -- configuration. See the individual modifier documentation for default values.
@@ -409,7 +419,7 @@ data Config = Config
     , _streamLatency  :: Maybe NanoSecond64 -- bootstrap latency
     , _dispatch  :: Dispatch
     , _inspect    :: Bool
-    , _stopWhen :: StopWhen
+    , _stopCondition :: StopCondition
     , _ordered :: Bool
     , _interleaved :: Bool
     , _bound :: Bool
@@ -447,7 +457,7 @@ defaultConfig = Config
     , _streamLatency = Nothing
     , _dispatch = DispatchLazy
     , _inspect = False
-    , _stopWhen = AllStop
+    , _stopCondition = AllStreamsStop
     , _ordered = False
     , _interleaved = False
     , _bound = False
@@ -684,16 +694,51 @@ getEagerDispatch st =
         DispatchEager -> True
         _ -> False
 
--- XXX Can be deprecated, 'onStop' is more general. 'AnyStops' is equivalent to
--- using 'Shutdown' for each stream, and 'FirstStops' to using 'Shutdown' for
--- the first stream.
+{-# DEPRECATED StopWhen, FirstStops, AllStop, AnyStops
+    "Please use onStop instead." #-}
+-- | Specify when the 'Channel' should stop. Deprecated along with the
+-- 'stopWhen' option, use the per stream option 'onStop' instead.
+data StopWhen =
+      FirstStops -- ^ Stop when the first stream ends.
+    | AllStop    -- ^ Stop when all the streams end.
+    | AnyStops   -- ^ Stop when any one stream ends.
 
+{-# DEPRECATED stopWhen "Please use onStop instead." #-}
 -- | Specify when the 'Channel' should stop.
+--
+-- Deprecated. Use 'onStop' for each stream instead. 'AnyStops' is equivalent
+-- to @onStop Shutdown@ for every stream, and 'FirstStops' is equivalent to
+-- @onStop Shutdown@ for the first stream.
+--
+-- With 'parConcatMapWith' and 'parListWith', 'stopWhen' sets the default
+-- 'onStop' value; a stream that specifies 'onStop' uses its own value.
+--
+-- >>> import qualified Streamly.Data.Stream.Prelude as Stream
+-- >>> stop = Stream.onStop Stream.Shutdown
+--
+-- 'FirstStops' with @parList@:
+--
+-- >>> parListFst cfg = Stream.parListWith cfg . zip (stop : repeat id)
+--
+-- 'FirstStops' with @parConcatMap@, using the index of the element:
+--
+-- >>> stopFirst (i, _) = if i == 0 then stop else id
+-- >>> :{
+-- parConcatMapFst cfg f =
+--     Stream.parConcatMapWith cfg stopFirst (f . snd) . Stream.indexed
+-- :}
+--
 stopWhen :: StopWhen -> Config -> Config
-stopWhen cond st = st { _stopWhen = cond }
+stopWhen cond st = st { _stopCondition = toCondition cond }
 
-getStopWhen :: Config -> StopWhen
-getStopWhen = _stopWhen
+    where
+
+    toCondition FirstStops = FirstStreamStops
+    toCondition AllStop = AllStreamsStop
+    toCondition AnyStops = AnyStreamStops
+
+getStopCondition :: Config -> StopCondition
+getStopCondition = _stopCondition
 
 -- | When enabled, the results are produced in the same sequence as a serial
 -- evaluation would produce.
@@ -868,7 +913,7 @@ defaultStreamConfig = StreamConfig
     }
 
 -- | Specify what the 'Channel' does when the stream ends. The default is
--- 'Ignore', unless 'stopWhen' specifies otherwise.
+-- 'Ignore'.
 --
 -- With 'Ignore' the channel keeps evaluating the other streams. With
 -- 'Shutdown' and 'Abort' no more workers are dispatched. A running worker

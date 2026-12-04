@@ -165,8 +165,8 @@ parBufferedD modifier m = D.Stream step Nothing
 --
 -- The evaluation requires only one thread as only one stream needs to be
 -- evaluated. Therefore, the concurrency options that are relevant to multiple
--- streams do not apply here e.g. maxThreads, eager, interleaved, ordered,
--- stopWhen options do not have any effect on 'parBuffered'.
+-- streams do not apply here e.g. maxThreads, eager, interleaved, ordered
+-- options do not have any effect on 'parBuffered'.
 --
 -- Useful idioms:
 --
@@ -198,14 +198,14 @@ _appendGeneric newChan modifier stream1 stream2 = K.concatEffect action
         chan <- newChan modifier
         let cfg = modifier defaultConfig
             done = K.nilM (shutdown chan)
-        case getStopWhen cfg of
-            AllStop -> do
+        case getStopCondition cfg of
+            AllStreamsStop -> do
                 toChannelK chan stream2
                 toChannelK chan stream1
-            FirstStops -> do
+            FirstStreamStops -> do
                 toChannelK chan stream2
                 toChannelK chan (K.append stream1 done)
-            AnyStops -> do
+            AnyStreamStops -> do
                 toChannelK chan (K.append stream2 done)
                 toChannelK chan (K.append stream1 done)
         return $ Stream.toStreamK $ fromChannel chan
@@ -354,10 +354,6 @@ parConcatMap modifier f stream =
 -- to the configuration of the channel. The configuration of a stream is
 -- computed from the input element that generates the stream.
 --
--- The 'stopWhen' option of the channel determines the default value of
--- 'onStop' for each stream, it is used for a stream that does not specify
--- 'onStop'.
---
 -- Definition:
 --
 -- >>> parConcatMap modifier = Stream.parConcatMapWith modifier (const id)
@@ -481,11 +477,14 @@ parListEager = parList (eager True . interleaved True)
 -- | Like 'parListEager' but stops the output as soon as the first stream stops.
 --
 -- >>> cfg = Stream.eager True . Stream.interleaved True
--- >>> parListEagerFst = Stream.parList (cfg . Stream.stopWhen Stream.FirstStops)
+-- >>> stop = Stream.onStop Stream.Shutdown
+-- >>> parListEagerFst = Stream.parListWith cfg . zip (stop : repeat id)
 --
 {-# INLINE parListEagerFst #-}
 parListEagerFst :: MonadAsync m => [Stream m a] -> Stream m a
-parListEagerFst = parList (eager True . interleaved True . stopWhen FirstStops)
+parListEagerFst =
+    parListWith (eager True . interleaved True)
+        . zip (onStop Shutdown : repeat id)
 
 -- | Like 'parListEager' but stops the output as soon as any of the two streams
 -- stops.
@@ -493,11 +492,14 @@ parListEagerFst = parList (eager True . interleaved True . stopWhen FirstStops)
 -- Definition:
 --
 -- >>> cfg = Stream.eager True . Stream.interleaved True
--- >>> parListEagerMin = Stream.parList (cfg . Stream.stopWhen Stream.AnyStops)
+-- >>> stop = Stream.onStop Stream.Shutdown
+-- >>> parListEagerMin = Stream.parListWith cfg . fmap ((,) stop)
 --
 {-# INLINE parListEagerMin #-}
 parListEagerMin :: MonadAsync m => [Stream m a] -> Stream m a
-parListEagerMin = parList (eager True . interleaved True . stopWhen AnyStops)
+parListEagerMin =
+    parListWith (eager True . interleaved True)
+        . fmap ((,) (onStop Shutdown))
 
 -------------------------------------------------------------------------------
 -- Applicative

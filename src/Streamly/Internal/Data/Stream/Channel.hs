@@ -199,11 +199,12 @@ chanConcatMapWithK :: MonadAsync m =>
     -> K.StreamK m a
     -> K.StreamK m b
 chanConcatMapWithK modifier chan streamModifier f stream =
-    case getStopWhen (modifier defaultConfig) of
-        AllStop -> parConcatMapChanKAll chan (g id) stream
-        FirstStops ->
+    case getStopCondition (modifier defaultConfig) of
+        AllStreamsStop -> parConcatMapChanKAll chan (g id) stream
+        FirstStreamStops ->
             parConcatMapChanKFirst chan (g (onStop Shutdown)) (g id) stream
-        AnyStops -> parConcatMapChanKAll chan (g (onStop Shutdown)) stream
+        AnyStreamStops ->
+            parConcatMapChanKAll chan (g (onStop Shutdown)) stream
 
     where
 

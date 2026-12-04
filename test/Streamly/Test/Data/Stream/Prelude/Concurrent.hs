@@ -1,3 +1,6 @@
+-- The tests of the deprecated stopWhen option use it.
+{-# OPTIONS_GHC -Wno-deprecations #-}
+
 -- |
 -- Module      : Streamly.Test.Data.Stream.Prelude.Concurrent
 -- Copyright   : (c) 2020 Composewell Technologies

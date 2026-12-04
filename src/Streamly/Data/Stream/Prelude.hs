@@ -45,10 +45,6 @@ module Streamly.Data.Stream.Prelude
     , maxRate
     , constRate
 
-    -- *** Stop behavior
-    , StopWhen (..)
-    , stopWhen
-
     -- *** Scheduling behavior
     , eager
     , ordered
@@ -153,6 +149,8 @@ module Streamly.Data.Stream.Prelude
     , tapCount
     , parEval
     , parApply
+    , StopWhen (..)
+    , stopWhen
     )
 where
 

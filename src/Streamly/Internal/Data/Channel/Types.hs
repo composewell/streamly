@@ -59,7 +59,6 @@ module Streamly.Internal.Data.Channel.Types
 
     -- ** Configuration
     , Rate (..)
-    , StopWhen (..)
     , magicMaxBuffer
 
     -- ** Diagnostics
@@ -279,15 +278,6 @@ data Rate = Rate
     , rateHigh   :: Double -- ^ The upper rate limit
     , rateBuffer :: Int    -- ^ Maximum yield count slack from the goal
     }
-
--- XXX Can be deprecated along with the stopWhen option, see the per stream
--- option onStop.
-
--- | Specify when the 'Channel' should stop.
-data StopWhen =
-      FirstStops -- ^ Stop when the first stream ends.
-    | AllStop    -- ^ Stop when all the streams end.
-    | AnyStops   -- ^ Stop when any one stream ends.
 
 -- | A magical value for the buffer size arrived at by running the smallest
 -- possible task and measuring the optimal value of the buffer for that.  This
