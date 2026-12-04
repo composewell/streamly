@@ -131,14 +131,15 @@ workLoopFIFOLimited q sv winfo = run
 
     incrContinue = do
         liftIO $ decrLiveStreams sv
-        liftIO (incrementYieldLimit (remainingWork sv)) >> return Continue
+        liftIO (incrementYieldLimit (remainingYields sv)) >> return Continue
 
     run = do
         work <- liftIO $ tryPopR q
         case work of
             Nothing -> return ()
             Just (RunInIO runin, m) -> do
-                yieldLimitOk <- liftIO $ decrementYieldLimit (remainingWork sv)
+                yieldLimitOk <-
+                    liftIO $ decrementYieldLimit (remainingYields sv)
                 if yieldLimitOk
                 then do
                     r <- liftIO
@@ -151,7 +152,7 @@ workLoopFIFOLimited q sv winfo = run
                         Suspend -> return ()
                 else liftIO $ do
                     enqueueFIFO sv q (RunInIO runin, m)
-                    incrementYieldLimit (remainingWork sv)
+                    incrementYieldLimit (remainingYields sv)
 
     single a = do
         liftIO $ decrLiveStreams sv
@@ -167,11 +168,11 @@ workLoopFIFOLimited q sv winfo = run
             if qEmpty
             then do
                 yieldLimitOk <-
-                    liftIO $ decrementYieldLimit (remainingWork sv)
+                    liftIO $ decrementYieldLimit (remainingYields sv)
                 if yieldLimitOk
                 then K.foldStreamShared undefined yieldk single incrContinue r
                 else do
-                    liftIO $ incrementYieldLimit (remainingWork sv)
+                    liftIO $ incrementYieldLimit (remainingYields sv)
                     requeue r >> return Suspend
             -- The yield limit for the rest of the stream is decremented when
             -- it is dequeued in "run", not here.
@@ -214,7 +215,7 @@ getFifoSVar mrun cfg = do
     let isWorkFinished _ = nullQ q
     let isWorkFinishedLimited sv = do
             yieldsDone <-
-                    case remainingWork sv of
+                    case remainingYields sv of
                         Just ref -> do
                             n <- readIORef ref
                             return (n <= 0)
@@ -233,7 +234,7 @@ getFifoSVar mrun cfg = do
             -> Channel m a
         getSVar sv readOutput postProc workDone wloop = Channel
             { outputQueue      = outQ
-            , remainingWork    = yl
+            , remainingYields  = yl
             , maxBufferLimit   = getMaxBuffer cfg
             , maxWorkerLimit   = min (getMaxThreads cfg) (getMaxBuffer cfg)
             , yieldRateInfo    = rateInfo

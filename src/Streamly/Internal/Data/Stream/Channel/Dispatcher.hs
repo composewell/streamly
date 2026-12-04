@@ -123,12 +123,12 @@ forkWorker yieldMax sv = do
     else liftIO (doFork False sv winfo) >> return True
 
 -- | Determine the maximum number of workers required based on
--- 'maxWorkerLimit', 'remainingWork' and 'liveStreams'.
+-- 'maxWorkerLimit', 'remainingYields' and 'liveStreams'.
 {-# INLINE getEffectiveWorkerLimit #-}
 getEffectiveWorkerLimit :: Channel m a -> IO Limit
 getEffectiveWorkerLimit sv = do
     limit1 <-
-        case remainingWork sv of
+        case remainingYields sv of
             Nothing -> return workerLimit
             Just ref -> do
                 n <- readIORef ref
@@ -160,7 +160,7 @@ checkMaxThreads active sv = do
     return
         $ case limit of
             Unlimited -> True
-            -- Note that the use of remainingWork and workerCount is not
+            -- Note that the use of remainingYields and workerCount is not
             -- atomic and the counts may even have changed between reading
             -- and using them here, so this is just approximate logic and
             -- we cannot rely on it for correctness. We may actually

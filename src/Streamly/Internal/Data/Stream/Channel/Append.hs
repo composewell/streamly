@@ -143,7 +143,7 @@ workLoopLIFOLimited qref sv winfo = run
 
     incrContinue = do
         liftIO $ decrLiveStreams sv
-        liftIO (incrementYieldLimit (remainingWork sv)) >> return Continue
+        liftIO (incrementYieldLimit (remainingYields sv)) >> return Continue
 
     run = do
         work <- dequeue qref
@@ -159,7 +159,7 @@ workLoopLIFOLimited qref sv winfo = run
         -- streams before executing the action. This can be done
         -- though, by sharing the yield limit ref with downstream
         -- actions via state passing. Just a todo.
-        yieldLimitOk <- liftIO $ decrementYieldLimit (remainingWork sv)
+        yieldLimitOk <- liftIO $ decrementYieldLimit (remainingYields sv)
         if yieldLimitOk
         then do
             r <- liftIO $ runin $
@@ -177,7 +177,7 @@ workLoopLIFOLimited qref sv winfo = run
         -- never yielded anything.
         else liftIO $ do
             enqueueLIFO sv qref item
-            incrementYieldLimit (remainingWork sv)
+            incrementYieldLimit (remainingYields sv)
 
         where
 
@@ -190,12 +190,12 @@ workLoopLIFOLimited qref sv winfo = run
         -- concurrency of constituent streams.
         yieldk a r = do
             res <- liftIO $ yieldWith winfo sv a
-            yieldLimitOk <- liftIO $ decrementYieldLimit (remainingWork sv)
+            yieldLimitOk <- liftIO $ decrementYieldLimit (remainingYields sv)
             if res && yieldLimitOk
             then K.foldStreamShared undefined yieldk single incrContinue r
             else do
                 runInIO <- askRunInIO
-                liftIO $ incrementYieldLimit (remainingWork sv)
+                liftIO $ incrementYieldLimit (remainingYields sv)
                 liftIO $ enqueueLIFO sv qref (runInIO, r)
                 return Suspend
 
@@ -588,7 +588,7 @@ processHeap q heap sv winfo entry sno stopping = loopHeap sno entry
     -- When the channel is stopping the limit is exhausted, and we stop. The
     -- stopping flag is read only when the limit is exhausted.
     runStreamWithYieldLimit continue seqNo r = do
-        yieldLimitOk <- liftIO $ decrementYieldLimit (remainingWork sv)
+        yieldLimitOk <- liftIO $ decrementYieldLimit (remainingYields sv)
         chanStopping <-
             if yieldLimitOk
             then return False
@@ -597,7 +597,7 @@ processHeap q heap sv winfo entry sno stopping = loopHeap sno entry
         then do
             let stopk = do
                   liftIO $ decrLiveStreams sv
-                  liftIO (incrementYieldLimit (remainingWork sv))
+                  liftIO (incrementYieldLimit (remainingYields sv))
                   nextHeap seqNo
             K.foldStreamShared undefined
                           (yieldStreamFromHeap seqNo)
@@ -609,10 +609,10 @@ processHeap q heap sv winfo entry sno stopping = loopHeap sno entry
             let ent = Entry seqNo (AheadEntryStream (runIn, Nothing, r))
             liftIO $ do
                 requeueOnHeapTop heap ent seqNo
-                incrementYieldLimit (remainingWork sv)
+                incrementYieldLimit (remainingYields sv)
 
     processWorkQueue prevSeqNo = do
-        yieldLimitOk <- liftIO $ decrementYieldLimit (remainingWork sv)
+        yieldLimitOk <- liftIO $ decrementYieldLimit (remainingYields sv)
         if yieldLimitOk
         then do
             work <- dequeueAhead q
@@ -622,7 +622,7 @@ processHeap q heap sv winfo entry sno stopping = loopHeap sno entry
                     if seqNo == prevSeqNo + 1
                     then processWithToken q heap sv winfo m seqNo
                     else processWithoutToken q heap sv winfo m seqNo
-        else liftIO $ incrementYieldLimit (remainingWork sv)
+        else liftIO $ incrementYieldLimit (remainingYields sv)
 
     nextHeap prevSeqNo = do
         res <- liftIO $ dequeueFromHeapSeq heap (prevSeqNo + 1)
@@ -729,7 +729,7 @@ processWithoutToken q heap sv winfo m seqNo = do
     -- we have already decremented the yield limit for m
     let stopk = do
             liftIO $ decrLiveStreams sv
-            liftIO (incrementYieldLimit (remainingWork sv))
+            liftIO (incrementYieldLimit (remainingYields sv))
             -- If the stream stops without yielding anything, and we do not put
             -- anything on heap, but if heap was waiting for this seq number
             -- then it will keep waiting forever, because we are never going to
@@ -827,7 +827,7 @@ processWithToken q heap sv winfo action sno = do
     -- XXX deduplicate stop in all invocations
     let stopk = do
             liftIO $ decrLiveStreams sv
-            liftIO (incrementYieldLimit (remainingWork sv))
+            liftIO (incrementYieldLimit (remainingYields sv))
             return $ TokenContinue (sno + 1)
         mrun = runInIO $ svarMrun sv
 
@@ -858,12 +858,12 @@ processWithToken q heap sv winfo action sno = do
     -- "unstream" calls in this function must increment yield limit on stop.
     yieldOutput seqNo a r = do
         continue <- liftIO $ yieldWith winfo sv a
-        yieldLimitOk <- liftIO $ decrementYieldLimit (remainingWork sv)
+        yieldLimitOk <- liftIO $ decrementYieldLimit (remainingYields sv)
         if continue && yieldLimitOk
         then do
             let stopk = do
                     liftIO $ decrLiveStreams sv
-                    liftIO (incrementYieldLimit (remainingWork sv))
+                    liftIO (incrementYieldLimit (remainingYields sv))
                     return $ TokenContinue (seqNo + 1)
             K.foldStreamShared undefined
                           (yieldOutput seqNo)
@@ -874,14 +874,14 @@ processWithToken q heap sv winfo action sno = do
             runIn <- askRunInIO
             let ent = Entry seqNo (AheadEntryStream (runIn, Nothing, r))
             liftIO $ requeueOnHeapTop heap ent seqNo
-            liftIO $ incrementYieldLimit (remainingWork sv)
+            liftIO $ incrementYieldLimit (remainingYields sv)
             return TokenSuspend
 
     loopWithToken nextSeqNo = do
         let preExit = liftIO $ do
                 updateHeapSeq heap nextSeqNo
-                incrementYieldLimit (remainingWork sv)
-        yieldLimitOk <- liftIO $ decrementYieldLimit (remainingWork sv)
+                incrementYieldLimit (remainingYields sv)
+        yieldLimitOk <- liftIO $ decrementYieldLimit (remainingYields sv)
         -- To avoid a race when another thread puts something
         -- on the heap and goes away, the consumer will not get
         -- a doorBell and we will not clear the heap before
@@ -901,7 +901,7 @@ processWithToken q heap sv winfo action sno = do
                 Just m -> do
                     let stopk = do
                             liftIO $ decrLiveStreams sv
-                            liftIO (incrementYieldLimit (remainingWork sv))
+                            liftIO (incrementYieldLimit (remainingYields sv))
                             return $ TokenContinue (nextSeqNo + 1)
                         mrun = runInIO $ svarMrun sv
                     r <- liftIO $ mrun $
@@ -959,7 +959,7 @@ workLoopAhead q heap sv winfo = do
                 canTake <- liftIO $ canTakeWork sv heap
                 yieldLimitOk <-
                     if canTake
-                    then liftIO $ decrementYieldLimit (remainingWork sv)
+                    then liftIO $ decrementYieldLimit (remainingYields sv)
                     else return False
                 if yieldLimitOk
                 then do
@@ -971,7 +971,7 @@ workLoopAhead q heap sv winfo = do
                             then processWithToken q heap sv winfo m seqNo
                             else processWithoutToken q heap sv winfo m seqNo
                 else when canTake
-                    $ liftIO $ incrementYieldLimit (remainingWork sv)
+                    $ liftIO $ incrementYieldLimit (remainingYields sv)
 
 -------------------------------------------------------------------------------
 -- SVar creation
@@ -1024,7 +1024,7 @@ getLifoSVar mrun cfg = do
 
     let isWorkFinishedLimited sv = do
             yieldsDone <-
-                    case remainingWork sv of
+                    case remainingYields sv of
                         Just ref -> do
                             n <- readIORef ref
                             return (n <= 0)
@@ -1046,7 +1046,7 @@ getLifoSVar mrun cfg = do
             -> Channel m a
         getSVar sv readOutput postProc workDone wloop = Channel
             { outputQueue      = outQ
-            , remainingWork    = yl
+            , remainingYields  = yl
             , maxBufferLimit   = getMaxBuffer cfg
             , maxWorkerLimit   = min (getMaxThreads cfg) (getMaxBuffer cfg)
             , yieldRateInfo    = rateInfo
@@ -1123,7 +1123,7 @@ getLifoSVar mrun cfg = do
     hasQueuedWorkAhead sv q = do
         queueDone <- checkEmpty q
         yieldsDone <-
-                case remainingWork sv of
+                case remainingYields sv of
                     Just yref -> do
                         n <- readIORef yref
                         return (n <= 0)

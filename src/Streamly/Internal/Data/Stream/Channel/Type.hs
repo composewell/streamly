@@ -210,7 +210,7 @@ data Channel m a = Channel
     -- [LOCKING] Read only access by event loop when dispatching a worker.
     -- Decremented by workers when picking work and undo decrement if the
     -- worker does not yield a value.
-    , remainingWork :: Maybe (IORef Count)
+    , remainingYields :: Maybe (IORef Count)
 
     -- XXX We make this isChannelDone which should not include hasQueuedWork.
     --
@@ -325,11 +325,11 @@ data Channel m a = Channel
 
     -- | Set by 'shutdown', 'abort', a worker exception, and the cleanup. When
     -- it is set no more workers are dispatched. The work loops do not read
-    -- it. When the channel has a 'remainingWork' counter, the counter is set
-    -- below zero at the same time, and a running worker stops at its next
-    -- yield and does not take another stream from the work queue. Otherwise a
-    -- running worker continues until the buffer is full or the consumer kills
-    -- it.
+    -- it. When the channel has a 'remainingYields' counter, the counter is
+    -- set below zero at the same time, and a running worker stops at its
+    -- next yield and does not take another stream from the work queue.
+    -- Otherwise a running worker continues until the buffer is full or the
+    -- consumer kills it.
     --
     -- [LOCKING] Written by any thread, read without a lock.
     , channelStopping :: IORef Bool
@@ -878,12 +878,12 @@ decrLiveStreams :: Channel m a -> IO ()
 decrLiveStreams chan = incrCounter_ (-1) (liveStreams chan)
 
 -- | Set 'channelStopping' so that no more workers are dispatched. Set
--- 'remainingWork' far below zero, so that the workers stop at their next
+-- 'remainingYields' far below zero, so that the workers stop at their next
 -- yield, and the increments by the running workers do not make it positive.
 setStopping :: Channel m a -> IO ()
 setStopping chan = do
     atomicWriteIORef (channelStopping chan) True
-    mapM_ (`atomicWriteIORef` (minBound `div` 2)) (remainingWork chan)
+    mapM_ (`atomicWriteIORef` (minBound `div` 2)) (remainingYields chan)
 
 -- | Call 'setStopping' and queue an event that stops the channel. The flag is
 -- set before the event is queued, so that no worker is dispatched after the
