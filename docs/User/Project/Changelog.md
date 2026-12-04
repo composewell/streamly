@@ -59,6 +59,8 @@
 * `parTeeWith` supports filtering scans: it emits an output only when both
   scans produce an output for the same input.
 
+* Performance improvements and bug fixes in concurrent streams.
+
 ## 0.11.1 (May 2026)
 
 * Fix `parDemuxScan` deadlock when a worker throws an exception while the
