@@ -131,11 +131,11 @@ getEffectiveWorkerLimit sv = do
     limitTo n Unlimited = Limited (fromIntegral n)
     limitTo n (Limited lim) = Limited $ min lim (fromIntegral n)
 
--- | Determine whether the active threads are more than the max threads we are
--- allowed to dispatch.
-{-# INLINE checkMaxThreads #-}
-checkMaxThreads :: Int -> Channel m a -> IO Bool
-checkMaxThreads active sv = do
+-- | 'True' if the number of active workers is below the limit from
+-- 'getEffectiveWorkerLimit', so that one more worker can be dispatched.
+{-# INLINE belowWorkerLimit #-}
+belowWorkerLimit :: Int -> Channel m a -> IO Bool
+belowWorkerLimit active sv = do
     -- Note that we may deadlock if the previous workers (tasks in the
     -- stream) wait/depend on the future workers (tasks in the stream)
     -- executing. In that case we should either configure the maxWorker
@@ -152,14 +152,14 @@ checkMaxThreads active sv = do
             -- dispatch more workers than required.
             Limited lim -> fromIntegral lim > active
 
--- | Determine whether we would exceed max buffer if we dispatch more workers
--- based on the current outputQueue size, reordering heap size and active
--- workers. This must be consistent with the check that an ordered worker makes
--- before taking work, otherwise we keep dispatching workers which return
--- without doing anything.
-{-# INLINE checkMaxBuffer #-}
-checkMaxBuffer :: Int -> Channel m a -> IO Bool
-checkMaxBuffer active sv = do
+-- | 'True' if the output queue size, the reordering heap size and the number
+-- of active workers add up to less than 'maxBufferLimit', so that one more
+-- worker can be dispatched. This must be consistent with the check that an
+-- ordered worker makes before taking work, otherwise we keep dispatching
+-- workers which return without doing anything.
+{-# INLINE belowBufferLimit #-}
+belowBufferLimit :: Int -> Channel m a -> IO Bool
+belowBufferLimit active sv = do
     let limit = maxBufferLimit sv
     case limit of
         Unlimited -> return True
@@ -223,10 +223,10 @@ dispatchWorker yieldCount sv = do
         -- XXX for ahead streams shall we take the heap yields into account
         -- for controlling the dispatch? We should not dispatch if the heap
         -- has already got the limit covered.
-        r <- checkMaxThreads active sv
+        r <- belowWorkerLimit active sv
         if r
         then do
-            r1 <- checkMaxBuffer active sv
+            r1 <- belowBufferLimit active sv
             if r1
             -- When the channel is stopping 'forkWorker' does not fork
             -- and returns False. If we return True, 'dispatchAllWait'
@@ -389,7 +389,7 @@ isDispatchLimited sv = do
     active <- readCounter (workerCount sv)
     case maxWorkerLimit sv of
         Limited lim | fromIntegral lim <= active -> return True
-        _ -> not <$> checkMaxBuffer active sv
+        _ -> not <$> belowBufferLimit active sv
 
 -- | Dispatches as many workers as it can until output is seen in the event
 -- queue of the channel. If the dispatcher function returns 'False' then no
