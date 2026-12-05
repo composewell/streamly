@@ -71,25 +71,10 @@ doFork bound chan winfo =
                         restore $ void $ mrun (workLoop chan winfo)
                         stopWith winfo chan
             tid <- frk $ catch act (exceptionWith winfo chan)
-            -- In case of lazy dispatch we dispatch workers only from the
-            -- consumer thread. In that case it is ok to use addThread here as
-            -- it is guaranteed that the thread will be added to the workerSet
-            -- before the thread STOP event is processed, because we do both of
-            -- these actions in the same consumer thread. However, in case of
-            -- eager dispatch we may dispatch workers from workers, in which
-            -- case the thread Stop even may get processed before the addThread
-            -- occurs, so in that case we have to use modifyThread which
-            -- performs a toggle rather than adding or deleting.
-            --
-            -- XXX We can use addThread or modThread based on eager flag.
             -- XXX Update the dispatcher-to-worker threadId map for debugging
             -- tid <- liftIO myThreadId
             -- liftIO $ putStrLn $ "Dispatcher thread: " ++ show tid
-            modThread tid
-
-    where
-
-    modThread = modifyThread (workerThreads chan) (outputDoorBell chan)
+            registerThread chan tid
 
 -- | Low level API to create a worker. Forks a thread which executes the
 -- 'workLoop' of the channel. It does not fork only if the channel is stopped.

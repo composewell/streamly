@@ -31,7 +31,8 @@ import Streamly.Internal.Control.Concurrent
     (MonadRunInIO, RunInIO(..), askRunInIO, restoreM)
 import Streamly.Internal.Data.Atomics
     (atomicModifyIORefCAS, atomicModifyIORefCAS_, newCounter, readCounter)
-import Streamly.Internal.Data.Channel.Dispatcher (modifyThread)
+import Streamly.Internal.Data.Channel.Dispatcher
+    (addThread, delThread, modifyThread)
 
 import qualified Data.Heap as H
 import qualified Data.Set as Set
@@ -1085,8 +1086,16 @@ getLifoSVar mrun cfg = do
             , svarMrun         = mrun
             , workerCount      = active
             , liveStreams      = live
-            -- XXX We can use delThread or modThread based on eager flag.
-            , accountThread    = modifyThread running outQMv
+            -- In eager mode a worker dispatches workers, and a worker may
+            -- stop before the dispatcher adds it to the thread set.
+            , accountThread    =
+                if eagerEval
+                then modifyThread running outQMv
+                else delThread running
+            , registerThread   =
+                if eagerEval
+                then modifyThread running outQMv
+                else addThread running
             , workerStopMVar   = stopMVar
             , svarRef          = Nothing
             , svarInspectMode  = getInspectMode cfg

@@ -26,7 +26,7 @@ import Data.IORef (newIORef, readIORef)
 import Streamly.Internal.Control.Concurrent
     (MonadRunInIO, MonadAsync, RunInIO(..), askRunInIO, restoreM)
 import Streamly.Internal.Data.Atomics (newCounter)
-import Streamly.Internal.Data.Channel.Dispatcher (delThread)
+import Streamly.Internal.Data.Channel.Dispatcher (addThread, delThread)
 
 import qualified Data.Set as Set
 import qualified Streamly.Internal.Data.StreamK as K
@@ -257,6 +257,7 @@ getFifoSVar mrun cfg = do
             , workerCount      = active
             , liveStreams      = live
             , accountThread    = delThread running
+            , registerThread   = addThread running
             , workerStopMVar   = undefined
             , svarRef          = Nothing
             , svarInspectMode  = getInspectMode cfg
