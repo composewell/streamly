@@ -13,14 +13,21 @@ module Streamly.Internal.Data.Atomics
     , atomicModifyIORefCAS_
     , writeBarrier
     , storeLoadBarrier
+
+    -- * Counter
+    , Counter
+    , newCounter
+    , readCounter
+    , incrCounter_
     )
 where
 
 import Data.IORef (IORef, atomicModifyIORef)
 #if defined(javascript_HOST_ARCH)
-import Data.IORef (modifyIORef)
+import Data.IORef (modifyIORef, modifyIORef', newIORef, readIORef)
 #else
 import qualified Data.Atomics as A
+import qualified Data.Atomics.Counter as C
 #endif
 
 #if !defined(javascript_HOST_ARCH)
@@ -59,6 +66,22 @@ writeBarrier = A.writeBarrier
 storeLoadBarrier :: IO ()
 storeLoadBarrier = A.storeLoadBarrier
 
+-- | An unboxed 'Int' counter, updated with an atomic fetch-and-add.
+newtype Counter = Counter C.AtomicCounter
+
+{-# INLINE newCounter #-}
+newCounter :: Int -> IO Counter
+newCounter n = Counter <$> C.newCounter n
+
+{-# INLINE readCounter #-}
+readCounter :: Counter -> IO Int
+readCounter (Counter c) = C.readCounter c
+
+-- | Add the given value to the counter atomically.
+{-# INLINE incrCounter_ #-}
+incrCounter_ :: Int -> Counter -> IO ()
+incrCounter_ n (Counter c) = C.incrCounter_ n c
+
 #else
 
 {-# INLINE atomicModifyIORefCAS #-}
@@ -76,5 +99,19 @@ writeBarrier = return ()
 {-# INLINE storeLoadBarrier #-}
 storeLoadBarrier :: IO ()
 storeLoadBarrier = return ()
+
+newtype Counter = Counter (IORef Int)
+
+{-# INLINE newCounter #-}
+newCounter :: Int -> IO Counter
+newCounter n = Counter <$> newIORef n
+
+{-# INLINE readCounter #-}
+readCounter :: Counter -> IO Int
+readCounter (Counter ref) = readIORef ref
+
+{-# INLINE incrCounter_ #-}
+incrCounter_ :: Int -> Counter -> IO ()
+incrCounter_ n (Counter ref) = modifyIORef' ref (+ n)
 
 #endif

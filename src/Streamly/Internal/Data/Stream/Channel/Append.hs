@@ -30,7 +30,7 @@ import GHC.Exts (inline)
 import Streamly.Internal.Control.Concurrent
     (MonadRunInIO, RunInIO(..), askRunInIO, restoreM)
 import Streamly.Internal.Data.Atomics
-    (atomicModifyIORefCAS, atomicModifyIORefCAS_)
+    (atomicModifyIORefCAS, atomicModifyIORefCAS_, newCounter)
 import Streamly.Internal.Data.Channel.Dispatcher (modifyThread)
 
 import qualified Data.Heap as H
@@ -81,6 +81,8 @@ workLoopLIFO qref sv winfo = run
 
     where
 
+    stop = liftIO (decrLiveStreams sv) >> return Continue
+
     run = do
         work <- dequeue qref
         case work of
@@ -100,7 +102,7 @@ workLoopLIFO qref sv winfo = run
                     undefined
                     yieldk
                     single
-                    (return Continue)
+                    stop
                     m
         res <- restoreM r
         case res of
@@ -110,13 +112,14 @@ workLoopLIFO qref sv winfo = run
         where
 
         single a = do
+            liftIO $ decrLiveStreams sv
             res <- liftIO $ yieldWith winfo sv a
             return $ if res then Continue else Suspend
 
         yieldk a r = do
             res <- liftIO $ yieldWith winfo sv a
             if res
-            then K.foldStreamShared undefined yieldk single (return Continue) r
+            then K.foldStreamShared undefined yieldk single stop r
             else do
                 runInIO <- askRunInIO
                 liftIO $ enqueueLIFO sv qref (runInIO, r)
@@ -138,7 +141,8 @@ workLoopLIFOLimited qref sv winfo = run
 
     where
 
-    incrContinue =
+    incrContinue = do
+        liftIO $ decrLiveStreams sv
         liftIO (incrementYieldLimit (remainingWork sv)) >> return Continue
 
     run = do
@@ -178,6 +182,7 @@ workLoopLIFOLimited qref sv winfo = run
         where
 
         single a = do
+            liftIO $ decrLiveStreams sv
             res <- liftIO $ yieldWith winfo sv a
             return $ if res then Continue else Suspend
 
@@ -542,6 +547,7 @@ processHeap q heap sv winfo entry sno stopping = loopHeap sno entry
     -- only in yield continuation where we may have a remaining stream to be
     -- pushed on the heap.
     singleStreamFromHeap seqNo a = do
+        liftIO $ decrLiveStreams sv
         void $ liftIO $ yieldWith winfo sv a
         nextHeap seqNo
 
@@ -562,6 +568,7 @@ processHeap q heap sv winfo entry sno stopping = loopHeap sno entry
         if continue -- see comment above -- && yieldLimitOk
         then do
             let stopk = do
+                  liftIO $ decrLiveStreams sv
                   liftIO (incrementYieldLimit (remainingWork sv))
                   nextHeap seqNo
             K.foldStreamShared undefined
@@ -691,6 +698,7 @@ processWithoutToken
 processWithoutToken q heap sv winfo m seqNo = do
     -- we have already decremented the yield limit for m
     let stopk = do
+            liftIO $ decrLiveStreams sv
             liftIO (incrementYieldLimit (remainingWork sv))
             -- If the stream stops without yielding anything, and we do not put
             -- anything on heap, but if heap was waiting for this seq number
@@ -709,7 +717,9 @@ processWithoutToken q heap sv winfo m seqNo = do
                 (\a r -> do
                     runIn <- askRunInIO
                     toHeap $ AheadEntryStream (runIn, Just a, r))
-                (toHeap . AheadEntryPure)
+                (\a -> do
+                    liftIO $ decrLiveStreams sv
+                    toHeap $ AheadEntryPure a)
                 stopk
                 m
     res <- restoreM r
@@ -786,6 +796,7 @@ processWithToken q heap sv winfo action sno = do
     -- Note, we enter this function with yield limit already decremented
     -- XXX deduplicate stop in all invocations
     let stopk = do
+            liftIO $ decrLiveStreams sv
             liftIO (incrementYieldLimit (remainingWork sv))
             return $ TokenContinue (sno + 1)
         mrun = runInIO $ svarMrun sv
@@ -804,6 +815,7 @@ processWithToken q heap sv winfo action sno = do
     where
 
     singleOutput seqNo a = do
+        liftIO $ decrLiveStreams sv
         continue <- liftIO $ yieldWith winfo sv a
         if continue
         then return $ TokenContinue (seqNo + 1)
@@ -820,6 +832,7 @@ processWithToken q heap sv winfo action sno = do
         if continue && yieldLimitOk
         then do
             let stopk = do
+                    liftIO $ decrLiveStreams sv
                     liftIO (incrementYieldLimit (remainingWork sv))
                     return $ TokenContinue (seqNo + 1)
             K.foldStreamShared undefined
@@ -857,6 +870,7 @@ processWithToken q heap sv winfo action sno = do
                 Nothing -> preExit >> workLoopAhead q heap sv winfo
                 Just m -> do
                     let stopk = do
+                            liftIO $ decrLiveStreams sv
                             liftIO (incrementYieldLimit (remainingWork sv))
                             return $ TokenContinue (nextSeqNo + 1)
                         mrun = runInIO $ svarMrun sv
@@ -948,6 +962,7 @@ getLifoSVar mrun cfg = do
     outH    <- newIORef (H.empty, Just 0)
     outQMv  <- newEmptyMVar
     active  <- newIORef 0
+    live    <- newCounter 0
     wfw     <- newIORef False
     running <- newIORef Set.empty
     q       <- newIORef ([] :: [(RunInIO m, K.StreamK m a)])
@@ -1011,10 +1026,11 @@ getLifoSVar mrun cfg = do
                 else wloop q sv
             , channelStopping = stoppingRef
             , channelStopped = stoppedMVar
-            , enqueue =
-                    if inOrder
-                    then enqueueAhead sv aheadQ
-                    else enqueueLIFO sv q
+            , enqueue = \m -> do
+                incrLiveStreams sv
+                if inOrder
+                then enqueueAhead sv aheadQ m
+                else enqueueLIFO sv q m
             , eagerDispatch = when eagerEval $ void $ dispatchWorker 0 sv
             , isWorkDone =
                 if inOrder
@@ -1028,6 +1044,7 @@ getLifoSVar mrun cfg = do
             , doorBellOnWorkQ  = wfw
             , svarMrun         = mrun
             , workerCount      = active
+            , liveStreams      = live
             -- XXX We can use delThread or modThread based on eager flag.
             , accountThread    = modifyThread running outQMv
             , workerStopMVar   = stopMVar

@@ -19,6 +19,7 @@ import Data.List (sort)
 import Data.Maybe ( isJust, fromJust )
 import Data.Word (Word8)
 import Streamly.Data.Stream (Stream)
+import Streamly.Internal.Data.Atomics (readCounter)
 import Test.Hspec.QuickCheck
 import Test.QuickCheck (Testable, Property, choose, forAll)
 import Test.QuickCheck.Monadic (monadicIO, run)
@@ -303,6 +304,36 @@ testFromCallback = do
         threadDelay 100000
         return Nothing
 
+-- | All the streams queued on the channel are removed from the count of live
+-- streams when they finish. The inner streams have zero, one and more elements
+-- and end with a stop or a single continuation.
+liveStreamsBalance :: (Async.Config -> Async.Config) -> IO ()
+liveStreamsBalance cfg = do
+    chan <- Async.newChannel cfg
+    Async.toChannelK chan
+        $ Async.chanConcatMapK cfg chan (Stream.toStreamK . inner)
+        $ Stream.toStreamK (Stream.fromList [1 .. count])
+    xs <- Stream.toList $ Async.fromChannel chan
+    sort xs `shouldBe` sort (concatMap elems [1 .. count])
+    readCounter (Async.liveStreams chan) `shouldReturn` 0
+
+    where
+
+    count = 60 :: Int
+
+    elems i =
+        case i `mod` 4 of
+            0 -> []
+            1 -> [i]
+            2 -> [i]
+            _ -> [i .. i + 9]
+
+    inner i =
+        case i `mod` 4 of
+            0 -> Stream.nil
+            1 -> Stream.fromPure i
+            _ -> Stream.mapM return $ Stream.fromList $ elems i
+
 -- | maxYields limits the number of elements yielded by a concurrent stream.
 maxYieldsLimit :: (Async.Config -> Async.Config) -> IO ()
 maxYieldsLimit cfg = do
@@ -329,6 +360,11 @@ main = hspec
         it "maxYields ordered" $
             pendingWith "ordered streams can yield more than maxYields"
         it "maxYields eager" $ maxYieldsLimit (Async.eager True)
+
+        describe "live stream count balances"
+            $ makeSpec
+                (opConfigs ++ [("interleaved", Async.interleaved True)])
+                (\cfg -> it "parConcatMap" $ liveStreamsBalance cfg)
 
         prop "parBuffered" $
             transform

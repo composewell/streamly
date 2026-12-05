@@ -25,6 +25,7 @@ import Data.Concurrent.Queue.MichaelScott (LinkedQueue, newQ, nullQ, tryPopR, pu
 import Data.IORef (newIORef, readIORef)
 import Streamly.Internal.Control.Concurrent
     (MonadRunInIO, MonadAsync, RunInIO(..), askRunInIO, restoreM)
+import Streamly.Internal.Data.Atomics (newCounter)
 import Streamly.Internal.Data.Channel.Dispatcher (delThread)
 
 import qualified Data.Set as Set
@@ -66,6 +67,8 @@ workLoopFIFO q sv winfo = run
 
     where
 
+    stop = liftIO (decrLiveStreams sv) >> return Continue
+
     run = do
         work <- liftIO $ tryPopR q
         case work of
@@ -74,13 +77,14 @@ workLoopFIFO q sv winfo = run
                 r <- liftIO
                         $ runin
                         $ K.foldStreamShared
-                            undefined yieldk single (return Continue) m
+                            undefined yieldk single stop m
                 res <- restoreM r
                 case res of
                     Continue -> run
                     Suspend -> return ()
 
     single a = do
+        liftIO $ decrLiveStreams sv
         res <- liftIO $ yieldWith winfo sv a
         return $ if res then Continue else Suspend
 
@@ -107,7 +111,8 @@ workLoopFIFOLimited q sv winfo = run
 
     where
 
-    incrContinue =
+    incrContinue = do
+        liftIO $ decrLiveStreams sv
         liftIO (incrementYieldLimit (remainingWork sv)) >> return Continue
 
     run = do
@@ -131,6 +136,7 @@ workLoopFIFOLimited q sv winfo = run
                     incrementYieldLimit (remainingWork sv)
 
     single a = do
+        liftIO $ decrLiveStreams sv
         res <- liftIO $ yieldWith winfo sv a
         return $ if res then Continue else Suspend
 
@@ -156,6 +162,7 @@ getFifoSVar mrun cfg = do
     outQ    <- newIORef ([], 0)
     outQMv  <- newEmptyMVar
     active  <- newIORef 0
+    live    <- newCounter 0
     wfw     <- newIORef False
     running <- newIORef Set.empty
     q       <- newQ
@@ -202,13 +209,16 @@ getFifoSVar mrun cfg = do
             , workLoop         = wloop q sv
             , channelStopping   = stoppingRef
             , channelStopped   = stoppedMVar
-            , enqueue          = enqueueFIFO sv q
+            , enqueue          = \m -> do
+                incrLiveStreams sv
+                enqueueFIFO sv q m
             , eagerDispatch    = return ()
             , isWorkDone       = workDone sv
             , isQueueDone      = workDone sv
             , doorBellOnWorkQ  = wfw
             , svarMrun         = mrun
             , workerCount      = active
+            , liveStreams      = live
             , accountThread    = delThread running
             , workerStopMVar   = undefined
             , svarRef          = Nothing
