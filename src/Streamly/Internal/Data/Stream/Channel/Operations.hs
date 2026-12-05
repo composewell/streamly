@@ -168,7 +168,7 @@ fromChannelRaw sv = K.MkStream $ \st yld sng stp -> do
                 liftIO $ cleanupChanAsync sv "ChildAbortChannel"
                 stp
             ChildStop tid e -> do
-                accountThread sv tid
+                liftIO $ deregisterThread sv tid
                 case e of
                     Nothing -> K.foldStream st yld sng stp rest
                     Just ex ->
@@ -334,7 +334,7 @@ _fromChannelD svar = D.Stream step FromSVarInit
                 liftIO $ cleanupChanAsync sv "ChildAbortChannel"
                 return $ D.Skip (FromSVarDone sv)
             ChildStop tid e -> do
-                accountThread sv tid
+                liftIO $ deregisterThread sv tid
                 case e of
                     Nothing -> return $ D.Skip (FromSVarLoop sv es)
                     Just ex ->

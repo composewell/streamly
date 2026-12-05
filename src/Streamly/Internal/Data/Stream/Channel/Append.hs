@@ -1088,14 +1088,14 @@ getLifoSVar mrun cfg = do
             , liveStreams      = live
             -- In eager mode a worker dispatches workers, and a worker may
             -- stop before the dispatcher adds it to the thread set.
-            , accountThread    =
-                if eagerEval
-                then modifyThread running outQMv
-                else delThread running
             , registerThread   =
                 if eagerEval
                 then modifyThread running outQMv
                 else addThread running
+            , deregisterThread =
+                if eagerEval
+                then modifyThread running outQMv
+                else delThread running
             , workerStopMVar   = stopMVar
             , svarRef          = Nothing
             , svarInspectMode  = getInspectMode cfg

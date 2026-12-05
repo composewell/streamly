@@ -309,9 +309,6 @@ data Channel m a = Channel
     -- not correct.
     , workerCount :: Counter
 
-    -- XXX Can we use IO instead of m here?
-    , accountThread  :: ThreadId -> m ()
-
     -- | Add a newly forked worker to 'workerThreads'. With 'eager' dispatch a
     -- worker can fork a worker, and the stop event of the new worker can be
     -- processed before the new worker is added. 'modifyThread' handles that,
@@ -319,6 +316,11 @@ data Channel m a = Channel
     -- only the consumer forks workers and processes their stop events, so
     -- 'addThread' is used, which does not ring 'outputDoorBell'.
     , registerThread :: ThreadId -> IO ()
+
+    -- | Remove a stopped worker from 'workerThreads', called when its
+    -- 'ChildStop' event is processed. See 'registerThread' for the eager
+    -- case.
+    , deregisterThread :: ThreadId -> IO ()
 
     -- | Used when 'ordered' is enabled. This is a lock to stop the workers one
     -- at a time. Stopping one might affect whether the other should stop.
