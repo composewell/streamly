@@ -212,7 +212,7 @@ data Channel m a = Channel
     -- worker does not yield a value.
     , remainingWork :: Maybe (IORef Count)
 
-    -- XXX We make this isChannelDone which should not include isQueueDone.
+    -- XXX We make this isChannelDone which should not include hasQueuedWork.
     --
     -- | Determine if there is no more work to do: the work queue is empty
     -- and, for ordered streams, the reordering heap is empty. When
@@ -252,9 +252,12 @@ data Channel m a = Channel
     -- in a specific monadic context.
     , enqueue :: (RunInIO m, StreamK m a) -> IO ()
 
-    -- | Determine if the work queue is empty, therefore, there is no more work
-    -- to do.
-    , isQueueDone :: IO Bool
+    -- | Determine if the work queue has a stream that a worker can take now.
+    -- It is 'False' if the queue is empty. When 'maxYields' or 'promptStop'
+    -- is set, it is also 'False' when the yield limit is reached or when the
+    -- channel stops. Streams can be added to the queue later, so 'False' does
+    -- not mean that the channel has no more work.
+    , hasQueuedWork :: IO Bool
 
     -- | The number of entries in the reordering heap of an 'ordered' channel.
     -- It is 0 if the channel is not 'ordered', or if the entry at the top of

@@ -249,7 +249,7 @@ getFifoSVar mrun cfg = do
                 enqueueFIFO sv q m
             , eagerDispatch    = return ()
             , isWorkDone       = workDone sv
-            , isQueueDone      = workDone sv
+            , hasQueuedWork    = not <$> workDone sv
             , reorderHeapSize  = return 0
             , doorBellOnWorkQ  = wfw
             , svarMrun         = mrun

@@ -1071,10 +1071,10 @@ getLifoSVar mrun cfg = do
                 if inOrder
                 then isWorkDoneAhead sv aheadQ outH
                 else workDone sv
-            , isQueueDone =
+            , hasQueuedWork =
                 if inOrder
-                then isQueueDoneAhead sv aheadQ
-                else workDone sv
+                then hasQueuedWorkAhead sv aheadQ
+                else not <$> workDone sv
             , reorderHeapSize =
                 if inOrder
                 then blockedHeapSize outH
@@ -1119,8 +1119,8 @@ getLifoSVar mrun cfg = do
 
     where
 
-    {-# INLINE isQueueDoneAhead #-}
-    isQueueDoneAhead sv q = do
+    {-# INLINE hasQueuedWorkAhead #-}
+    hasQueuedWorkAhead sv q = do
         queueDone <- checkEmpty q
         yieldsDone <-
                 case remainingWork sv of
@@ -1131,7 +1131,7 @@ getLifoSVar mrun cfg = do
         -- XXX note that yieldsDone can only be authoritative only when there
         -- are no workers running. If there are active workers they can
         -- later increment the yield count and therefore change the result.
-        return $ yieldsDone || queueDone
+        return $ not (yieldsDone || queueDone)
 
     -- See the docs of 'reorderHeapSize'.
     blockedHeapSize ref = do
@@ -1146,8 +1146,8 @@ getLifoSVar mrun cfg = do
         heapDone <- do
                 (hp, _) <- readIORef ref
                 return (H.size hp <= 0)
-        queueDone <- isQueueDoneAhead sv q
-        return $ heapDone && queueDone
+        queued <- hasQueuedWorkAhead sv q
+        return $ heapDone && not queued
 
     checkEmpty q = do
         (xs, _) <- readIORef q

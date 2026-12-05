@@ -222,11 +222,11 @@ dispatchWorker yieldCount sv = do
     -- queued the leftover work.
     if not done
     then do
-        qDone <- liftIO $ isQueueDone sv
+        queued <- liftIO $ hasQueuedWork sv
         -- This count may be more until the sendStop events are processed.
         active <- liftIO $ readCounter $ workerCount sv
         when (active < 0) $ error "Bug: dispatchWorker active negative"
-        if not qDone
+        if queued
         then do
             -- XXX for ahead streams shall we take the heap yields into account
             -- for controlling the dispatch? We should not dispatch if the heap
