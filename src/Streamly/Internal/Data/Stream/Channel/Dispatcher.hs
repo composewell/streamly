@@ -382,6 +382,18 @@ dispatchWorkerPaced sv = do
             then dispatchN (n - 1)
             else return False
 
+-- | 'True' if 'dispatchWorker' cannot fork a worker for a stream added to the
+-- work queue: the 'maxWorkerLimit' or the buffer limit is reached. A new
+-- stream does not change these limits, whereas it raises the limit from
+-- 'liveStreams'.
+{-# INLINE isDispatchLimited #-}
+isDispatchLimited :: Channel m a -> IO Bool
+isDispatchLimited sv = do
+    active <- readCounter (workerCount sv)
+    case maxWorkerLimit sv of
+        Limited lim | fromIntegral lim <= active -> return True
+        _ -> not <$> checkMaxBuffer active sv
+
 -- | Dispatches as many workers as it can until output is seen in the event
 -- queue of the channel. If the dispatcher function returns 'False' then no
 -- more dispatches can be done. If no more dispatches are possible blocks until
@@ -475,6 +487,14 @@ dispatchAllWait eagerEval delay dispatch sv = go
             if canDoMore
             then go
             else do
+                -- When a stream added to the work queue cannot get a worker,
+                -- the ring for it would wake us up for nothing, so we do not
+                -- ask for it. The running workers take the stream from the
+                -- queue, and a worker that stops queues a ChildStop event,
+                -- which wakes us up.
+                limited <- isDispatchLimited sv
+                when limited
+                    $ atomicWriteIORef (doorBellOnWorkQ sv) False
                 liftIO
                     $ withDiagMVar
                         (svarInspectMode sv)
