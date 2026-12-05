@@ -1066,7 +1066,8 @@ getLifoSVar mrun cfg = do
                 if inOrder
                 then enqueueAhead sv aheadQ m
                 else enqueueLIFO sv q m
-            , eagerDispatch = when eagerEval $ void $ dispatchWorker 0 sv
+            , eagerDispatch =
+                when eagerEval $ liftIO $ void $ dispatchWorker 0 sv
             , isWorkDone =
                 if inOrder
                 then isWorkDoneAhead sv aheadQ outH

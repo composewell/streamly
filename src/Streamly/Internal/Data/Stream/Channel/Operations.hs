@@ -269,7 +269,7 @@ fromChannelK register chan =
             Nothing -> return ()
             Just f -> liftIO $ f (cleanupChan chan msg)
 
-        startChannel chan
+        liftIO $ startChannel chan
         -- We pass a copy of chan to fromChannelRaw, with svarRef set to ref,
         -- so that we know that it has no other references, when that copy gets
         -- garbage collected "ref" will get garbage collected and our hook will

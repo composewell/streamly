@@ -94,10 +94,10 @@ doFork bound chan winfo =
 -- | Low level API to create a worker. Forks a thread which executes the
 -- 'workLoop' of the channel. It does not fork only if the channel is stopped.
 {-# NOINLINE forkWorker #-}
-forkWorker :: MonadIO m =>
+forkWorker ::
        Count -- ^ max yield limit for the worker
     -> Channel m a
-    -> m Bool -- ^ True if a worker was forked
+    -> IO Bool -- ^ True if a worker was forked
 forkWorker yieldMax sv = do
     -- This allocation matters when significant number of workers are being
     -- sent. We allocate it only when needed.
@@ -173,7 +173,7 @@ checkMaxThreads active sv = do
 -- before taking work, otherwise we keep dispatching workers which return
 -- without doing anything.
 {-# INLINE checkMaxBuffer #-}
-checkMaxBuffer :: MonadIO m => Int -> Channel m a -> m Bool
+checkMaxBuffer :: Int -> Channel m a -> IO Bool
 checkMaxBuffer active sv = do
     let limit = maxBufferLimit sv
     case limit of
@@ -201,10 +201,10 @@ checkMaxBuffer active sv = do
 --
 -- In all other cases a worker is guaranteed to be dispatched.
 --
-dispatchWorker :: MonadIO m =>
+dispatchWorker ::
        Count -- ^ max yield limit for the worker
     -> Channel m a
-    -> m Bool -- ^ can dispatch more workers
+    -> IO Bool -- ^ can dispatch more workers
 dispatchWorker yieldCount sv = do
     -- XXX in case of Ahead streams we should not send more than one worker
     -- when the work queue is done but heap is not done.
@@ -262,9 +262,9 @@ dispatchWorker yieldCount sv = do
 -- It guarantees that if there is no outstanding worker and there is work
 -- pending then it dispatches a worker though it may block for some time before
 -- it does that depending on the rate goal.
-dispatchWorkerPaced :: MonadIO m =>
+dispatchWorkerPaced ::
        Channel m a
-    -> m Bool -- ^ True means can dispatch more
+    -> IO Bool -- ^ True means can dispatch more
 dispatchWorkerPaced sv = do
     let yinfo = fromJust $ yieldRateInfo sv
     (svarYields, svarElapsed, wLatency) <- do
@@ -396,12 +396,11 @@ dispatchWorkerPaced sv = do
 --
 {-# NOINLINE dispatchAllWait #-}
 dispatchAllWait
-    :: MonadIO m
-    => Bool -- ^ 'eager' option is on
+    :: Bool -- ^ 'eager' option is on
     -> (Channel m a -> IO ()) -- ^ delay function
-    -> (Channel m a -> m Bool) -- ^ dispatcher function
+    -> (Channel m a -> IO Bool) -- ^ dispatcher function
     -> Channel m a
-    -> m ()
+    -> IO ()
 dispatchAllWait eagerEval delay dispatch sv = go
 
     where
@@ -490,8 +489,7 @@ dispatchAllWait eagerEval delay dispatch sv = go
 -- | Start the evaluation of the channel's work queue by kicking off a worker.
 -- Note: Work queue must not be empty otherwise the worker will exit without
 -- doing anything.
-startChannel :: MonadIO m =>
-    Channel m a -> m ()
+startChannel :: Channel m a -> IO ()
 startChannel chan = do
     case yieldRateInfo chan of
         Nothing -> void $ forkWorker 0 chan

@@ -41,7 +41,7 @@ readOutputQChan sv = do
 --
 -- To be used as 'readOutputQ' function for the channel.
 readOutputQBounded :: MonadIO m => Bool -> Channel m a -> m [ChildEvent a]
-readOutputQBounded eagerEval sv = do
+readOutputQBounded eagerEval sv = liftIO $ do
     (list, len) <- liftIO $ readOutputQChan sv
     -- When there is no output seen we dispatch more workers to help
     -- out if there is work pending in the work queue.
@@ -74,7 +74,7 @@ readOutputQBounded eagerEval sv = do
 -- To be used as 'readOutputQ' function for the channel when rate control is
 -- on.
 readOutputQPaced :: MonadIO m => Channel m a -> m [ChildEvent a]
-readOutputQPaced sv = do
+readOutputQPaced sv = liftIO $ do
     (list, len) <- liftIO $ readOutputQChan sv
     if len <= 0
     then blockingRead
@@ -97,7 +97,7 @@ readOutputQPaced sv = do
 -- To be used as 'postProcess' function for the channel when rate control is
 -- enabled.
 postProcessPaced :: MonadIO m => Channel m a -> m Bool
-postProcessPaced sv = do
+postProcessPaced sv = liftIO $ do
     workersDone <- allThreadsDone (workerThreads sv)
     -- XXX If during consumption we figure out we are getting delayed then we
     -- should trigger dispatch there as well.  We should try to check on the
@@ -119,7 +119,7 @@ postProcessPaced sv = do
 --
 -- To be used as 'postProcess' function for the channel.
 postProcessBounded :: MonadIO m => Channel m a -> m Bool
-postProcessBounded sv = do
+postProcessBounded sv = liftIO $ do
     workersDone <- allThreadsDone (workerThreads sv)
     -- There may still be work pending even if there are no workers pending
     -- because all the workers may return if the outputQueue becomes full. In
