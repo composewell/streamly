@@ -97,7 +97,7 @@ sourceUnfoldrM count start = Stream.unfoldrM step start
     where
 
     step cnt =
-        if cnt > start + count
+        if cnt >= start + count
         then return Nothing
         else return (Just (cnt, cnt + 1))
 
@@ -108,7 +108,7 @@ sourceUnfoldr count start = Stream.unfoldr step start
     where
 
     step cnt =
-        if cnt > start + count
+        if cnt >= start + count
         then Nothing
         else Just (cnt, cnt + 1)
 
