@@ -177,12 +177,9 @@ belowBufferLimit active sv = do
 -- * max thread count is not reached
 -- * max buffer limit is not reached
 --
--- It is possible that no worker is dispatched even when there is no
--- outstanding worker - only if any of the following is true:
---
--- * maxBuffer limit is 0
--- * maxThreads limit is set to 0
--- * there is output pending in the output buffer
+-- When there is work to do and no outstanding worker, a worker is not
+-- dispatched only if the output queue has 'maxBuffer' or more events
+-- pending.
 --
 -- In all other cases a worker is guaranteed to be dispatched.
 --
@@ -223,6 +220,20 @@ dispatchWorker yieldCount sv = do
         -- XXX for ahead streams shall we take the heap yields into account
         -- for controlling the dispatch? We should not dispatch if the heap
         -- has already got the limit covered.
+        --
+        -- When no worker is active and the output queue is empty, the limit
+        -- checks below always pass, so 'dispatchAllWait' cannot wait forever
+        -- with work left in the queue:
+        --
+        -- * 'maxThreads' and 'maxBuffer' are at least 1, a value of 0 sets
+        -- the default limit.
+        -- * 'reorderHeapSize' is 0. It is non-zero only when the stream next
+        -- in the output sequence is not in the heap, and then an active
+        -- worker is evaluating that stream. A worker that stops before
+        -- finishing a stream puts the rest of the stream in the heap under
+        -- its own sequence number, which is next in the output sequence.
+        -- * The worker limit check is @lim > 0@ and the buffer limit check
+        -- is @lim > n + active + heapSize = 0 + 0 + 0@.
         r <- belowWorkerLimit active sv
         if r
         then do
@@ -232,7 +243,17 @@ dispatchWorker yieldCount sv = do
             -- and returns False. If we return True, 'dispatchAllWait'
             -- keeps calling us without waiting for the doorbell.
             then forkWorker yieldCount sv
-            else return False
+            else do
+#ifdef DEBUG
+                -- With no active worker the reorder heap must not count
+                -- towards the limit, so only a full output queue can stop
+                -- the dispatch. 'active' is read before the heap. If only
+                -- the consumer dispatches, no worker can start in between.
+                when (active <= 0) $ do
+                    heapSize <- reorderHeapSize sv
+                    assert (heapSize == 0) (return ())
+#endif
+                return False
         else return False
     else do
         -- There is no new work to pick at this moment, so there is no need to
