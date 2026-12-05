@@ -1031,35 +1031,18 @@ getLifoSVar mrun cfg = do
     stats <- newSVarStats
     tid <- myThreadId
 
-    -- We are reading it without lock, the result would be reliable only if no
-    -- worker is pending.
-    let isWorkFinished _ = do
-            xs <- readIORef q
-            return (null xs)
-
-    let isWorkFinishedLimited sv = do
-            yieldsDone <-
-                    case remainingYields sv of
-                        Just ref -> do
-                            n <- readIORef ref
-                            return (n <= 0)
-                        Nothing -> return False
-            qEmpty <- isWorkFinished sv
-            return $ qEmpty || yieldsDone
-
     let eagerEval = getEagerDispatch cfg
         inOrder = getOrdered cfg
 
     let getSVar :: Channel m a
             -> (Channel m a -> m [ChildEvent a])
             -> (Channel m a -> m Bool)
-            -> (Channel m a -> IO Bool)
             -> (IORef [(RunInIO m, K.StreamK m a)]
                 -> Channel m a
                 -> Maybe WorkerInfo
                 -> m())
             -> Channel m a
-        getSVar sv readOutput postProc workDone wloop = Channel
+        getSVar sv readOutput postProc wloop = Channel
             { yieldTarget = YieldTarget
                 { ytMaxBuffer = getMaxBuffer cfg
                 , ytMaxWorkers = min (getMaxThreads cfg) (getMaxBuffer cfg)
@@ -1086,14 +1069,16 @@ getLifoSVar mrun cfg = do
                 else enqueueLIFO sv q m
             , eagerDispatch =
                 when eagerEval $ liftIO $ void $ dispatchWorker 0 sv
-            , isWorkDone =
+            -- These are read without a lock, the result is reliable only if
+            -- no worker is running.
+            , isWorkQueueEmpty =
                 if inOrder
-                then isWorkDoneAhead sv aheadQ outH
-                else workDone sv
-            , hasQueuedWork =
+                then null . fst <$> readIORef aheadQ
+                else null <$> readIORef q
+            , isReorderHeapEmpty =
                 if inOrder
-                then hasQueuedWorkAhead sv aheadQ
-                else not <$> workDone sv
+                then H.null . fst <$> readIORef outH
+                else return True
             , reorderHeapSize =
                 if inOrder
                 then blockedHeapSize outH
@@ -1131,39 +1116,21 @@ getLifoSVar mrun cfg = do
                     case getYieldLimit cfg of
                         Nothing -> getSVar sv (readOutputQBounded eagerEval)
                                               postProcessBounded
-                                              isWorkFinished
                                               workLoopLIFO
                         Just _  -> getSVar sv (readOutputQBounded eagerEval)
                                               postProcessBounded
-                                              isWorkFinishedLimited
                                               workLoopLIFOLimited
                 Just _  ->
                     case getYieldLimit cfg of
                         Nothing -> getSVar sv readOutputQPaced
                                               postProcessPaced
-                                              isWorkFinished
                                               workLoopLIFO
                         Just _  -> getSVar sv readOutputQPaced
                                               postProcessPaced
-                                              isWorkFinishedLimited
                                               workLoopLIFOLimited
      in return sv
 
     where
-
-    {-# INLINE hasQueuedWorkAhead #-}
-    hasQueuedWorkAhead sv q = do
-        queueDone <- checkEmpty q
-        yieldsDone <-
-                case remainingYields sv of
-                    Just yref -> do
-                        n <- readIORef yref
-                        return (n <= 0)
-                    Nothing -> return False
-        -- XXX note that yieldsDone can only be authoritative only when there
-        -- are no workers running. If there are active workers they can
-        -- later increment the yield count and therefore change the result.
-        return $ not (yieldsDone || queueDone)
 
     -- See the docs of 'reorderHeapSize'.
     blockedHeapSize ref = do
@@ -1172,18 +1139,6 @@ getLifoSVar mrun cfg = do
             $ case (H.uncons hp, snum) of
                 (Just (Entry seqNo _, _), Just n) | seqNo == n -> 0
                 _ -> H.size hp
-
-    {-# INLINE isWorkDoneAhead #-}
-    isWorkDoneAhead sv q ref = do
-        heapDone <- do
-                (hp, _) <- readIORef ref
-                return (H.size hp <= 0)
-        queued <- hasQueuedWorkAhead sv q
-        return $ heapDone && not queued
-
-    checkEmpty q = do
-        (xs, _) <- readIORef q
-        return $ null xs
 
 -- The INLINABLE pragma is active only in phase 0, so that the SPECIALIZE rule
 -- is tried first. Otherwise GHC 9.14 may inline newAppendChannel at a call

@@ -23,7 +23,7 @@ import Streamly.Internal.Data.LinkedQueue (LinkedQueue, newQ, nullQ, tryPopR, pu
 #else
 import Data.Concurrent.Queue.MichaelScott (LinkedQueue, newQ, nullQ, tryPopR, pushL)
 #endif
-import Data.IORef (newIORef, readIORef)
+import Data.IORef (newIORef)
 import Streamly.Internal.Control.Concurrent
     (MonadRunInIO, MonadAsync, RunInIO(..), askRunInIO, restoreM)
 import Streamly.Internal.Data.Atomics (newCounter)
@@ -220,29 +220,17 @@ getFifoSVar mrun cfg = do
     stats <- newSVarStats
     tid <- myThreadId
 
-    let isWorkFinished _ = nullQ q
-    let isWorkFinishedLimited sv = do
-            yieldsDone <-
-                    case remainingYields sv of
-                        Just ref -> do
-                            n <- readIORef ref
-                            return (n <= 0)
-                        Nothing -> return False
-            qEmpty <- nullQ q
-            return $ qEmpty || yieldsDone
-
     let eagerEval = getEagerDispatch cfg
 
     let getSVar :: Channel m a
             -> (Channel m a -> m [ChildEvent a])
             -> (Channel m a -> m Bool)
-            -> (Channel m a -> IO Bool)
             -> (LinkedQueue (RunInIO m, K.StreamK m a)
                 -> Channel m a
                 -> Maybe WorkerInfo
                 -> m())
             -> Channel m a
-        getSVar sv readOutput postProc workDone wloop = Channel
+        getSVar sv readOutput postProc wloop = Channel
             { yieldTarget = YieldTarget
                 { ytMaxBuffer = getMaxBuffer cfg
                 , ytMaxWorkers = min (getMaxThreads cfg) (getMaxBuffer cfg)
@@ -263,9 +251,9 @@ getFifoSVar mrun cfg = do
                 enqueueFIFO sv q m
             , eagerDispatch    =
                 when eagerEval $ liftIO $ void $ dispatchWorker 0 sv
-            , isWorkDone       = workDone sv
-            , hasQueuedWork    = not <$> workDone sv
-            , reorderHeapSize  = return 0
+            , isWorkQueueEmpty   = nullQ q
+            , isReorderHeapEmpty = return True
+            , reorderHeapSize    = return 0
             , doorBellOnWorkQ  = wfw
             , svarMrun         = mrun
             , streamCounts     = StreamCounts
@@ -298,21 +286,17 @@ getFifoSVar mrun cfg = do
                     case getYieldLimit cfg of
                         Nothing -> getSVar sv (readOutputQBounded eagerEval)
                                               postProcessBounded
-                                              isWorkFinished
                                               workLoopFIFO
                         Just _  -> getSVar sv (readOutputQBounded eagerEval)
                                               postProcessBounded
-                                              isWorkFinishedLimited
                                               workLoopFIFOLimited
                 Just _  ->
                     case getYieldLimit cfg of
                         Nothing -> getSVar sv readOutputQPaced
                                               postProcessPaced
-                                              isWorkFinished
                                               workLoopFIFO
                         Just _  -> getSVar sv readOutputQPaced
                                               postProcessPaced
-                                              isWorkFinishedLimited
                                               workLoopFIFOLimited
      in return sv
 

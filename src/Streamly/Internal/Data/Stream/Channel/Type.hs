@@ -86,6 +86,10 @@ module Streamly.Internal.Data.Stream.Channel.Type
     , abort
     , stopWithEvent
 
+    -- ** Work Status
+    , yieldLimitReached
+    , isWorkDone
+
     -- ** Counting Streams
     , incrLiveStreams
     , decrLiveStreams
@@ -115,7 +119,8 @@ import Control.Exception (SomeException(..))
 import Control.Monad (unless, void, when)
 import Control.Monad.IO.Class (MonadIO(..))
 import Data.Int (Int64)
-import Data.IORef (IORef, newIORef, atomicWriteIORef, writeIORef)
+import Data.IORef
+    (IORef, newIORef, atomicWriteIORef, readIORef, writeIORef)
 import Data.List (intersperse)
 import Data.Set (Set)
 import Streamly.Internal.Control.Concurrent (RunInIO)
@@ -292,14 +297,9 @@ data Channel m a = Channel
     -- worker does not yield a value.
     , remainingYields :: Maybe (IORef Count)
 
-    -- XXX We make this isChannelDone which should not include hasQueuedWork.
-    --
-    -- | Determine if there is no more work to do: the work queue is empty
-    -- and, for ordered streams, the reordering heap is empty. When
-    -- 'maxYields' or 'promptStop' is set, the work is also done, even if the
-    -- work queue still has work, when the yield limit is reached or when the
-    -- channel stops.
-    , isWorkDone :: IO Bool
+    -- | Determine if the work queue is empty. It does not check the
+    -- reordering heap or the yield limit, see 'isWorkDone'.
+    , isWorkQueueEmpty :: IO Bool
 
     -- | Rate control information for the channel used when 'rate' control is
     -- enabled,
@@ -332,12 +332,9 @@ data Channel m a = Channel
     -- in a specific monadic context.
     , enqueue :: (RunInIO m, StreamK m a) -> IO ()
 
-    -- | Determine if the work queue has a stream that a worker can take now.
-    -- It is 'False' if the queue is empty. When 'maxYields' or 'promptStop'
-    -- is set, it is also 'False' when the yield limit is reached or when the
-    -- channel stops. Streams can be added to the queue later, so 'False' does
-    -- not mean that the channel has no more work.
-    , hasQueuedWork :: IO Bool
+    -- | Determine if the reordering heap of an 'ordered' channel is empty. It
+    -- is always 'True' if the channel is not 'ordered'.
+    , isReorderHeapEmpty :: IO Bool
 
     -- | The number of entries in the reordering heap of an 'ordered' channel.
     -- It is 0 if the channel is not 'ordered', or if the entry at the top of
@@ -1175,6 +1172,41 @@ yieldWith winfo chan =
         (outputQueue chan)
         (outputDoorBell chan)
         winfo
+
+-- | Determine if the 'remainingYields' limit is reached. It is 'False' if the
+-- channel has no yield limit. The limit is also reached when the channel
+-- stops, see 'channelStopping'.
+--
+-- The result is reliable only when no worker is running. A running worker
+-- decrements the count before it yields, and increments it again if it does
+-- not yield.
+{-# INLINE yieldLimitReached #-}
+yieldLimitReached :: Channel m a -> IO Bool
+yieldLimitReached chan =
+    case remainingYields chan of
+        Just ref -> do
+            n <- readIORef ref
+            return (n <= 0)
+        Nothing -> return False
+
+-- | Determine if the channel has no more work to do: the reordering heap is
+-- empty, and the work queue is empty or the yield limit is reached. The
+-- workers drain the reordering heap without checking the yield limit,
+-- therefore, a non-empty heap is work even if the limit is reached.
+--
+-- The result is reliable only when no worker is running. A running worker
+-- may add work to the work queue or the reordering heap.
+{-# INLINE isWorkDone #-}
+isWorkDone :: Channel m a -> IO Bool
+isWorkDone chan = do
+    heapEmpty <- isReorderHeapEmpty chan
+    if heapEmpty
+    then do
+        queueEmpty <- isWorkQueueEmpty chan
+        if queueEmpty
+        then return True
+        else yieldLimitReached chan
+    else return False
 
 -- | Count a new stream in 'liveStreams'. Call it before queueing the stream,
 -- so that the count is never less than the number of streams in the queue.

@@ -193,46 +193,58 @@ dispatchWorker ::
 dispatchWorker yieldCount sv = do
     -- XXX in case of Ahead streams we should not send more than one worker
     -- when the work queue is done but heap is not done.
-    -- XXX Should we have a single abstraction for checking q and
-    -- work instead checking the two separately?
     --
     -- Yield count check may not be reliable unless there are no workers
     -- outsanding. If there are no outstanding workers, we are fine. But if
-    -- there are outstanding workers, it may return done even if we are not
-    -- done yet. But that is fine too as there are outstanding workers and we
-    -- cannot block forever in dispatchAllWait.
-    done <- liftIO $ isWorkDone sv
-    -- Note, "done" may not mean that the work is actually finished if there
-    -- are workers active, because there may be a worker which has not yet
-    -- queued the leftover work.
-    if not done
+    -- there are outstanding workers, it may say that the limit is reached
+    -- even if it is not. But that is fine too as there are outstanding
+    -- workers and we cannot block forever in dispatchAllWait.
+    --
+    -- Note, an empty queue may not mean that the work is actually finished
+    -- if there are workers active, because there may be a worker which has
+    -- not yet queued the leftover work.
+    queueEmpty <- isWorkQueueEmpty sv
+    limitReached <-
+        if queueEmpty
+        then return False
+        else yieldLimitReached sv
+    -- This count may be more than actual until the sendStop events are
+    -- processed.
+    active <- readCounter $ workerCount sv
+    when (active < 0) $ error "Bug: dispatchWorker active negative"
+    if not queueEmpty && not limitReached
     then do
-        queued <- liftIO $ hasQueuedWork sv
-        -- This count may be more until the sendStop events are processed.
-        active <- liftIO $ readCounter $ workerCount sv
-        when (active < 0) $ error "Bug: dispatchWorker active negative"
-        if queued
+        -- There is definitely some work to pick, dispatch a worker if we can.
+
+        -- The queue may become empty before the new worker starts, whether
+        -- we check it here or not. A worker that finds the queue empty
+        -- stops.
+        --
+        -- XXX for ahead streams shall we take the heap yields into account
+        -- for controlling the dispatch? We should not dispatch if the heap
+        -- has already got the limit covered.
+        r <- checkMaxThreads active sv
+        if r
         then do
-            -- XXX for ahead streams shall we take the heap yields into account
-            -- for controlling the dispatch? We should not dispatch if the heap
-            -- has already got the limit covered.
-            r <- liftIO $ checkMaxThreads active sv
-            if r
-            then do
-                r1 <- checkMaxBuffer active sv
-                if r1
-                -- When the channel is stopping 'forkWorker' does not fork
-                -- and returns False. If we return True, 'dispatchAllWait'
-                -- keeps calling us without waiting for the doorbell.
-                then forkWorker yieldCount sv
-                else return False
+            r1 <- checkMaxBuffer active sv
+            if r1
+            -- When the channel is stopping 'forkWorker' does not fork
+            -- and returns False. If we return True, 'dispatchAllWait'
+            -- keeps calling us without waiting for the doorbell.
+            then forkWorker yieldCount sv
             else return False
-        else do
-            when (active <= 0) $ do
-                r <- liftIO $ isWorkDone sv
-                when (not r) $ void $ forkWorker 0 sv
-            return False
-    else return False
+        else return False
+    else do
+        -- There is no new work to pick at this moment, so there is no need to
+        -- dispatch a worker.
+        --
+        -- If there is no active worker and the heap of an ordered stream has
+        -- some buffered output left we need to dispatch a worker to clear it,
+        -- otherwise it will never be cleared.
+        when (active <= 0) $ do
+            heapEmpty <- isReorderHeapEmpty sv
+            when (not heapEmpty) $ void $ forkWorker 0 sv
+        return False
 
 -- XXX in case of ahead style stream we need to take the heap size into account
 -- because we return the workers on the basis of that which causes a condition
