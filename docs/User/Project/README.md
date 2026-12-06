@@ -133,7 +133,7 @@ Keep all the unstable links here so that they can be updated to stable
 links (for online docs) before we release.
 -->
 
-<!-- local files -->
-[LICENSE]: /LICENSE
-[CONTRIBUTING.md]: /docs/Developer/Contributing.md
+<!-- files outside the published documentation tree -->
+[LICENSE]: https://github.com/composewell/streamly/blob/master/LICENSE
+[CONTRIBUTING.md]: https://github.com/composewell/streamly/blob/master/docs/Developer/Contributing.md
 [docs]: docs/
