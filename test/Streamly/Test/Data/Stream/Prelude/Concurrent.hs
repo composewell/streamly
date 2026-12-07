@@ -404,7 +404,7 @@ liveStreamsBalance cfg = do
         $ Stream.toStreamK (Stream.fromList [1 .. count])
     xs <- Stream.toList $ Async.fromChannel chan
     sort xs `shouldBe` sort (concatMap elems [1 .. count])
-    readCounter (Async.liveStreams chan) `shouldReturn` 0
+    readCounter (Async.liveStreams (Async.streamCounts chan)) `shouldReturn` 0
 
     where
 

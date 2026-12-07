@@ -120,7 +120,7 @@ getEffectiveWorkerLimit sv = do
                 case yieldRateInfo sv of
                     Just _ -> return workerLimit
                     Nothing -> return $ limitTo n workerLimit
-    n <- readCounter (liveStreams sv)
+    n <- readCounter (liveStreams (streamCounts sv))
     return $ limitTo n limit1
 
     where

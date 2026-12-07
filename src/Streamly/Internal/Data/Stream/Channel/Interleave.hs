@@ -266,8 +266,11 @@ getFifoSVar mrun cfg = do
             , doorBellOnWorkQ  = wfw
             , svarMrun         = mrun
             , workerCount      = active
-            , liveStreams      = live
-            , mainStreams = mainCount
+            , streamCounts     = StreamCounts
+                { liveStreams = live
+                , mainStreams = mainCount
+                , stopMain = stopWithEvent sv ChildStopChannel
+                }
             -- addThread/delThread are not safe in eager mode: workers also
             -- dispatch workers, so the delThread for a worker can run before
             -- its addThread, leaving the stopped worker in the set. See

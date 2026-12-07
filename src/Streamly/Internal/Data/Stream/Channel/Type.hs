@@ -10,6 +10,7 @@ module Streamly.Internal.Data.Stream.Channel.Type
     (
     -- ** Type
       Channel(..)
+    , StreamCounts(..)
 
     -- ** Configuration
     , Config
@@ -77,6 +78,7 @@ module Streamly.Internal.Data.Stream.Channel.Type
     , exceptionWith
     , shutdown
     , abort
+    , stopWithEvent
 
     -- ** Counting Streams
     , incrLiveStreams
@@ -140,6 +142,40 @@ import Streamly.Internal.Data.Channel.Types
 -- dispatch tail worker from the worker itself up to min threads or based on
 -- pace data. min threads can be increased dynamically by the event loop.
 -- for eager minthreads = maxthreads
+
+-- | The counts of the streams in a channel, used by the workers when a stream
+-- stops. The counters are in one field of 'Channel', so that a closure that
+-- updates them when a stream stops captures only this field.
+data StreamCounts = StreamCounts
+    {
+    -- | Number of streams queued by 'enqueue' that have not finished yet. A
+    -- stream suspended and put back on the work queue is counted until it
+    -- finishes. A stream is evaluated by only one worker at a time, therefore,
+    -- the dispatcher does not dispatch more workers than this number.
+    --
+    -- [LOCKING] Updated by the thread that enqueues a stream and by the worker
+    -- that finishes it. The dispatcher reads it without a lock, therefore,
+    -- the limit is approximate.
+      liveStreams :: Counter
+
+    -- | Number of streams queued by 'enqueue', excluding the 'auxiliary'
+    -- streams, whose output has not been queued entirely. The channel is shut
+    -- down when it becomes 0. 'Nothing' if the 'allowAuxiliary' option is not
+    -- set.
+    --
+    -- The streams are counted when they are queued, but the configuration of a
+    -- stream is known only when it is evaluated. So an auxiliary stream
+    -- subtracts itself when it starts, and adds itself back when it ends as it
+    -- is subtracted like any other stream after that.
+    --
+    -- [LOCKING] Updated by the thread that enqueues a stream and by the
+    -- workers.
+    , mainStreams :: Maybe Counter
+
+    -- | Stop the channel with a 'ChildStopChannel' event, when 'mainStreams'
+    -- becomes 0.
+    , stopMain :: IO ()
+    }
 
 -- | A mutable channel to evaluate multiple streams concurrently and provide
 -- the combined results as output stream.
@@ -213,29 +249,8 @@ data Channel m a = Channel
     -- Work and rate control
     ---------------------------------------------------------------------------
 
-    -- | Number of streams queued by 'enqueue' that have not finished yet. A
-    -- stream suspended and put back on the work queue is counted until it
-    -- finishes. A stream is evaluated by only one worker at a time, therefore,
-    -- the dispatcher does not dispatch more workers than this number.
-    --
-    -- [LOCKING] Updated by the thread that enqueues a stream and by the worker
-    -- that finishes it. The dispatcher reads it without a lock, therefore,
-    -- the limit is approximate.
-    , liveStreams :: Counter
-
-    -- | Number of streams queued by 'enqueue', excluding the 'auxiliary'
-    -- streams, whose output has not been queued entirely. The channel is shut
-    -- down when it becomes 0. 'Nothing' if the 'allowAuxiliary' option is not
-    -- set.
-    --
-    -- The streams are counted when they are queued, but the configuration of a
-    -- stream is known only when it is evaluated. So an auxiliary stream
-    -- subtracts itself when it starts, and adds itself back when it ends as it
-    -- is subtracted like any other stream after that.
-    --
-    -- [LOCKING] Updated by the thread that enqueues a stream and by the
-    -- workers.
-    , mainStreams :: Maybe Counter
+    -- | The 'liveStreams' and 'mainStreams' counters.
+    , streamCounts :: StreamCounts
 
     -- | Tracks how many yields are remaining before the channel stops, used
     -- when the 'maxYields' or the 'promptStop' option is enabled. It is set
@@ -1130,14 +1145,15 @@ yieldWith winfo chan =
 {-# INLINE incrLiveStreams #-}
 incrLiveStreams :: Channel m a -> IO ()
 incrLiveStreams chan = do
-    incrCounter_ 1 (liveStreams chan)
-    mapM_ (incrCounter_ 1) (mainStreams chan)
+    let counts = streamCounts chan
+    incrCounter_ 1 (liveStreams counts)
+    mapM_ (incrCounter_ 1) (mainStreams counts)
 
 -- | Called by a worker when a stream finishes, to remove it from
 -- 'liveStreams'.
 {-# INLINE decrLiveStreams #-}
 decrLiveStreams :: Channel m a -> IO ()
-decrLiveStreams chan = incrCounter_ (-1) (liveStreams chan)
+decrLiveStreams chan = incrCounter_ (-1) (liveStreams (streamCounts chan))
 
 -- | Set 'channelStopping' so that no more workers are dispatched. Set
 -- 'remainingYields' far below zero, so that the workers stop at their next
@@ -1157,16 +1173,18 @@ stopWithEvent chan ev = do
 
 -- | Decrement the 'mainStreams' counter. Stop the channel when it becomes 0.
 {-# NOINLINE decrMainCounter #-}
-decrMainCounter :: Channel m a -> Counter -> IO ()
-decrMainCounter chan counter = do
+decrMainCounter :: StreamCounts -> Counter -> IO ()
+decrMainCounter counts counter = do
     n <- incrCounter (-1) counter
-    when (n == 0) $ stopWithEvent chan ChildStopChannel
+    when (n == 0) $ stopMain counts
 
 -- | Called by a worker when all the output of a stream has been queued to the
 -- output queue. Shuts down the channel if no main streams are left.
 {-# INLINE decrMainStreams #-}
 decrMainStreams :: Channel m a -> IO ()
-decrMainStreams chan = mapM_ (decrMainCounter chan) (mainStreams chan)
+decrMainStreams chan =
+    let counts = streamCounts chan
+     in mapM_ (decrMainCounter counts) (mainStreams counts)
 
 -- | Called by a worker when a stream ends. The action queues the last element
 -- of the stream to the output queue. 'liveStreams' is decremented before the
@@ -1195,10 +1213,14 @@ streamStopped chan = streamStoppedWith chan (return ())
 {-# INLINE startAuxiliary #-}
 startAuxiliary :: MonadIO m => Channel m a -> m ()
 startAuxiliary chan =
-    case mainStreams chan of
-        Just counter -> liftIO $ decrMainCounter chan counter
+    case mainStreams counts of
+        Just counter -> liftIO $ decrMainCounter counts counter
         Nothing ->
             error "auxiliary: the channel was not created with allowAuxiliary"
+
+    where
+
+    counts = streamCounts chan
 
 -- | Called at the end of an auxiliary stream, before its stop is processed.
 -- Add the stream back to 'mainStreams', because the worker calls
@@ -1206,7 +1228,7 @@ startAuxiliary chan =
 {-# INLINE endAuxiliary #-}
 endAuxiliary :: MonadIO m => Channel m a -> m ()
 endAuxiliary chan =
-    liftIO $ mapM_ (incrCounter_ 1) (mainStreams chan)
+    liftIO $ mapM_ (incrCounter_ 1) (mainStreams (streamCounts chan))
 
 -- | Send a 'ChildStop' event to the channel, used when the worker stops
 -- yielding and exits. The final update of the collected latency stats in
