@@ -206,6 +206,18 @@ concatMapStreamsWith f outer inner n =
     Stream.fold Fold.drain
         $ Async.parConcatMap f (sourceUnfoldrM inner) (sourceUnfoldrM outer n)
 
+{-# INLINE concatMapWithStreamsWith #-}
+concatMapWithStreamsWith
+    :: (Config -> Config)
+    -> Int
+    -> Int
+    -> Int
+    -> IO ()
+concatMapWithStreamsWith f outer inner n =
+    Stream.fold Fold.drain
+        $ Async.parConcatMapWith
+            f (const id) (sourceUnfoldrM inner) (sourceUnfoldrM outer n)
+
 {-# INLINE concatFmapStreamsWith #-}
 concatFmapStreamsWith
     :: (Config -> Config)
@@ -227,6 +239,10 @@ o_1_space_concatMap label value f =
               (concatMapStreamsWith f value2 value2))
         , (SpaceO_1, benchIO ("concat" ++ label ++ " parConcatMap (1 of n)")
               (concatMapStreamsWith f 1 value))
+        , (SpaceO_1, benchIO ("concat" ++ label ++ " parConcatMapWith (n of 1)")
+              (concatMapWithStreamsWith f value 1))
+        , (SpaceO_1, benchIO ("concat" ++ label ++ " parConcatMapWith (sqrt n of sqrt n)")
+              (concatMapWithStreamsWith f value2 value2))
         , (SpaceO_1, benchIO ("concat" ++ label ++ " fmap (n of 1)")
               (concatFmapStreamsWith f value 1))
         ]
