@@ -13,8 +13,12 @@
 
 module Streamly.Test.Data.Stream.Prelude.Time (main) where
 
-import Control.Concurrent ( threadDelay )
-import Control.Monad ( when)
+import Control.Concurrent
+    (newEmptyMVar, putMVar, takeMVar, threadDelay, tryReadMVar)
+import Control.Exception (onException, uninterruptibleMask_)
+import Control.Monad (forM_, when)
+import Data.IORef (atomicModifyIORef', newIORef, readIORef)
+import Data.Maybe (isJust, isNothing)
 import System.Timeout (timeout)
 #ifdef DEVBUILD
 import Data.Int (Int64)
@@ -129,6 +133,95 @@ takeIntervalBlocked =
         $ Stream.mapM (\x -> when (x > 1) (threadDelay 100000000) >> return x)
         $ Stream.fromList [1..10]
 
+parTakeIntervalOf :: Int -> Double -> IO [Int]
+parTakeIntervalOf size d =
+    Stream.fold Fold.toList
+        $ Stream.parTakeInterval (Stream.maxBuffer size) d
+        $ Stream.fromList [1..10]
+
+-- The end of the stream must not wait for the timer.
+parTakeIntervalAll :: Int -> IO (Maybe [Int])
+parTakeIntervalAll size =
+    timeout 10000000 $ parTakeIntervalOf size longInterval
+
+-- The stream is endless and faster than the consumer, so the buffer is full
+-- most of the time. The timer must end the stream nevertheless. The consumer
+-- takes the elements in the buffer after the interval, at up to 15 ms each on
+-- Windows, so the buffer sizes are small; the default size is 1500.
+parTakeIntervalPrefix :: Int -> IO Bool
+parTakeIntervalPrefix size = do
+    r <-
+        timeout 10000000
+            $ Stream.fold Fold.toList
+            $ Stream.mapM (\x -> threadDelay 100 >> return x)
+            $ Stream.parTakeInterval (Stream.maxBuffer size) shortInterval
+            $ Stream.enumerateFrom 1
+    return $ case r of
+        Just xs -> not (null xs) && xs == [1..length xs]
+        Nothing -> False
+
+-- The stream ends before the interval, all its elements must be yielded even
+-- if they are in the buffer when it ends.
+parTakeIntervalSlowConsumer :: IO [Int]
+parTakeIntervalSlowConsumer =
+    Stream.fold Fold.toList
+        $ Stream.mapM (\x -> threadDelay 1000 >> return x)
+        $ Stream.parTakeInterval id longInterval
+        $ Stream.fromList [1..100]
+
+-- The stream generates an element every millisecond, the consumer takes one
+-- every 5 milliseconds. The elements in the buffer must be yielded, and the
+-- stream must not start any action after the end of the interval, so it
+-- generates at most one element more than the consumer receives: the element
+-- of the action in progress at the end of the interval.
+--
+-- With promptStop and no buffer limit, at the end of the interval the buffer
+-- has most of the elements generated in the interval, consuming them takes
+-- several times the interval. With takeInterval, a buffer size of 1, the
+-- stream stops without promptStop.
+parTakeIntervalStop ::
+    (Double -> Stream.Stream IO Int -> Stream.Stream IO Int) -> IO Bool
+parTakeIntervalStop f = do
+    count <- newIORef (0 :: Int)
+    let incr = atomicModifyIORef' count (\n -> (n + 1, ()))
+    r <-
+        timeout 10000000
+            $ Stream.fold Fold.toList
+            $ Stream.mapM (\x -> threadDelay 5000 >> return x)
+            $ f shortInterval
+            $ Stream.mapM (\x -> threadDelay 1000 >> incr >> return x)
+            $ Stream.enumerateFrom 1
+    -- The stream is stopped by another thread, give it the time to do that.
+    threadDelay 50000
+    n1 <- readIORef count
+    -- Give a stream that was not stopped the time to generate more elements.
+    threadDelay 100000
+    n2 <- readIORef count
+    return $ case r of
+        Just xs -> xs == [1..length xs] && n1 <= length xs + 1 && n2 == n1
+        Nothing -> False
+
+-- The evaluation of the stream cannot be interrupted, the stream must end
+-- without waiting for it.
+parTakeIntervalUninterruptible :: IO Bool
+parTakeIntervalUninterruptible = do
+    done <- newEmptyMVar
+    Stream.fold Fold.drain
+        $ Stream.parTakeInterval id shortInterval
+        $ Stream.fromEffect
+        $ uninterruptibleMask_ (threadDelay 3000000 >> putMVar done ())
+    isNothing <$> tryReadMVar done
+
+-- The evaluation of the stream must be aborted at the end of the interval.
+parTakeIntervalAbort :: IO Bool
+parTakeIntervalAbort = do
+    aborted <- newEmptyMVar
+    Stream.fold Fold.drain
+        $ Stream.parTakeInterval id shortInterval
+        $ Stream.fromEffect
+        $ threadDelay 100000000 `onException` putMVar aborted ()
+    isJust <$> timeout 10000000 (takeMVar aborted)
+
 -- An interval that overflows an Int64 when converted to nanoseconds.
 dropIntervalHuge :: Double -> IO [Int]
 dropIntervalHuge d =
@@ -228,6 +321,29 @@ main = hspec
                 (takeIntervalOf nan `shouldReturn` [])
             it "takeInterval ends a blocked stream after the interval"
                 (takeIntervalBlocked `shouldReturn` Just [1])
+            it "parTakeInterval takes nothing if the interval is zero"
+                (parTakeIntervalOf 1 0 `shouldReturn` [])
+            describe "parTakeInterval takes all within the interval"
+                $ forM_ [-1, 0, 1, 2] $ \size ->
+                    it ("buffer size " ++ show size)
+                        (parTakeIntervalAll size `shouldReturn` Just [1..10])
+            describe "parTakeInterval ends the stream after the interval"
+                $ forM_ [1, 2, 100] $ \size ->
+                    it ("buffer size " ++ show size)
+                        (parTakeIntervalPrefix size `shouldReturn` True)
+            it "parTakeInterval drains the buffer when the stream ends"
+                (parTakeIntervalSlowConsumer `shouldReturn` [1..100])
+            it "parTakeInterval yields the buffer and stops the stream"
+                (parTakeIntervalStop
+                    (Stream.parTakeInterval
+                        (Stream.promptStop True . Stream.maxBuffer (-1)))
+                    `shouldReturn` True)
+            it "takeInterval stops the stream at the end of the interval"
+                (parTakeIntervalStop Stream.takeInterval `shouldReturn` True)
+            it "parTakeInterval does not wait for the stream to stop"
+                (parTakeIntervalUninterruptible `shouldReturn` True)
+            it "parTakeInterval aborts the stream after the interval"
+                (parTakeIntervalAbort `shouldReturn` True)
             it "takeInterval_ takes all the elements within the interval"
                 (takeInterval_Of longInterval `shouldReturn` [1..10])
             it "takeInterval_ takes all the elements if the interval is infinite"

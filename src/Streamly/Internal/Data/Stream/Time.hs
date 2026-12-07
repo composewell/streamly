@@ -18,6 +18,7 @@ module Streamly.Internal.Data.Stream.Time
     , interject
 
     -- * Trimming
+    , parTakeInterval
     , takeInterval
     , takeInterval_
     , takeLastInterval
@@ -69,7 +70,7 @@ import Data.Int (Int64)
 import Data.IORef (IORef, mkWeakIORef, newIORef, readIORef, writeIORef)
 import Data.Kind (Type)
 import Data.Map (Map)
-import Data.Maybe (isJust, isNothing)
+import Data.Maybe (isNothing)
 import Data.Proxy (Proxy(..))
 import Fusion.Plugin.Types (Fuse(..))
 import System.Mem.Weak (deRefWeak)
@@ -78,9 +79,14 @@ import Streamly.Data.Array (Unbox)
 import Streamly.Internal.Data.Array (Array)
 import Streamly.Internal.Data.Fold (Fold (..))
 import Streamly.Internal.Data.IsMap (IsMap(..))
-import Streamly.Internal.Data.Channel.Types (Rate)
+import Streamly.Internal.Data.Channel.Types (Count(..), Limit(..), Rate)
 import Streamly.Internal.Data.Stream (Stream, Step(..))
-import Streamly.Internal.Data.Stream.Channel.Type (rate)
+import Streamly.Internal.Data.Stream.Channel (chanConcatMapWithK, withChannelK)
+import Streamly.Internal.Data.Stream.Channel.Type
+    ( Config, OnStop(..), defaultConfig, eager, getCleanup, getInspectMode
+    , getMaxBuffer, getYieldLimit, inspect, interleaved, maxBuffer, maxYields
+    , onStop, rate, setCleanup
+    )
 import Streamly.Internal.Data.Time.Units
     ( AbsTime
     , MilliSecond64(..)
@@ -107,6 +113,7 @@ import qualified Streamly.Internal.Data.Stream as Stream
     , timeIndexed
     , timestamped
     )
+import qualified Streamly.Internal.Data.StreamK as K
 
 import Streamly.Internal.Data.Stream.Concurrent
 
@@ -191,23 +198,101 @@ ticksRate r = parBuffered (rate (Just r)) $ Stream.repeatM (return ())
 interject :: MonadAsync m => m a -> Double -> Stream m a -> Stream m a
 interject f n xs = parListEagerFst [xs, periodic f n]
 
--- | @takeInterval interval@ runs the stream only upto the specified time
--- @interval@ in seconds. No element is yielded if the interval is zero,
--- negative or NaN.
+-- | @parTakeInterval modifier interval@ runs the stream only upto the
+-- specified time @interval@ in seconds. No element is yielded if the interval
+-- is zero, negative or NaN.
 --
--- The interval starts when the stream is evaluated for the first time.
+-- The interval starts when the stream is evaluated for the first time, i.e.
+-- when the consumer demands the first element.
+--
+-- This is 'parBuffered' with a timer that ends the output stream: the stream
+-- is evaluated in another thread and its elements are stored in a buffer
+-- until the consumer takes them. The config options have the same effect as
+-- in 'parBuffered': the options for scheduling multiple streams, e.g.
+-- 'maxThreads' and 'ordered', have no effect because there is a single
+-- stream. Unlike in 'parBuffered', the rate options, e.g. 'rate' and
+-- 'avgRate', are ignored. A buffer size of 1 keeps at most one element
+-- evaluated ahead of the consumer, but makes the evaluation of the stream much
+-- slower.
+--
+-- At the end of the interval the consumer receives the elements already in
+-- the buffer, up to the buffer size, and then the output stream ends.
+-- Elements generated after the end of the interval are discarded. The
+-- evaluation of the stream continues until the buffer is full or until the
+-- consumer has taken the buffered elements. With 'promptStop' the stream does
+-- not start any action after the end of the interval.
+--
+-- After the consumer has taken the buffered elements, the output stream ends.
+-- If an action of the stream is still in progress at that time, the
+-- asynchronous exception @ThreadAbort@ is thrown to the thread evaluating the
+-- stream, and the output stream does not wait for that thread to exit. An
+-- action that cannot be interrupted, and the finalizers of the stream, may run
+-- after the end of the output stream. The stream must not catch all
+-- exceptions (e.g. @SomeException@) and continue, otherwise its evaluation
+-- continues after the end of the output stream.
+--
+-- >>> input = Stream.fromList [1..3 :: Int]
+-- >>> takeTen = Stream.parTakeInterval (Stream.maxBuffer 1) 10
+-- >>> Stream.fold Fold.toList $ takeTen input
+-- [1,2,3]
+--
+{-# INLINE parTakeInterval #-}
+parTakeInterval :: MonadAsync m =>
+    (Config -> Config) -> Double -> Stream m a -> Stream m a
+parTakeInterval modifier d xs
+    | not (d > 0) = Stream.nil
+    | otherwise =
+        K.toStream $ withChannelK cfg (K.fromStream xs) withTimer
+
+    where
+
+    user = modifier defaultConfig
+
+    -- The timer keeps a worker, which reserves a slot in the buffer.
+    size =
+        case getMaxBuffer user of
+            Unlimited -> -1
+            Limited n -> fromIntegral n + 1
+
+    yieldLimit = fmap (\(Count n) -> n) (getYieldLimit user)
+
+    -- Copy only the options that have an effect in parBuffered, other options
+    -- may change the documented behavior, e.g. maxThreads 1 would keep the
+    -- timer from running. A new channel option is ignored until it is added
+    -- here.
+    --
+    -- Use interleaved for fair scheduling of the input stream and the timer
+    -- stream.
+    --
+    -- XXX The rate options are ignored: rate dispatch replaces the eager
+    -- dispatch that the timer needs. To support them the timer must run
+    -- outside the channel's dispatch, e.g. in a dedicated worker.
+    cfg =
+          eager True
+        . interleaved True
+        . maxBuffer size
+        . maxYields yieldLimit
+        . inspect (getInspectMode user)
+        . setCleanup (getCleanup user)
+
+    -- This is 'parListWith', but faster because the input stream is converted
+    -- to StreamK here.
+    withTimer chan stream =
+        let timer = K.nilM (Stream.sleep d)
+         in chanConcatMapWithK cfg chan (onStop . fst) snd
+                $ (Shutdown, stream) `K.cons` K.fromPure (Abort, timer)
+
+-- | Same as 'parTakeInterval' with a buffer size of 1. At most one element is
+-- evaluated ahead of the consumer, and the stream does not start an action
+-- after the end of the interval. For a stream that generates elements faster
+-- than the consumer takes them, the evaluation is much slower than with the
+-- default buffer size, @parTakeInterval id@.
+--
+-- >>> takeInterval = Stream.parTakeInterval (Stream.maxBuffer 1)
 --
 {-# INLINE takeInterval #-}
 takeInterval :: MonadAsync m => Double -> Stream m a -> Stream m a
-takeInterval d xs
-    | not (d > 0) = Stream.nil
-    | otherwise =
-        Stream.catMaybes
-            $ Stream.takeWhile isJust
-            $ parListEagerFst
-                [ fmap Just xs
-                , Stream.fromEffect (Stream.sleep d >> return Nothing)
-                ]
+takeInterval = parTakeInterval (maxBuffer 1)
 
 {-# ANN type TakeIntervalState Fuse #-}
 data TakeIntervalState s

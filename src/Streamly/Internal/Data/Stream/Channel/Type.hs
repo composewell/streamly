@@ -54,6 +54,7 @@ module Streamly.Internal.Data.Stream.Channel.Type
     -- *** Resource management
     , useAcquire
     , clearAcquire
+    , setCleanup
 
     -- ** Stream Configuration
     , StreamConfig
@@ -924,6 +925,11 @@ clearAcquire cfg = cfg { _release = Nothing }
 
 getCleanup :: Config -> Maybe (IO () -> IO ())
 getCleanup = _release
+
+-- | Set the cleanup registration function returned by 'getCleanup'. Used to
+-- copy the 'useAcquire' setting from one config to another.
+setCleanup :: Maybe (IO () -> IO ()) -> Config -> Config
+setCleanup f cfg = cfg { _release = f }
 
 -------------------------------------------------------------------------------
 -- Stream Config

@@ -71,6 +71,12 @@
 
 * Performance improvements and bug fixes in concurrent streams.
 
+* Add `parTakeInterval`, same as `takeInterval` but takes the `parBuffered`
+  config options, e.g. `maxBuffer` and `promptStop`. `takeInterval` now uses
+  a buffer size of 1, it evaluates at most one element ahead of the consumer
+  but is slower for a fast stream. Use `parTakeInterval id` for the earlier
+  default buffer size.
+
 * Add `parConcatMapWith` and `parListWith`, which take a configuration for
   each stream. `onStop` specifies what happens to the other streams when a
   stream ends, `auxiliary` excludes a stream from the streams that keep the

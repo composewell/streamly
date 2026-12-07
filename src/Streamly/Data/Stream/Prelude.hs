@@ -131,6 +131,7 @@ module Streamly.Data.Stream.Prelude
     , interject
 
     -- ** Trimming
+    , parTakeInterval
     , takeInterval
     , dropInterval
 

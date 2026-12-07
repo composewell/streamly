@@ -238,6 +238,16 @@ takeInterval i value = withStream value $ drain . Stream.takeInterval i
 -- inspect $ 'takeInterval `hasNoType` ''D.Step
 #endif
 
+{-# NOINLINE parTakeIntervalDefault #-}
+parTakeIntervalDefault :: Double -> Int -> IO ()
+parTakeIntervalDefault i value =
+    withStream value $ drain . Stream.parTakeInterval id i
+
+{-# NOINLINE parTakeIntervalBuffer1 #-}
+parTakeIntervalBuffer1 :: Double -> Int -> IO ()
+parTakeIntervalBuffer1 i value =
+    withStream value $ drain . Stream.parTakeInterval (Stream.maxBuffer 1) i
+
 {-# NOINLINE takeInterval_ #-}
 takeInterval_ :: Double -> Int -> IO ()
 takeInterval_ i value = withStream value $ drain . Stream.takeInterval_ i
@@ -262,6 +272,9 @@ timeBenchmarks :: BenchEnv -> Int -> [Benchmark]
 timeBenchmarks _env size =
     [ benchIO "parTapCount 1 second" (pollCounts size)
     , benchIO "takeInterval-all" (takeInterval 10000 size)
+    , benchIO "parTakeInterval-all" (parTakeIntervalDefault 10000 size)
+    , benchIO "parTakeInterval-all (buffer size 1)"
+        (parTakeIntervalBuffer1 10000 size)
     , benchIO "takeInterval_-all" (takeInterval_ 10000 size)
     , benchIO "dropInterval-all" (dropInterval 10000 size)
     ]
