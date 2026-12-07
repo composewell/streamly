@@ -59,6 +59,16 @@
 * `parTeeWith` supports filtering scans: it emits an output only when both
   scans produce an output for the same input.
 
+* `eager` and `interleaved` are now independent options. `eager` determines
+  only when the workers are dispatched, `interleaved` determines the order in
+  which the streams are evaluated. Most existing uses of `eager` should now use
+  `eager True . interleaved True`. Without `interleaved`, if the consumer is
+  slow, some streams may not start or resume until the other streams end.
+  Earlier `eager` was ignored when used with `interleaved`.
+
+* `parListEager`, `parListEagerFst` and `parListEagerMin` now use
+  `interleaved`.
+
 * Performance improvements and bug fixes in concurrent streams.
 
 * The workers of a concurrent stream are now stopped with an asynchronous
