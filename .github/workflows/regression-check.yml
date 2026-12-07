@@ -49,6 +49,7 @@ jobs:
         Data.Stream
         Data.Stream.Concurrent
         Data.Stream.ConcurrentEager
+        Data.Stream.ConcurrentEagerInterleaved
         Data.Stream.ConcurrentInterleaved
         Data.Stream.ConcurrentOrdered
         Data.Stream.Prelude

@@ -100,6 +100,12 @@ rtsOpts exeName benchName0 = unwords [general, exeSpecific, benchSpecific]
         | "Data.Stream.ConcurrentInterleaved/o-n-heap.monad3"
             `isPrefixOf` benchName = "-M128M"
 
+        | "Data.Stream.ConcurrentEagerInterleaved/o-n-heap.monad3"
+            `isPrefixOf` benchName = "-M128M"
+
+        | "Data.Stream.ConcurrentEagerInterleaved/o-n-heap.parCross"
+            `isPrefixOf` benchName = "-M64M"
+
         | "Data.Stream.ConcurrentEager/o-1-space."
             `isPrefixOf` benchName = "-M128M"
 

@@ -66,6 +66,8 @@ cradle:
               component: "bench:Data.Stream.Concurrent"
             - path: "./benchmark/Streamly/Benchmark/Data/Stream/Prelude/ConcurrentEager.hs"
               component: "bench:Data.Stream.ConcurrentEager"
+            - path: "./benchmark/Streamly/Benchmark/Data/Stream/Prelude/ConcurrentEagerInterleaved.hs"
+              component: "bench:Data.Stream.ConcurrentEagerInterleaved"
             - path: "./benchmark/Streamly/Benchmark/Data/Stream/Prelude/ConcurrentInterleaved.hs"
               component: "bench:Data.Stream.ConcurrentInterleaved"
             - path: "./benchmark/Streamly/Benchmark/Data/Stream/Prelude/ConcurrentOrdered.hs"

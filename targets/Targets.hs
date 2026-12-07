@@ -170,6 +170,13 @@ targets =
             , "noTest"
             ]
       )
+    , ("Data.Stream.ConcurrentEagerInterleaved",
+            [ "infinite_grp"
+            , "concurrent_stream_grp"
+            , "concurrent_stream_cmp"
+            , "noTest"
+            ]
+      )
     , ("Data.Stream.ConcurrentInterleaved",
             [ "infinite_grp"
             , "concurrent_stream_grp"

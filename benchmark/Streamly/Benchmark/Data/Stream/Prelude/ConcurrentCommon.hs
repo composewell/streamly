@@ -17,6 +17,8 @@ module ConcurrentCommon
     , unFairParallel
     , mkEagerParallel
     , unEagerParallel
+    , mkEagerFairParallel
+    , unEagerFairParallel
     , mkOrderedParallel
     , unOrderedParallel
     )
@@ -276,6 +278,12 @@ $(mkCrossType "FairParallel" "fairParallelBind" True)
 eagerParallelBind :: MonadAsync m => Stream m a -> (a -> Stream m b) -> Stream m b
 eagerParallelBind = flip (Stream.parConcatMap (Stream.eager True))
 $(mkCrossType "EagerParallel" "eagerParallelBind" True)
+
+eagerFairParallelBind ::
+    MonadAsync m => Stream m a -> (a -> Stream m b) -> Stream m b
+eagerFairParallelBind =
+    flip (Stream.parConcatMap (Stream.eager True . Stream.interleaved True))
+$(mkCrossType "EagerFairParallel" "eagerFairParallelBind" True)
 
 orderedBind :: MonadAsync m => Stream m a -> (a -> Stream m b) -> Stream m b
 orderedBind = flip (Stream.parConcatMap (Stream.ordered True))
