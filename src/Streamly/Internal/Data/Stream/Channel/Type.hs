@@ -1449,9 +1449,15 @@ takeEarlyExit chan tid = do
     exits <- readIORef (earlyExits chan)
     case exits of
         [] -> return Nothing
-        _ ->
-            atomicModifyIORef' (earlyExits chan) $ \xs ->
-                (filter ((/= tid) . fst) xs, lookup tid xs)
+        _ -> removeEarlyExit (earlyExits chan) tid
+
+-- Not inlined, it is used only when the monad short-circuited, and it would
+-- bring the Eq dictionary of ThreadId into the loop of the consumer.
+{-# NOINLINE removeEarlyExit #-}
+removeEarlyExit :: IORef [(ThreadId, m ())] -> ThreadId -> IO (Maybe (m ()))
+removeEarlyExit ref tid =
+    atomicModifyIORef' ref $ \xs ->
+        (filter ((/= tid) . fst) xs, lookup tid xs)
 
 -- XXX Handle ThreadAbort while this is running?
 
