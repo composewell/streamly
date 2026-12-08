@@ -210,6 +210,7 @@ getFifoSVar mrun cfg = do
                 Nothing -> return Nothing
                 Just x -> Just <$> newIORef x
     stoppingRef <- newIORef False
+    exitsRef <- newIORef []
     stoppedMVar <- newMVar False
     mainCount <-
         if getAllowAuxiliary cfg
@@ -244,6 +245,8 @@ getFifoSVar mrun cfg = do
             , postProcess      = postProc sv
             , workerThreads    = running
             , workLoop         = wloop q sv
+            , runWorkLoop      = runWorkLoopWith mrun . workLoop sv
+            , earlyExits       = exitsRef
             , channelStopping   = stoppingRef
             , channelStopped   = stoppedMVar
             , enqueue          = \m -> do
