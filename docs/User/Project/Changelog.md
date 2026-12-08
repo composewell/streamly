@@ -77,6 +77,10 @@
   but is slower for a fast stream. Use `parTakeInterval id` for the earlier
   default buffer size.
 
+* Add the `promptStop` option. When a channel stops, a running worker stops
+  at its next yield, without it the worker continues until the buffer is
+  full or it is killed.
+
 * Add `parConcatMapWith` and `parListWith`, which take a configuration for
   each stream. `onStop` specifies what happens to the other streams when a
   stream ends, `auxiliary` excludes a stream from the streams that keep the

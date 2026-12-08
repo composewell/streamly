@@ -50,6 +50,9 @@ module Streamly.Data.Stream.Prelude
     , ordered
     , interleaved
 
+    -- *** Stop behavior
+    , promptStop
+
     -- *** Resource management
     , useAcquire
     , clearAcquire
