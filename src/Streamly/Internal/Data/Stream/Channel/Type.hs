@@ -11,6 +11,12 @@ module Streamly.Internal.Data.Stream.Channel.Type
     -- ** Type
       Channel(..)
     , StreamCounts(..)
+    , YieldTarget(..)
+    , maxBufferLimit
+    , maxWorkerLimit
+    , workerCount
+    , outputQueue
+    , outputDoorBell
 
     -- ** Configuration
     , Config
@@ -177,30 +183,30 @@ data StreamCounts = StreamCounts
     , stopMain :: IO ()
     }
 
--- | A mutable channel to evaluate multiple streams concurrently and provide
--- the combined results as output stream.
---
--- There are only two actors working on the channel data structure, the event
--- processing loop (single thread), and the workers (multiple threads). Locking
--- notes are provided below for concurrent access.
-data Channel m a = Channel
+-- | The fields of a channel used by 'yieldWith'. They are in one field of
+-- 'Channel', so that a closure that yields captures only this field.
+data YieldTarget a = YieldTarget
     {
-     -- XXX Do we need this? We store the runner in the work q, is that enough?
-     -- This seems to be used only by the 'ordered' stream as of now.
+    -- | Maximum size of the 'ytOutputQueue'. The actual worst case buffer
+    -- could be double of this as the event loop may read the queue and the
+    -- workers may fill it up even before the event loop has started
+    -- consuming.
+      ytMaxBuffer :: Limit
 
-     -- | Runner for the monadic actions in the stream. Captures the monad
-     -- state at the point where the channel was created and uses the same
-     -- state to run all actions.
-      svarMrun :: RunInIO m
+    -- | This is capped to 'ytMaxBuffer' if set to more than that. Otherwise
+    -- potentially each worker may yield one value to the buffer in the worst
+    -- case exceeding the requested buffer size.
+    , ytMaxWorkers :: Limit
 
-    ---------------------------------------------------------------------------
-    -- Output queue related
-    ---------------------------------------------------------------------------
-
-    -- | Maximum size of the 'outputQueue'. The actual worst case buffer could
-    -- be double of this as the event loop may read the queue and the workers
-    -- may fill it up even before the event loop has started consuming.
-    , maxBufferLimit :: Limit
+    -- | Total number of active worker threads.
+    --
+    -- [LOCKING] Updated locked, by the event loop thread when dispatching a
+    -- worker and by a worker thread when the thread stops. This is read
+    -- without lock at several places where we want to rely on an approximate
+    -- value. Updates to this must be async signal safe because we rely on it
+    -- for cleanup and cleanup may hang and leave unfinished threads if this is
+    -- not correct.
+    , ytWorkerCount :: Counter
 
     -- XXX For better efficiency we can try a preallocated array type (perhaps
     -- something like a vector) that allows an O(1) append. That way we will
@@ -222,17 +228,42 @@ data Channel m a = Channel
     -- each yield, and locked, updated by the event loop thread once in a while
     -- for reading. Workers' locking contention may be high if there are a
     -- large number of workers.
-    , outputQueue :: IORef ([ChildEvent a], Int)
+    , ytOutputQueue :: IORef ([ChildEvent a], Int)
 
     -- | Door bell for workers to wakeup the event loop.
     --
-    -- [LOCKING] Infrequently locked. Used only when the 'outputQueue'
+    -- [LOCKING] Infrequently locked. Used only when the 'ytOutputQueue'
     -- transitions from empty to non-empty, or a work item is queued by a
     -- worker to the work queue and 'doorBellOnWorkQ' is set by the event loop.
     --
     -- We also use this for workerCount decrement, we wait on this during
     -- cleanup. So any workerCount decrement must send a doorBell.
-    , outputDoorBell :: MVar ()
+    , ytDoorBell :: MVar ()
+    }
+
+-- | A mutable channel to evaluate multiple streams concurrently and provide
+-- the combined results as output stream.
+--
+-- There are only two actors working on the channel data structure, the event
+-- processing loop (single thread), and the workers (multiple threads). Locking
+-- notes are provided below for concurrent access.
+data Channel m a = Channel
+    {
+     -- XXX Do we need this? We store the runner in the work q, is that enough?
+     -- This seems to be used only by the 'ordered' stream as of now.
+
+     -- | Runner for the monadic actions in the stream. Captures the monad
+     -- state at the point where the channel was created and uses the same
+     -- state to run all actions.
+      svarMrun :: RunInIO m
+
+    ---------------------------------------------------------------------------
+    -- Output queue related
+    ---------------------------------------------------------------------------
+
+    -- | The output queue, its door bell, and the limits and the worker count
+    -- that a worker checks when it yields. See 'YieldTarget'.
+    , yieldTarget :: YieldTarget a
 
     -- XXX Can we use IO instead of m here?
 
@@ -330,11 +361,6 @@ data Channel m a = Channel
     ---------------------------------------------------------------------------
     -- Worker thread accounting
     ---------------------------------------------------------------------------
-    --
-    -- | This is capped to 'maxBufferLimit' if set to more than that. Otherwise
-    -- potentially each worker may yield one value to the buffer in the worst
-    -- case exceeding the requested buffer size.
-    , maxWorkerLimit :: Limit
 
     -- | Tracks all active worker threads. An entry is added by the dispatcher
     -- when a worker is dispatched, and removed whenever the event processing
@@ -347,16 +373,6 @@ data Channel m a = Channel
     -- cleanup and cleanup may leave unfinished threads if a thread is forked
     -- but this is not updated.
     , workerThreads :: IORef (Set ThreadId)
-
-    -- | Total number of active worker threads.
-    --
-    -- [LOCKING] Updated locked, by the event loop thread when dispatching a
-    -- worker and by a worker thread when the thread stops. This is read
-    -- without lock at several places where we want to rely on an approximate
-    -- value. Updates to this must be async signal safe because we rely on it
-    -- for cleanup and cleanup may hang and leave unfinished threads if this is
-    -- not correct.
-    , workerCount :: Counter
 
     -- | Add a newly forked worker to 'workerThreads'. With 'eager' dispatch a
     -- worker can fork a worker, and the stop event of the new worker can be
@@ -1102,6 +1118,26 @@ constRate r = rate (Just $ Rate r r r 0)
 -------------------------------------------------------------------------------
 -- Operations
 -------------------------------------------------------------------------------
+
+{-# INLINE maxBufferLimit #-}
+maxBufferLimit :: Channel m a -> Limit
+maxBufferLimit = ytMaxBuffer . yieldTarget
+
+{-# INLINE outputQueue #-}
+outputQueue :: Channel m a -> IORef ([ChildEvent a], Int)
+outputQueue = ytOutputQueue . yieldTarget
+
+{-# INLINE outputDoorBell #-}
+outputDoorBell :: Channel m a -> MVar ()
+outputDoorBell = ytDoorBell . yieldTarget
+
+{-# INLINE maxWorkerLimit #-}
+maxWorkerLimit :: Channel m a -> Limit
+maxWorkerLimit = ytMaxWorkers . yieldTarget
+
+{-# INLINE workerCount #-}
+workerCount :: Channel m a -> Counter
+workerCount = ytWorkerCount . yieldTarget
 
 -- | Used by workers to send a value to the channel's output stream.
 --

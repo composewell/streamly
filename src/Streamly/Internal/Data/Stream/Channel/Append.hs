@@ -1060,12 +1060,15 @@ getLifoSVar mrun cfg = do
                 -> m())
             -> Channel m a
         getSVar sv readOutput postProc workDone wloop = Channel
-            { outputQueue      = outQ
+            { yieldTarget = YieldTarget
+                { ytMaxBuffer = getMaxBuffer cfg
+                , ytMaxWorkers = min (getMaxThreads cfg) (getMaxBuffer cfg)
+                , ytWorkerCount = active
+                , ytOutputQueue = outQ
+                , ytDoorBell = outQMv
+                }
             , remainingYields  = yl
-            , maxBufferLimit   = getMaxBuffer cfg
-            , maxWorkerLimit   = min (getMaxThreads cfg) (getMaxBuffer cfg)
             , yieldRateInfo    = rateInfo
-            , outputDoorBell   = outQMv
             , readOutputQ      = readOutput sv
             , postProcess      = postProc sv
             , workerThreads    = running
@@ -1098,7 +1101,6 @@ getLifoSVar mrun cfg = do
 
             , doorBellOnWorkQ  = wfw
             , svarMrun         = mrun
-            , workerCount      = active
             , streamCounts     = StreamCounts
                 { liveStreams = live
                 , mainStreams = mainCount
