@@ -302,6 +302,16 @@ import Streamly.Internal.Data.Stream.Prelude
 --   workers are stopped when the channel is garbage collected, or earlier,
 --   when the scope specified by 'useAcquire' ends.
 --
+-- @ThreadAbort@ is thrown when the consumer has taken the output queued
+-- before the stop. When the consumer does not evaluate the output stream to
+-- the end, it is thrown when the channel is garbage collected or the
+-- 'useAcquire' scope ends. Until then, a running worker continues to evaluate
+-- its stream until the buffer is full. The output it generates after the stop
+-- is discarded, but the effects of its actions, for example writes to a file,
+-- are not undone. With the 'promptStop' option, a running worker stops at its
+-- next yield after the channel stops, and does not take another stream from
+-- the work queue.
+--
 -- When a worker is stopped, the finalizers of its stream, installed by
 -- 'bracket' or 'finally', run in the worker thread before it exits. With
 -- @onStop Abort@, or when the consumer does not evaluate the output stream to
