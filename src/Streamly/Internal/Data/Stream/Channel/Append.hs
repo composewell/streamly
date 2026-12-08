@@ -1021,6 +1021,7 @@ getLifoSVar mrun cfg = do
             Nothing -> return Nothing
             Just x -> Just <$> newIORef x
     stoppingRef <- newIORef False
+    exitsRef <- newIORef []
     stoppedMVar <- newMVar False
     mainCount <-
         if getAllowAuxiliary cfg
@@ -1060,6 +1061,8 @@ getLifoSVar mrun cfg = do
                 if inOrder
                 then workLoopAhead aheadQ outH sv
                 else wloop q sv
+            , runWorkLoop = runWorkLoopWith mrun . workLoop sv
+            , earlyExits = exitsRef
             , channelStopping = stoppingRef
             , channelStopped = stoppedMVar
             , enqueue = \m -> do

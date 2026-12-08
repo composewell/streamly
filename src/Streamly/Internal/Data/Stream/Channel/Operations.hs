@@ -138,6 +138,16 @@ joinChannel = undefined
 -- Read a stream from a channel
 -------------------------------------------------------------------------------
 
+earlyExitMsg :: String
+earlyExitMsg = "The monad short-circuited in a worker"
+
+-- When a worker leaves its work loop early, restoring its monad state in the
+-- consumer is expected to short-circuit the consumer as well.
+earlyExitErr :: String
+earlyExitErr =
+    "fromChannel: a worker ended early but its monad state does not "
+        ++ "short-circuit the consumer"
+
 -- fromChannelRaw is specialized to IO. The SPECIALIZE rule has the activation
 -- of the NOINLINE pragma, so a plain NOINLINE would stop the rule from firing;
 -- NOINLINE [0] makes it active from phase 0.
@@ -181,7 +191,14 @@ fromChannelRaw sv = K.MkStream $ \st yld sng stp -> do
             ChildStop tid e -> do
                 liftIO $ deregisterThread sv tid
                 case e of
-                    Nothing -> K.foldStream st yld sng stp rest
+                    Nothing -> do
+                        r <- liftIO $ takeEarlyExit sv tid
+                        case r of
+                            Nothing -> K.foldStream st yld sng stp rest
+                            Just exit -> do
+                                liftIO $ cleanupChan sv earlyExitMsg
+                                exit
+                                error earlyExitErr
                     Just ex ->
                         case fromException ex of
                             Just ThreadAbort ->
@@ -348,7 +365,14 @@ _fromChannelD svar = D.Stream step FromSVarInit
             ChildStop tid e -> do
                 liftIO $ deregisterThread sv tid
                 case e of
-                    Nothing -> return $ D.Skip (FromSVarLoop sv es)
+                    Nothing -> do
+                        r <- liftIO $ takeEarlyExit sv tid
+                        case r of
+                            Nothing -> return $ D.Skip (FromSVarLoop sv es)
+                            Just exit -> do
+                                liftIO $ cleanupChan sv earlyExitMsg
+                                exit
+                                error earlyExitErr
                     Just ex ->
                         case fromException ex of
                             Just ThreadAbort ->

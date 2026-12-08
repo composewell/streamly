@@ -91,6 +91,12 @@
   exception. A handler in a worker that catches only synchronous exceptions,
   e.g. `catchAny` from `safe-exceptions`, does not catch it.
 
+* In a monad that can short-circuit, e.g. `ExceptT` or `MaybeT`, when an
+  action of a concurrent stream short-circuits, the consumer of the stream now
+  short-circuits in the same way. Earlier a `throwError` in the stream was
+  lost, and with the `ordered` option the stream did not end. See
+  [#3298](https://github.com/composewell/streamly/issues/3298).
+
 ### Deprecations
 
 * `stopWhen` and `StopWhen` in `Streamly.Data.Stream.Prelude` are deprecated.

@@ -103,6 +103,8 @@ module Streamly.Internal.Data.Stream.Channel.Type
     -- ** Cleanup
     , channelDone
     , cleanupChan
+    , runWorkLoopWith
+    , takeEarlyExit
     , cleanupChanAsync
 
     -- ** Diagnostics
@@ -121,10 +123,13 @@ import Control.Monad (unless, void, when)
 import Control.Monad.IO.Class (MonadIO(..))
 import Data.Int (Int64)
 import Data.IORef
-    (IORef, newIORef, atomicWriteIORef, readIORef, writeIORef)
+    ( IORef, newIORef, atomicModifyIORef', atomicWriteIORef, readIORef
+    , writeIORef
+    )
 import Data.List (intersperse)
 import Data.Set (Set)
-import Streamly.Internal.Control.Concurrent (RunInIO)
+import Streamly.Internal.Control.Concurrent
+    (MonadRunInIO, RunInIO(..), restoreM)
 import Streamly.Internal.Data.Atomics
     ( Counter, atomicModifyIORefCAS, incrCounter, incrCounter_
     , readCounter)
@@ -355,6 +360,16 @@ data Channel m a = Channel
     -- 'WorkerInfo' record which is used by the worker to maintain rate control
     -- information and communicate it to the channel.
     , workLoop :: Maybe WorkerInfo -> m ()
+
+    -- | Runs the 'workLoop' in the worker thread, see 'runWorkLoopWith'.
+    , runWorkLoop :: Maybe WorkerInfo -> IO (Maybe (m ()))
+
+    -- | The workers whose 'workLoop' ended early because the monad
+    -- short-circuited, with the action that restores the final monad state of
+    -- the worker. A worker adds itself to the list before it sends the
+    -- 'ChildStop' event. The consumer removes the worker from the list and
+    -- runs the action when it processes that event, see 'takeEarlyExit'.
+    , earlyExits :: IORef [(ThreadId, m ())]
 
     ---------------------------------------------------------------------------
     -- Worker thread accounting
@@ -1402,6 +1417,41 @@ channelDone chan reason = do
         -- If there are any other channels referenced by this channel a GC will
         -- prompt them to be cleaned up quickly.
         performMajorGC
+
+-- | @runWorkLoopWith mrun loop@ runs the work loop of a channel in the worker
+-- thread, using the monad state captured in @mrun@.
+--
+-- In a monad that can short-circuit, e.g. 'ExceptT', an action of the stream
+-- may end the loop early. In that case the result is 'Just' an action which
+-- restores the final monad state of the worker, to be run in the thread of the
+-- consumer so that the consumer short-circuits in the same way. If the loop
+-- ran to completion the result is 'Nothing', and the monad state of the worker
+-- is discarded.
+--
+-- We cannot inspect the monad state to know whether the monad
+-- short-circuited, therefore, we record the completion of the loop.
+{-# INLINE runWorkLoopWith #-}
+runWorkLoopWith :: MonadRunInIO m => RunInIO m -> m () -> IO (Maybe (m ()))
+runWorkLoopWith (RunInIO mrun) loop = do
+    completed <- newIORef False
+    st <- mrun (loop >> liftIO (writeIORef completed True))
+    done <- readIORef completed
+    return $ if done then Nothing else Just (restoreM st)
+
+-- | Called by the consumer when it processes the 'ChildStop' event of a
+-- worker. If the 'workLoop' of that worker ended early, removes the worker
+-- from 'earlyExits' and returns the action that restores its monad state.
+{-# INLINE takeEarlyExit #-}
+takeEarlyExit :: Channel m a -> ThreadId -> IO (Maybe (m ()))
+takeEarlyExit chan tid = do
+    -- The list is empty unless the monad short-circuited, check that without
+    -- an atomic operation.
+    exits <- readIORef (earlyExits chan)
+    case exits of
+        [] -> return Nothing
+        _ ->
+            atomicModifyIORef' (earlyExits chan) $ \xs ->
+                (filter ((/= tid) . fst) xs, lookup tid xs)
 
 -- XXX Handle ThreadAbort while this is running?
 

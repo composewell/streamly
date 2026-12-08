@@ -18,6 +18,10 @@ import Control.Concurrent
 import Control.Exception (ErrorCall, Exception, try)
 import Control.Monad (replicateM, when)
 import Control.Monad.Catch (throwM)
+import Control.Monad.Trans.Except (ExceptT, runExceptT, throwE)
+import Control.Monad.Trans.Maybe (MaybeT(..))
+import Control.Monad.Trans.Reader (ReaderT, ask, runReaderT)
+import Control.Monad.Trans.State.Strict (StateT, get, modify', put, runStateT)
 import Data.Function ( (&) )
 import Data.IORef
     (atomicModifyIORef', modifyIORef, newIORef, readIORef, writeIORef)
@@ -701,6 +705,134 @@ streamQueue = timeout 10000000 $ do
     xs <- Stream.toList out
     (xs,) <$> readIORef n
 
+-------------------------------------------------------------------------------
+-- Monad state
+-------------------------------------------------------------------------------
+
+-- Other than ReaderT, the monads used here have no MonadUnliftIO instance,
+-- these tests do not compile with the internal-use-unliftio flag of streamly.
+
+-- | The actions of the stream can read the monad state of the consumer.
+readerStateIsRead ::
+       (Stream (ReaderT Int IO) Int -> Stream (ReaderT Int IO) Int) -> IO ()
+readerStateIsRead f = do
+    r <- timeout 10000000
+            $ flip runReaderT 42
+            $ Stream.fold Fold.toList
+            $ f
+            $ Stream.fromList [1 .. 100]
+    r `shouldBe` Just (replicate 100 42)
+
+-- | The actions of the stream can read the monad state of the consumer, as it
+-- was when the evaluation of the stream started. By design, the changes they
+-- make to the state are not passed to the consumer, nor to the other actions.
+stateIsReadOnly ::
+       (Stream (StateT Int IO) Int -> Stream (StateT Int IO) Int) -> IO ()
+stateIsReadOnly f = do
+    r <- timeout 10000000
+            $ flip runStateT 0
+            $ do
+                put 42
+                Stream.fold Fold.toList $ f $ Stream.fromList [1 .. 100]
+    r `shouldBe` Just (replicate 100 43, 42)
+
+monadState :: Spec
+monadState = do
+    let configs =
+            [ ("default", id)
+            , ("ordered", Async.ordered True)
+            , ("interleaved", Async.interleaved True)
+            , ("eager", Async.eager True)
+            , ("maxThreads 1", Async.maxThreads 1)
+            , ("maxBuffer 1", Async.maxBuffer 1)
+            ]
+    mapM_
+        (\(name, cfg) -> do
+            it ("parMapM " ++ name ++ ", ReaderT state is read")
+                $ readerStateIsRead (Async.parMapM cfg (const ask))
+            it ("parBuffered " ++ name ++ ", ReaderT state is read")
+                $ readerStateIsRead
+                    (Async.parBuffered cfg . Stream.mapM (const ask))
+            it ("parConcatMap " ++ name ++ ", ReaderT state is read")
+                $ readerStateIsRead
+                    (Async.parConcatMap cfg (const (Stream.fromEffect ask)))
+            it ("parMapM " ++ name ++ ", StateT state is read-only")
+                $ stateIsReadOnly
+                    (Async.parMapM cfg (const (modify' (+ 1) >> get)))
+            it ("parConcatMap " ++ name ++ ", StateT state is read-only")
+                $ stateIsReadOnly
+                    (Async.parConcatMap cfg
+                        (const (Stream.fromEffect (modify' (+ 1) >> get))))
+        )
+        configs
+
+-- | The action fails for the element 50 of 100.
+failAt50 :: Int -> ExceptT String IO Int
+failAt50 x = if x == 50 then throwE "failed at 50" else return x
+
+-- | When an action of the stream short-circuits the monad in a worker, the
+-- consumer short-circuits in the same way, and does not wait forever.
+exceptTFails ::
+       (Stream (ExceptT String IO) Int -> Stream (ExceptT String IO) Int)
+    -> IO ()
+exceptTFails f = do
+    r <- timeout 10000000
+            $ runExceptT
+            $ Stream.fold Fold.drain
+            $ f
+            $ Stream.fromList [1 .. 100]
+    r `shouldBe` Just (Left "failed at 50")
+
+-- | When no action short-circuits, the stream is not affected.
+exceptTSucceeds ::
+       (Stream (ExceptT String IO) Int -> Stream (ExceptT String IO) Int)
+    -> IO ()
+exceptTSucceeds f = do
+    r <- timeout 10000000
+            $ runExceptT
+            $ Stream.fold Fold.toList
+            $ f
+            $ Stream.fromList [1 .. 100]
+    fmap (fmap sort) r `shouldBe` Just (Right [1 .. 100])
+
+maybeTFails :: IO ()
+maybeTFails = do
+    r <- timeout 10000000
+            $ runMaybeT
+            $ Stream.fold Fold.drain
+            $ Async.parMapM id
+                (\x -> if x == 50 then MaybeT (return Nothing) else return x)
+            $ Stream.fromList [1 .. 100 :: Int]
+    r `shouldBe` Just Nothing
+
+shortCircuit :: Spec
+shortCircuit = do
+    let configs =
+            [ ("default", id)
+            , ("ordered", Async.ordered True)
+            , ("interleaved", Async.interleaved True)
+            , ("eager", Async.eager True)
+            , ("maxThreads 1", Async.maxThreads 1)
+            , ("maxBuffer 1", Async.maxBuffer 1)
+            ]
+    mapM_
+        (\(name, cfg) -> do
+            it ("parMapM " ++ name ++ ", ExceptT fails")
+                $ exceptTFails (Async.parMapM cfg failAt50)
+            it ("parMapM " ++ name ++ ", ExceptT succeeds")
+                $ exceptTSucceeds (Async.parMapM cfg return)
+            it ("parBuffered " ++ name ++ ", ExceptT fails")
+                $ exceptTFails (Async.parBuffered cfg . Stream.mapM failAt50)
+            it ("parConcatMap " ++ name ++ ", ExceptT fails")
+                $ exceptTFails
+                    (Async.parConcatMap cfg (Stream.fromEffect . failAt50))
+        )
+        configs
+    it "parList, ExceptT fails"
+        $ exceptTFails
+            (\s -> Async.parList id [Stream.mapM failAt50 s, s])
+    it "parMapM, MaybeT fails" maybeTFails
+
 main :: IO ()
 main = hspec
   $ H.parallel
@@ -939,6 +1071,8 @@ main = hspec
 #endif
         let async = Async.parTwo id
         describe "Exception propagation" $ exceptionPropagation async
+        describe "Monad state" monadState
+        describe "Short-circuiting monads" shortCircuit
         -- Ad-hoc tests
         it "takes n from stream of streams" $ takeCombined 2
         it "fromCallback" $ testFromCallback `shouldReturn` (50*101)
