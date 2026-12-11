@@ -11,6 +11,8 @@ module Streamly.Test.Data.Stream.Tree (main) where
 import Control.Monad (forM_)
 import Data.IORef (modifyIORef, newIORef, readIORef)
 import Data.Tree (Tree(..), unfoldTree)
+import Streamly.Internal.Data.Fold (Step(..))
+import Streamly.Internal.Data.Refold.Type (Refold(..))
 import Streamly.Internal.Data.Stream (Stream, TreeEvent(..))
 import Streamly.Internal.Data.Unfold (Unfold)
 
@@ -382,10 +384,11 @@ eventForests =
 
 toForest :: Monad m => Fold.Fold m (TreeEvent b) [Tree b]
 toForest =
-    Fold.foldTreeEventsWith
-        (\b -> return (b, []))
-        (\(b, ts) t -> return (b, t : ts))
-        (\(b, ts) -> return (Node b (reverse ts)))
+    Fold.refoldTreeEvents
+        (Refold
+            (\(b, ts) t -> return $ Partial (b, t : ts))
+            (\b -> return $ Partial (b, []))
+            (\(b, ts) -> return (Node b (reverse ts))))
         Fold.toList
 
 testUnfoldTreeEvents :: Expectation
@@ -533,7 +536,7 @@ main = hspec
     it "unfoldTreeEvents_" testUnfoldTreeEvents
     it "unfoldTreeEvents_ distinguishes the trees"
         testUnfoldTreeEventsDistinct
-    it "unfoldTreeEvents_ foldTreeEventsWith" testUnfoldTreeEventsRebuild
+    it "unfoldTreeEvents_ refoldTreeEvents" testUnfoldTreeEventsRebuild
     it "unfoldTreeEvents_ effect order" testUnfoldTreeEventsEffects
     it "foldUnfoldTreeWith" testFoldUnfoldTreeWith
     it "foldUnfoldTreeWith effect order" testFoldUnfoldTreeWithEffects

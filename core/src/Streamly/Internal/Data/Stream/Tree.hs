@@ -635,7 +635,7 @@ data TreeEventsState o b i =
 -- children, before its children, and 'Exit' for the same element after its
 -- children, and 'Leaf' for an element without children. The events specify
 -- the tree, and folds such as
--- 'Streamly.Internal.Data.Fold.foldTreeEventsWith' reconstruct it, or
+-- 'Streamly.Internal.Data.Fold.refoldTreeEvents' reconstruct it, or
 -- compute a value for each node from the values of its children.
 --
 -- >>> f n = if n < 3 then Just n else Nothing
@@ -1144,13 +1144,12 @@ bfsFoldIterate = undefined
 -- store the state of each open node directly. With @b -> Fold m r r@ it would
 -- have to store a Fold for each node; Fold.foldTreeEvents allocates a Fold
 -- for each child in the same way and takes 2.5 to 3 times as long as
--- foldTreeEventsWith. Such a traversal does not use the Haskell stack in
+-- refoldTreeEvents. Such a traversal does not use the Haskell stack in
 -- proportion to the depth, and it can output the result of each node as a
 -- stream. With the recursive implementation below, a Refold is not expected
 -- to be faster: the variant would be
 -- @foldUnfoldTree f unf (Fold.fromRefold r)@.
--- foldTreeEventsWith could take the same Refold in place of its three
--- functions.
+-- Fold.refoldTreeEvents takes the same Refold.
 
 -- | @foldUnfoldTreeWith f unf alg b@ generates a tree from the root @b@ and
 -- folds it bottom up, without building the tree. When @f@ returns @Just a@

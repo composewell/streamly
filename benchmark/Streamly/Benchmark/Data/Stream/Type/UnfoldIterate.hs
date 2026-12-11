@@ -16,6 +16,7 @@ import Streamly.Internal.Data.Stream (Stream)
 import Streamly.Internal.Data.Unfold (Unfold)
 
 import qualified Streamly.Internal.Data.Fold as Fold
+import qualified Streamly.Internal.Data.Refold.Type as Refold
 import qualified Streamly.Internal.Data.Stream as Stream
 import qualified Streamly.Internal.Data.Unfold as Unfold
 
@@ -45,8 +46,7 @@ traversals tree =
     , ("foldUnfoldTree", Stream.foldUnfoldTree seed unf sumNodeFold 0)
     , ( "unfoldTreeEvents_"
       , Stream.fold
-            (Fold.foldTreeEventsWith
-                return (\s r -> return $! s + r) return Fold.sum)
+            (Fold.refoldTreeEvents (Refold.foldl' (+)) Fold.sum)
             $ Stream.unfoldTreeEvents_ seed unf (Stream.fromPure 0)
       )
     ]
@@ -102,7 +102,7 @@ treeBenchmarks classes tree =
 -- memory proportional to the depth and unfoldIterateMaybe_ constant memory.
 -- On the comb, both DFS traversals hold memory proportional to the depth.
 -- foldUnfoldTree and foldUnfoldTreeWith use stack proportional to the depth.
--- unfoldTreeEvents_, folded bottom up with foldTreeEventsWith to the same
+-- unfoldTreeEvents_, folded bottom up with refoldTreeEvents to the same
 -- result as foldUnfoldTreeWith, uses heap proportional to the depth.
 benchmarks :: Int -> [(SpaceComplexity, Benchmark)]
 benchmarks size =

@@ -14,13 +14,18 @@
 module Streamly.Internal.Data.Fold.Tree
     (
       TreeEvent (..)
-    , foldTreeEventsWith
+    , refoldTreeEvents
     , foldTreeEvents
     )
 where
 
+#include "fusion-annotations.h"
+
+#ifdef FUSE_ANNOTATIONS
 import GHC.Exts (SpecConstrAnnotation(..))
+#endif
 import Streamly.Internal.Data.Fold.Type (Fold(..), Step(..))
+import Streamly.Internal.Data.Refold.Type (Refold(..))
 
 import qualified Streamly.Internal.Data.Fold.Type as Fold
 
@@ -46,54 +51,76 @@ import qualified Streamly.Internal.Data.Fold.Type as Fold
 data TreeEvent b = Enter b | Leaf b | Exit b
     deriving (Eq, Show, Functor)
 
--- | The stack of the open nodes, innermost first. SpecConstr is disabled on
--- it, otherwise SpecConstr specializes the step on the list constructors and
--- the specializations grow without a limit.
-{-# ANN type List NoSpecConstr #-}
-newtype List a = List [a]
+-- | The stack of the open nodes, innermost first. The rest of the stack is a
+-- field of each frame, so that a frame does not need a separate cons cell.
+-- SpecConstr is disabled on it, otherwise SpecConstr specializes the step on
+-- the constructors and the specializations grow without a limit.
+ANN_TYPE(Frames,NoSpecConstr)
+data Frames s r =
+      FramesEmpty
+      -- | The state of the Refold of an open node.
+    | FrameOpen s (Frames s r)
+      -- | An open node whose Refold returned 'Done', with its result.
+    | FrameDone r (Frames s r)
+      -- | An open node inside a node whose Refold returned 'Done'.
+    | FrameSkip (Frames s r)
 
 -------------------------------------------------------------------------------
 -- Folds
 -------------------------------------------------------------------------------
 
--- | The state of the fold of the roots, and the accumulators of the open
--- nodes.
-data FoldTreeState c s = FoldTreeState c (List s)
+-- | The state of the fold of the roots, and the stack of the open nodes.
+data FoldTreeState c s r = FoldTreeState c (Frames s r)
 
--- | @foldTreeEventsWith begin add end roots@ folds a stream of 'TreeEvent's
--- bottom up. For a node @b@, @begin b@ returns the accumulator of the node,
--- @add@ adds the result of each child of the node to the accumulator, and
--- @end@ returns the result of the node from the accumulator. The results of
--- the roots are folded by @roots@.
+-- | @refoldTreeEvents node roots@ folds a stream of 'TreeEvent's bottom up.
+-- For a node @b@, the inject function of the 'Refold' @node@ is called with
+-- @b@, step is called with the result of each child of the node, and extract
+-- returns the result of the node. The results of the roots are folded by
+-- @roots@.
 --
--- The fold holds the accumulators of the open nodes, one for each level of
--- the current path.
+-- If inject or step returns 'Done', the value in 'Done' is the result of the
+-- node, and the events of the remaining descendants of the node are consumed
+-- without calling the 'Refold'.
 --
--- If the stream ends before the 'Exit' of an open node, the open nodes are
--- ended as if their 'Exit' had been seen, so a prefix of the events gives
--- the corresponding part of the tree. The fold raises an exception on an
--- 'Exit' when there is no open node.
+-- The events are in depth first order, so the open nodes are the ancestors of
+-- the current node, one for each level of the path from its root. The fold
+-- holds the state of the 'Refold' for each open node, so its memory use is
+-- proportional to the depth of the tree.
+--
+-- An 'Exit' ends the innermost open node; its label is not checked against
+-- the label of the 'Enter'. The fold raises an exception on an 'Exit' when
+-- there is no open node. If the fold ends while nodes are open, at the end of
+-- the stream or when a combinator such as 'Fold.take' ends it, the open nodes
+-- are ended as if their 'Exit' had been seen, so a prefix of the events gives
+-- the corresponding part of the tree. If the roots fold returns 'Done', the
+-- fold stops and the rest of the stream is not consumed.
+--
+-- The sum of the nodes of each tree:
+--
+-- >>> import qualified Streamly.Internal.Data.Refold.Type as Refold
+-- >>> sumTree = Fold.refoldTreeEvents (Refold.foldl' (+)) Fold.toList
+-- >>> events = [Fold.Enter 1, Fold.Leaf 2, Fold.Exit 1, Fold.Leaf 5]
+-- >>> Stream.fold sumTree (Stream.fromList events)
+-- [3,5]
 --
 -- Rebuild a "Data.Tree" forest:
 --
 -- >>> import Data.Tree (Tree(..))
--- >>> begin b = pure (b, [])
--- >>> add (b, ts) t = pure (b, t : ts)
--- >>> end (b, ts) = pure (Node b (reverse ts))
--- >>> toForest = Fold.foldTreeEventsWith begin add end Fold.toList
+-- >>> inject b = pure (Fold.Partial (b, []))
+-- >>> step (b, ts) t = pure (Fold.Partial (b, t : ts))
+-- >>> extract (b, ts) = pure (Node b (reverse ts))
+-- >>> node = Refold.Refold step inject extract
+-- >>> toForest = Fold.refoldTreeEvents node Fold.toList
 -- >>> events = [Fold.Enter 1, Fold.Leaf 2, Fold.Exit 1]
 -- >>> Stream.fold toForest (Stream.fromList events)
 -- [Node {rootLabel = 1, subForest = [Node {rootLabel = 2, subForest = []}]}]
 --
 -- /Pre-release/
-{-# INLINE foldTreeEventsWith #-}
-foldTreeEventsWith :: Monad m =>
-       (b -> m s)
-    -> (s -> r -> m s)
-    -> (s -> m r)
-    -> Fold m r c
-    -> Fold m (TreeEvent b) c
-foldTreeEventsWith begin add end (Fold rstep rinitial rextract rfinal) =
+{-# INLINE refoldTreeEvents #-}
+refoldTreeEvents :: Monad m =>
+    Refold m b r r -> Fold m r c -> Fold m (TreeEvent b) c
+refoldTreeEvents
+    (Refold nstep ninject nextract) (Fold rstep rinitial rextract rfinal) =
     Fold step initial extract final
 
     where
@@ -101,43 +128,75 @@ foldTreeEventsWith begin add end (Fold rstep rinitial rextract rfinal) =
     initial = do
         res <- rinitial
         return $ case res of
-            Partial rs -> Partial (FoldTreeState rs (List []))
+            Partial rs -> Partial (FoldTreeState rs FramesEmpty)
             Done c -> Done c
 
-    -- Add the result of a node to its parent, or to the roots.
+    -- Add the result of a node to its parent, or to the roots. A node whose
+    -- parent is FrameDone or FrameSkip is skipped, so the parent of a result
+    -- is FrameOpen or the roots.
     {-# INLINE result #-}
-    result rs stack r =
-        case stack of
-            [] -> do
+    result rs frames r =
+        case frames of
+            FramesEmpty -> do
                 res <- rstep rs r
                 return $ case res of
-                    Partial rs1 -> Partial (FoldTreeState rs1 (List []))
+                    Partial rs1 -> Partial (FoldTreeState rs1 FramesEmpty)
                     Done c -> Done c
-            s : ss -> do
-                s1 <- add s r
-                return $ Partial (FoldTreeState rs (List (s1 : ss)))
+            FrameOpen s rest -> do
+                res <- nstep s r
+                return $ Partial $ FoldTreeState rs $ case res of
+                    Partial s1 -> FrameOpen s1 rest
+                    Done r1 -> FrameDone r1 rest
+            _ -> return $ Partial (FoldTreeState rs frames)
 
-    step (FoldTreeState rs (List stack)) ev =
+    leaf b = do
+        res <- ninject b
+        case res of
+            Partial s -> nextract s
+            Done r -> return r
+
+    skipping frames =
+        case frames of
+            FrameDone _ _ -> True
+            FrameSkip _ -> True
+            _ -> False
+
+    step (FoldTreeState rs frames) ev =
         case ev of
-            Enter b -> do
-                s <- begin b
-                return $ Partial (FoldTreeState rs (List (s : stack)))
-            Leaf b -> begin b >>= end >>= result rs stack
+            Enter b
+                | skipping frames ->
+                    return $ Partial (FoldTreeState rs (FrameSkip frames))
+                | otherwise -> do
+                    res <- ninject b
+                    return $ Partial $ FoldTreeState rs $ case res of
+                        Partial s -> FrameOpen s frames
+                        Done r -> FrameDone r frames
+            Leaf b
+                | skipping frames ->
+                    return $ Partial (FoldTreeState rs frames)
+                | otherwise -> leaf b >>= result rs frames
             Exit _ ->
-                case stack of
-                    s : ss -> end s >>= result rs ss
-                    [] -> error "foldTreeEventsWith: Exit without an open node"
+                case frames of
+                    FrameOpen s rest -> nextract s >>= result rs rest
+                    FrameDone r rest -> result rs rest r
+                    FrameSkip rest ->
+                        return $ Partial (FoldTreeState rs rest)
+                    FramesEmpty ->
+                        error "refoldTreeEvents: Exit without an open node"
 
     extract (FoldTreeState rs _) = rextract rs
 
-    final (FoldTreeState rs (List stack)) =
-        case stack of
-            [] -> rfinal rs
-            s : ss -> do
-                res <- end s >>= result rs ss
-                case res of
-                    Partial st -> final st
-                    Done c -> return c
+    final (FoldTreeState rs frames) =
+        case frames of
+            FramesEmpty -> rfinal rs
+            FrameOpen s rest -> nextract s >>= result rs rest >>= finalNext
+            FrameDone r rest -> result rs rest r >>= finalNext
+            FrameSkip rest -> final (FoldTreeState rs rest)
+
+    finalNext res =
+        case res of
+            Partial st -> final st
+            Done c -> return c
 
 -- | @foldTreeEvents node roots@ folds the results of the children of a node
 -- @b@ with the fold @node b@. The results of the roots are folded by @roots@.
@@ -145,7 +204,11 @@ foldTreeEventsWith begin add end (Fold rstep rinitial rextract rfinal) =
 -- Definition:
 --
 -- > foldTreeEvents node =
--- >     Fold.foldTreeEventsWith (pure . node) Fold.snoc Fold.finalM
+-- >     Fold.refoldTreeEvents
+-- >         (Refold.Refold
+-- >             (\f r -> Partial <$> Fold.snoc f r)
+-- >             (pure . Partial . node)
+-- >             Fold.finalM)
 --
 -- The number of nodes of each tree:
 --
@@ -155,11 +218,18 @@ foldTreeEventsWith begin add end (Fold rstep rinitial rextract rfinal) =
 -- >>> Stream.fold size (Stream.fromList events)
 -- [4,1]
 --
--- 'foldTreeEventsWith' is faster: 'Fold.snoc' allocates a new 'Fold' for
--- every child.
+-- 'refoldTreeEvents' is faster: 'Fold.snoc' allocates a new 'Fold' for
+-- every child. 'refoldTreeEvents' also does not call the 'Refold' for the
+-- descendants of a node whose 'Refold' has returned 'Done'; 'foldTreeEvents'
+-- computes the results of such descendants and discards them.
 --
 -- /Pre-release/
 {-# INLINE foldTreeEvents #-}
 foldTreeEvents :: Monad m =>
     (b -> Fold m r r) -> Fold m r c -> Fold m (TreeEvent b) c
-foldTreeEvents node = foldTreeEventsWith (return . node) Fold.snoc Fold.finalM
+foldTreeEvents node =
+    refoldTreeEvents
+        (Refold
+            (\f r -> Partial <$> Fold.snoc f r)
+            (return . Partial . node)
+            Fold.finalM)
