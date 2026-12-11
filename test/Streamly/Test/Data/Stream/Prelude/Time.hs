@@ -14,7 +14,9 @@
 module Streamly.Test.Data.Stream.Prelude.Time (main) where
 
 import Control.Concurrent
-    (myThreadId, newEmptyMVar, putMVar, takeMVar, threadDelay, tryReadMVar)
+    ( forkIO, myThreadId, newEmptyMVar, putMVar, takeMVar, threadDelay
+    , tryReadMVar
+    )
 import Control.Exception
     (SomeException, catch, onException, uninterruptibleMask_)
 import Control.Monad (forM_, when)
@@ -280,6 +282,24 @@ takeIntervalSwallowed =
     goOn :: SomeException -> IO ()
     goOn _ = threadDelay 100000
 
+-- When the consumer runs under uninterruptibleMask the action in progress at
+-- the end of the interval cannot be interrupted. The stream ends when that
+-- action returns, and its element is discarded. The stream is run in another
+-- thread because a timeout cannot interrupt it either.
+takeIntervalUninterruptible :: IO (Maybe [Int])
+takeIntervalUninterruptible = do
+    result <- newEmptyMVar
+    _ <- forkIO $ uninterruptibleMask_ run >>= putMVar result
+    timeout 10000000 (takeMVar result)
+
+    where
+
+    run =
+        Stream.fold Fold.toList
+            $ Stream.takeInterval 0.25
+            $ Stream.mapM (\x -> threadDelay 100000 >> return x)
+            $ Stream.fromList [1..10]
+
 -- An interval that overflows an Int64 when converted to nanoseconds.
 dropIntervalHuge :: Double -> IO [Int]
 dropIntervalHuge d =
@@ -442,6 +462,8 @@ main = hspec
                 (takeIntervalSameThread `shouldReturn` True)
             it "takeInterval ends a stream that catches the interruption"
                 (takeIntervalSwallowed `shouldReturn` Just [1])
+            it "takeInterval ends the stream under uninterruptibleMask"
+                (takeIntervalUninterruptible `shouldReturn` Just [1, 2])
             it "takeInterval_ takes all the elements within the interval"
                 (takeInterval_Of longInterval `shouldReturn` [1..10])
             it "takeInterval_ takes all the elements if the interval is infinite"

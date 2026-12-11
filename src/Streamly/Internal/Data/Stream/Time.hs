@@ -62,14 +62,16 @@ where
 
 #include "inline.hs"
 
+import Control.Applicative ((<|>))
 import Control.Concurrent
     (ThreadId, forkIOWithUnmask, killThread, myThreadId, yield)
 import Control.Concurrent.MVar (MVar, newEmptyMVar, putMVar, takeMVar)
 import Control.Exception
-    ( Exception(..), SomeException, assert, asyncExceptionFromException
-    , asyncExceptionToException, mask, mask_, throwIO, throwTo, try
+    ( Exception(..), MaskingState(..), SomeException, assert
+    , asyncExceptionFromException, asyncExceptionToException, getMaskingState
+    , mask, mask_, throwIO, throwTo, try
     )
-import Control.Monad (when)
+import Control.Monad (void, when)
 import Control.Monad.IO.Class (MonadIO(..))
 import Data.Heap (Entry(..))
 import Data.Int (Int64)
@@ -354,11 +356,16 @@ takeInterval d (Stream.Stream step state) =
     -- At the end of the interval, the timer thread marks the interval as
     -- expired and interrupts the thread that is in a step, if any. throwTo
     -- returns when the exception has been delivered.
-    expire key done ref = do
+    --
+    -- throwTo is unmasked so that the timer thread can be killed while it is
+    -- blocked in it, see settle. A masked thread blocked in throwTo is not
+    -- killed if the target of the throwTo is the one killing it, under
+    -- uninterruptibleMask.
+    expire unmask key done ref = do
         old <- atomicSwapIORef ref TakeIntervalExpired
         case old of
             TakeIntervalInStep t -> do
-                throwTo t (TakeIntervalTimeout key)
+                () <- unmask $ throwTo t (TakeIntervalTimeout key)
                 putMVar done ()
             _ -> return ()
 
@@ -370,7 +377,7 @@ takeInterval d (Stream.Stream step state) =
         weak <- mkWeakIORef ref (return ())
         tid <- forkIOWithUnmask $ \unmask -> do
             unmask $ Stream.sleep d
-            deRefWeak weak >>= mapM_ (expire key done)
+            deRefWeak weak >>= mapM_ (expire unmask key done)
         _ <- mkWeakIORef ref (killThread tid)
         return $ TakeIntervalTimer ref key done tid
 
@@ -379,18 +386,43 @@ takeInterval d (Stream.Stream step state) =
             Just (TakeIntervalTimeout k) -> k == key
             Nothing -> False
 
-    -- The timer thread is interrupting the step that has just ended. Wait
-    -- until the exception has been delivered, here or earlier in a step that
-    -- caught it, so that it cannot be received later, outside the stream. Any
-    -- other asynchronous exception received meanwhile is thrown again
-    -- afterwards.
-    receive key done = do
-        r <- try (takeMVar done)
-        case r of
-            Left e
-                | isOurs key e -> return ()
-                | otherwise -> receive key done >> throwIO (e :: SomeException)
-            Right () -> return ()
+    -- Wait until the exception of the timer thread has been delivered, here
+    -- or earlier in a step that caught it.
+    --
+    -- Other asynchronous exceptions may be received while waiting. If
+    -- multiple exceptions are received we throw the first one: it is returned
+    -- here and thrown by the caller. The later ones are discarded, only one
+    -- exception can be thrown.
+    receive key done = go Nothing
+
+        where
+
+        go first = do
+            r <- try (takeMVar done)
+            case r of
+                Left e
+                    | isOurs key e -> return first
+                    | otherwise ->
+                        go (first <|> Just (e :: SomeException))
+                Right () -> return first
+
+    -- The timer thread is interrupting the step that has just ended, make
+    -- sure that its exception cannot be received later, outside the stream.
+    -- Returns the first other asynchronous exception received meanwhile.
+    --
+    -- Under uninterruptibleMask, e.g. in the cleanup action of the bracket of
+    -- unliftio or safe-exceptions, the exception cannot be delivered: the
+    -- timer thread is blocked in throwTo, and waiting for it would block
+    -- forever. Instead, kill the timer thread, which abandons its throwTo.
+    -- The step was not interrupted, so the stream ends when the step returns.
+    --
+    -- This is called inside mask, where the masking state is uninterruptible
+    -- only if it was so outside the mask.
+    settle key done tid = do
+        masking <- getMaskingState
+        case masking of
+            MaskedUninterruptible -> killThread tid >> return Nothing
+            _ -> receive key done
 
     {-# INLINE_LATE step1 #-}
     step1 _ (TakeIntervalInterruptInit st)
@@ -425,10 +457,20 @@ takeInterval d (Stream.Stream step state) =
                         Left e
                             | isOurs key e -> run none
                             | otherwise -> do
-                                when interrupted $ receive key done
+                                -- If we were interrupted, make sure that the
+                                -- interrupt is delivered before we return.
+                                -- The exception of the step is the first
+                                -- one, throw that.
+                                when interrupted $ void $ settle key done tid
                                 throwIO e
                         Right x
-                            | interrupted -> receive key done >> run none
+                            | interrupted -> do
+                                -- If we were interrupted, make sure that the
+                                -- interrupt is delivered before we return.
+                                r1 <- settle key done tid
+                                case r1 of
+                                    Just e -> throwIO e
+                                    Nothing -> run none
                             | otherwise -> return x
         let n1 = if n <= 0 then yieldCount else n - 1
         case res of
@@ -583,7 +625,8 @@ dropInterval d (Stream.Stream step state) =
                 Stop -> Stop
 
 -- | Like 'dropInterval' but an element is dropped if the evaluation generating
--- it starts before the end of the interval, whenever it finishes.
+-- it starts before the end of the interval, whenever it finishes. It has the
+-- same performance as 'dropInterval', only the drop semantics differs.
 --
 -- /Pre-release/
 {-# INLINE dropInterval_ #-}
