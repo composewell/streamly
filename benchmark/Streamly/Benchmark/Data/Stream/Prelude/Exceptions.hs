@@ -256,6 +256,10 @@ takeInterval_ i value = withStream value $ drain . Stream.takeInterval_ i
 dropInterval :: Double -> Int -> IO ()
 dropInterval i value = withStream value $ drain . Stream.dropInterval i
 
+{-# NOINLINE dropInterval_ #-}
+dropInterval_ :: Double -> Int -> IO ()
+dropInterval_ i value = withStream value $ drain . Stream.dropInterval_ i
+
 -- Inspection testing is disabled for dropInterval
 -- Enable it when looking at it thoroughly
 #ifdef INSPECTION
@@ -277,6 +281,7 @@ timeBenchmarks _env size =
         (parTakeIntervalBuffer1 10000 size)
     , benchIO "takeInterval_-all" (takeInterval_ 10000 size)
     , benchIO "dropInterval-all" (dropInterval 10000 size)
+    , benchIO "dropInterval_-all" (dropInterval_ 10000 size)
     ]
 
 -------------------------------------------------------------------------------
