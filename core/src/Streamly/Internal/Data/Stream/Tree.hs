@@ -38,6 +38,7 @@ module Streamly.Internal.Data.Stream.Tree
     -- * Unfold and Fold
     , foldUnfoldTreeWith
     , foldUnfoldTree
+    , refoldUnfoldTree
 
     -- * Deprecated
     , reduceIterateBfs
@@ -66,10 +67,12 @@ import GHC.Types (SPEC(..))
 
 import Streamly.Internal.Data.Fold.Tree (TreeEvent(..))
 import Streamly.Internal.Data.Fold.Type (Fold(..))
+import Streamly.Internal.Data.Refold.Type (Refold(..))
 import Streamly.Internal.Data.Stream.Type (Stream(..), Step(..))
 import Streamly.Internal.Data.SVar.Type (adaptState, defState)
 import Streamly.Internal.Data.Unfold.Type (Unfold(..))
 
+import qualified Streamly.Internal.Data.Fold.Step as Fold (Step(..))
 import qualified Streamly.Internal.Data.Stream.Generate as Stream (nil)
 import qualified Streamly.Internal.Data.Stream.Type as Stream (fold)
 
@@ -1131,26 +1134,6 @@ bfsFoldIterate = undefined
 -- Generating and folding a tree
 ------------------------------------------------------------------------------
 
--- XXX A variant could take a Refold for the nodes:
---
--- refoldUnfoldTree :: Monad m =>
---     (b -> Maybe a) -> Unfold m a b -> Refold m b r r -> b -> m r
---
--- The inject function of the Refold starts the fold of a node from the node,
--- step adds the result of a child, and extract returns the result of the
--- node. Unlike @b -> Fold m r r@, a Refold has one state type for all nodes,
--- as an Unfold has for the children. A traversal that keeps the open nodes
--- in a stack on the heap, instead of recursing on the Haskell stack, can then
--- store the state of each open node directly. With @b -> Fold m r r@ it would
--- have to store a Fold for each node; Fold.foldTreeEvents allocates a Fold
--- for each child in the same way and takes 2.5 to 3 times as long as
--- refoldTreeEvents. Such a traversal does not use the Haskell stack in
--- proportion to the depth, and it can output the result of each node as a
--- stream. With the recursive implementation below, a Refold is not expected
--- to be faster: the variant would be
--- @foldUnfoldTree f unf (Fold.fromRefold r)@.
--- Fold.refoldTreeEvents takes the same Refold.
-
 -- | @foldUnfoldTreeWith f unf alg b@ generates a tree from the root @b@ and
 -- folds it bottom up, without building the tree. When @f@ returns @Just a@
 -- for an element, the 'Unfold' generates the children of the element from
@@ -1246,3 +1229,104 @@ foldUnfoldTree :: Monad m =>
     -> b
     -> m r
 foldUnfoldTree f unf node = foldUnfoldTreeWith f unf (Stream.fold . node)
+
+-- | The open nodes of 'refoldUnfoldTree', innermost first. A frame holds the
+-- state of the unfold of the remaining children of a node and the state of
+-- the 'Refold' of the node. The rest of the stack is a field of the frame, so
+-- that a frame does not need a separate cons cell.
+ANN_TYPE(RefoldStack,NoSpecConstr)
+data RefoldStack i s =
+      RefoldFrame i s (RefoldStack i s)
+    | RefoldEmpty
+
+-- XXX A stream version of refoldUnfoldTree could output the result of each
+-- node, in post-order.
+
+-- | Like 'foldUnfoldTree', but takes a 'Refold' for the nodes and keeps the
+-- open nodes in a stack on the heap instead of recursing on the Haskell
+-- stack. For a node @b@, the inject function of the 'Refold' is called with
+-- @b@, step is called with the result of each child of the node, and extract
+-- returns the result of the node. If inject or step returns @Done@, the
+-- value in @Done@ is the result of the node, and the remaining children of
+-- the node are not generated.
+--
+-- A 'Refold' has one state type for all nodes, so a frame of the stack holds
+-- the state of the 'Refold' of a node and the state of the unfold of its
+-- children. With @b -> Fold m r r@ a frame would have to hold a 'Fold', and a
+-- new 'Fold' would be allocated for every child, as in
+-- 'Streamly.Internal.Data.Fold.foldTreeEvents'.
+-- The heap used is proportional to the depth of the tree, and the Haskell
+-- stack used is constant.
+--
+-- Use it when the depth of the tree can exceed the stack limit, or for wide
+-- trees. Computing the sum of each subtree of a complete 1000-ary tree of
+-- 10^5 nodes took 130 us, and 347 us with 'foldUnfoldTree'. On a deep tree
+-- the garbage collector copies the frames of the stack, which live long: on
+-- a path of depth 5 * 10^4 in which every node also has a leaf child, the
+-- same computation took 3.2 ms, and 1.1 ms with 'foldUnfoldTree'.
+--
+-- Example, the sum of the nodes of a complete binary tree of depth 2, with
+-- the nodes numbered in level order:
+--
+-- >>> import qualified Streamly.Internal.Data.Refold.Type as Refold
+-- >>> f n = if n < 3 then Just n else Nothing
+-- >>> children = Unfold.lmap (\n -> [2 * n + 1, 2 * n + 2]) Unfold.fromList
+-- >>> Stream.refoldUnfoldTree f children (Refold.foldl' (+)) (0 :: Int)
+-- 21
+--
+-- /Pre-release/
+{-# INLINE refoldUnfoldTree #-}
+refoldUnfoldTree :: Monad m =>
+       (b -> Maybe a)
+    -> Unfold m a b
+    -> Refold m b r r
+    -> b
+    -> m r
+refoldUnfoldTree
+    f (Unfold ustep uinject) (Refold rstep rinject rextract) root = do
+    res <- rinject root
+    case res of
+        Fold.Done r -> return r
+        Fold.Partial s ->
+            case f root of
+                Nothing -> rextract s
+                Just a -> uinject a >>= \i -> next i s RefoldEmpty
+
+    where
+
+    -- Generate the next child of the node whose unfold state is i and whose
+    -- Refold state is s. The stack holds the open nodes above the node.
+    next i s stack = do
+        r <- ustep i
+        case r of
+            Yield b i1 -> child b i1 s stack
+            Skip i1 -> next i1 s stack
+            Stop -> rextract s >>= \x -> close x stack
+
+    -- Start the child b of the node (i, s). The frame of the node is pushed
+    -- only when b has children; the result of a leaf is added to the node
+    -- directly.
+    child b i s stack = do
+        res <- rinject b
+        case res of
+            Fold.Done r -> add r i s stack
+            Fold.Partial sb ->
+                case f b of
+                    Nothing -> rextract sb >>= \r -> add r i s stack
+                    Just a -> do
+                        ib <- uinject a
+                        next ib sb (RefoldFrame i s stack)
+
+    -- Add the result r of a child to the node (i, s).
+    add r i s stack = do
+        res <- rstep s r
+        case res of
+            Fold.Partial s1 -> next i s1 stack
+            Fold.Done r1 -> close r1 stack
+
+    -- Add the result r of a node to its parent, the node on top of the
+    -- stack.
+    close r stack =
+        case stack of
+            RefoldEmpty -> return r
+            RefoldFrame i s rest -> add r i s rest

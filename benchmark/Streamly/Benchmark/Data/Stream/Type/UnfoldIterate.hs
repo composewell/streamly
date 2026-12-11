@@ -44,6 +44,9 @@ traversals tree =
     , ("bfsUnfoldIterateRev", run Stream.bfsUnfoldIterateRev)
     , ("foldUnfoldTreeWith", Stream.foldUnfoldTreeWith seed unf sumNode 0)
     , ("foldUnfoldTree", Stream.foldUnfoldTree seed unf sumNodeFold 0)
+    , ( "refoldUnfoldTree"
+      , Stream.refoldUnfoldTree seed unf (Refold.foldl' (+)) 0
+      )
     , ( "unfoldTreeEvents_"
       , Stream.fold
             (Fold.refoldTreeEvents (Refold.foldl' (+)) Fold.sum)
@@ -101,7 +104,8 @@ treeBenchmarks classes tree =
 -- proportional to the depth. On the lambda tree, unfoldIterateMaybe holds
 -- memory proportional to the depth and unfoldIterateMaybe_ constant memory.
 -- On the comb, both DFS traversals hold memory proportional to the depth.
--- foldUnfoldTree and foldUnfoldTreeWith use stack proportional to the depth.
+-- foldUnfoldTree and foldUnfoldTreeWith use stack proportional to the depth,
+-- refoldUnfoldTree heap proportional to the depth.
 -- unfoldTreeEvents_, folded bottom up with refoldTreeEvents to the same
 -- result as foldUnfoldTreeWith, uses heap proportional to the depth.
 benchmarks :: Int -> [(SpaceComplexity, Benchmark)]
@@ -112,6 +116,7 @@ benchmarks size =
         [ ("unfoldIterateMaybe", SpaceO_n)
         , ("foldUnfoldTreeWith", StackO_n)
         , ("foldUnfoldTree", StackO_n)
+        , ("refoldUnfoldTree", SpaceO_n)
         , ("unfoldTreeEvents_", SpaceO_n)
         ]
         (lambda size)
@@ -120,6 +125,7 @@ benchmarks size =
         , ("unfoldIterateMaybe_", SpaceO_n)
         , ("foldUnfoldTreeWith", StackO_n)
         , ("foldUnfoldTree", StackO_n)
+        , ("refoldUnfoldTree", SpaceO_n)
         , ("unfoldTreeEvents_", SpaceO_n)
         ]
         (comb size)

@@ -494,6 +494,80 @@ testFoldUnfoldTreeDone = do
         `shouldReturn` [4, 2, 1]
     reverse <$> readIORef ref `shouldReturn` [2, 4]
 
+-- | The elements of the subtree in post-order, as a Refold of the results of
+-- the children.
+postOrderRefold :: Refold IO Int [Int] [Int]
+postOrderRefold = Refold step inject extract
+
+    where
+
+    inject b = return $ Partial (b, [])
+    step (b, xss) r = return $ Partial (b, r : xss)
+    extract (b, xss) = return $ concat (reverse xss) ++ [b]
+
+testRefoldUnfoldTree :: Expectation
+testRefoldUnfoldTree = do
+    let size = Refold
+            (\n r -> return $ Partial (n + r))
+            (\_ -> return $ Partial 1)
+            return
+    Stream.refoldUnfoldTree treeSeed treeUnfold size 1
+        `shouldReturn` (7 :: Int)
+    Stream.refoldUnfoldTree treeSeed treeUnfold postOrderRefold 1
+        `shouldReturn` [4, 5, 2, 6, 7, 3, 1]
+    -- A leaf as the root
+    Stream.refoldUnfoldTree treeSeed treeUnfold postOrderRefold 4
+        `shouldReturn` [4]
+    Stream.refoldUnfoldTree deepTreeSeed deepTreeUnfold postOrderRefold 1
+        `shouldReturn` [7, 4, 2, 6, 5, 3, 1]
+
+-- The subtree of a child is folded before the next child is generated.
+testRefoldUnfoldTreeEffects :: Expectation
+testRefoldUnfoldTreeEffects = do
+    ref <- newIORef []
+    let unf = Unfold.mapM (\x -> modifyIORef ref (x :) >> return x) treeUnfold
+    Stream.refoldUnfoldTree treeSeed unf postOrderRefold 1
+        `shouldReturn` [4, 5, 2, 6, 7, 3, 1]
+    reverse <$> readIORef ref `shouldReturn` [2, 4, 5, 3, 6, 7]
+
+-- When step returns Done, the remaining children of the node are not
+-- generated. When inject returns Done, the children of the node are not
+-- generated.
+testRefoldUnfoldTreeDone :: Expectation
+testRefoldUnfoldTreeDone = do
+    ref <- newIORef []
+    let unf = Unfold.mapM (\x -> modifyIORef ref (x :) >> return x) treeUnfold
+        firstChild = Refold
+            (\b r -> return $ Done (r ++ [b]))
+            (\b -> return $ Partial b)
+            (\b -> return [b])
+    Stream.refoldUnfoldTree treeSeed unf firstChild 1
+        `shouldReturn` [4, 2, 1]
+    reverse <$> readIORef ref `shouldReturn` [2, 4]
+    ref2 <- newIORef []
+    let unf2 =
+            Unfold.mapM (\x -> modifyIORef ref2 (x :) >> return x) treeUnfold
+        stopAt2 = Refold
+            (\(b, xss) r -> return $ Partial (b, r : xss))
+            (\b ->
+                return $ if b == 2 then Done [] else Partial (b, []))
+            (\(b, xss) -> return $ concat (reverse xss) ++ [b])
+    Stream.refoldUnfoldTree treeSeed unf2 stopAt2 1
+        `shouldReturn` [6, 7, 3, 1]
+    reverse <$> readIORef ref2 `shouldReturn` [2, 3, 6, 7]
+
+-- A path of depth 10^5: the open nodes are on the heap.
+testRefoldUnfoldTreeDeep :: Expectation
+testRefoldUnfoldTreeDeep = do
+    let n = 100000 :: Int
+        seed x = if x < n then Just x else Nothing
+        unf = Unfold.lmap (\x -> [x + 1]) Unfold.fromList
+        depth = Refold
+            (\_ r -> return $ Partial (r + 1))
+            (\_ -> return $ Partial 0)
+            return
+    Stream.refoldUnfoldTree seed unf depth 0 `shouldReturn` n
+
 -------------------------------------------------------------------------------
 -- Fold Iterate
 -------------------------------------------------------------------------------
@@ -542,4 +616,8 @@ main = hspec
     it "foldUnfoldTreeWith effect order" testFoldUnfoldTreeWithEffects
     it "foldUnfoldTree" testFoldUnfoldTree
     it "foldUnfoldTree Done" testFoldUnfoldTreeDone
+    it "refoldUnfoldTree" testRefoldUnfoldTree
+    it "refoldUnfoldTree effect order" testRefoldUnfoldTreeEffects
+    it "refoldUnfoldTree Done" testRefoldUnfoldTreeDone
+    it "refoldUnfoldTree deep" testRefoldUnfoldTreeDeep
     it "bfsReduceIterate" testBfsReduceIterate
