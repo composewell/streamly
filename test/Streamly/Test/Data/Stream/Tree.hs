@@ -434,6 +434,52 @@ testUnfoldTreeEventsEffects = do
         gen <- readIORef ref
         return (out, reverse gen :: [Int])
 
+-- | Event streams with one change that makes them invalid: an 'Exit'
+-- inserted, an 'Enter' or 'Exit' deleted, the label of an 'Exit' changed, or
+-- the stream cut inside a node. Inserting or deleting one 'Enter' or 'Exit'
+-- leaves more of one than of the other, so every such stream is invalid.
+invalidEvents :: [TreeEvent Int] -> [[TreeEvent Int]]
+invalidEvents evs =
+    [ xs ++ [Exit 0] ++ ys | i <- positions, let (xs, ys) = splitAt i evs ]
+    ++ [ deleteAt i | (i, ev) <- indexed, not (isLeaf ev) ]
+    ++ [ replaceAt i (Exit (b + 1000)) | (i, Exit b) <- indexed ]
+    ++ [ take i evs | i <- positions, depth (take i evs) > 0 ]
+
+    where
+
+    positions = [0 .. length evs]
+    indexed = zip [0 ..] evs
+    deleteAt i = take i evs ++ drop (i + 1) evs
+    replaceAt i ev = take i evs ++ [ev] ++ drop (i + 1) evs
+    isLeaf (Leaf _) = True
+    isLeaf _ = False
+    depth xs = length [() | Enter _ <- xs] - length [() | Exit _ <- xs]
+
+validate :: [TreeEvent Int] -> IO [TreeEvent Int]
+validate = Stream.toList . Stream.validateTreeEvents . Stream.fromList
+
+-- Every single-event change of the events of the small forests, except the
+-- deletion of a Leaf, raises an exception.
+testValidateTreeEvents :: Expectation
+testValidateTreeEvents =
+    forM_ (filter ((< 100) . length) (map (concatMap treeEvents) eventForests))
+        $ \evs -> do
+            validate evs `shouldReturn` evs
+            forM_ [ev | ev@(Leaf _) <- evs] $ \leaf -> do
+                let evs1 = filter (/= leaf) evs
+                validate evs1 `shouldReturn` evs1
+            forM_ (invalidEvents evs) $ \evs1 ->
+                validate evs1 `shouldThrow` anyErrorCall
+
+-- A stream truncated after validateTreeEvents is not checked for open nodes.
+testValidateTreeEventsTake :: Expectation
+testValidateTreeEventsTake =
+    Stream.toList
+        (Stream.take 2
+            $ Stream.validateTreeEvents
+            $ Stream.fromList [Enter 1, Leaf 2, Exit (3 :: Int)])
+        `shouldReturn` [Enter 1, Leaf 2]
+
 -------------------------------------------------------------------------------
 -- Unfold and Fold
 -------------------------------------------------------------------------------
@@ -612,6 +658,8 @@ main = hspec
         testUnfoldTreeEventsDistinct
     it "unfoldTreeEvents_ refoldTreeEvents" testUnfoldTreeEventsRebuild
     it "unfoldTreeEvents_ effect order" testUnfoldTreeEventsEffects
+    it "validateTreeEvents" testValidateTreeEvents
+    it "validateTreeEvents after take" testValidateTreeEventsTake
     it "foldUnfoldTreeWith" testFoldUnfoldTreeWith
     it "foldUnfoldTreeWith effect order" testFoldUnfoldTreeWithEffects
     it "foldUnfoldTree" testFoldUnfoldTree

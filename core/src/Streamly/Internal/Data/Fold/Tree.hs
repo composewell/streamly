@@ -88,7 +88,8 @@ data FoldTreeState c s r = FoldTreeState c (Frames s r)
 -- proportional to the depth of the tree.
 --
 -- An 'Exit' ends the innermost open node; its label is not checked against
--- the label of the 'Enter'. The fold raises an exception on an 'Exit' when
+-- the label of the 'Enter'. 'Streamly.Internal.Data.Stream.validateTreeEvents'
+-- checks the labels. The fold raises an exception on an 'Exit' when
 -- there is no open node. If the fold ends while nodes are open, at the end of
 -- the stream or when a combinator such as 'Fold.take' ends it, the open nodes
 -- are ended as if their 'Exit' had been seen, so a prefix of the events gives

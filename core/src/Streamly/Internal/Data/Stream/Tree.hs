@@ -17,6 +17,7 @@ module Streamly.Internal.Data.Stream.Tree
     , unfoldIterateMaybe_
     , TreeEvent (..)
     , unfoldTreeEvents_
+    , validateTreeEvents
     , bfsUnfoldIterateMaybe
     , bfsUnfoldIterateRev
     , wideDfsUnfoldIterate
@@ -721,6 +722,56 @@ unfoldTreeEvents_ f (Unfold istep inject) (Stream ostep ost) =
 
     step _ (TreeEventsExit o b frames) =
         return $ Yield (Exit b) (pop o frames)
+
+-- | Raise an exception if the stream is not the events of a forest: on an
+-- 'Exit' whose label differs from the label of the 'Enter' of the innermost
+-- open node, on an 'Exit' when there is no open node, and at the end of the
+-- stream if a node is still open. Otherwise the events are passed through
+-- unchanged.
+--
+-- 'unfoldTreeEvents_' always outputs the events of a forest.
+-- 'Streamly.Internal.Data.Fold.refoldTreeEvents' does not check the labels,
+-- and ends the open nodes at the end of the stream. Use 'validateTreeEvents'
+-- for events from other sources. It checks the stream where it is applied: in
+-- @Stream.take n (validateTreeEvents src)@ the first @n@ events of @src@ are
+-- checked, and the nodes left open by @Stream.take@ are allowed.
+--
+-- The memory use is proportional to the depth of the tree: the label of each
+-- open node is kept until its 'Exit'.
+--
+-- >>> events = [Stream.Enter 1, Stream.Leaf 2, Stream.Exit 1, Stream.Leaf 3]
+-- >>> Stream.toList $ Stream.validateTreeEvents $ Stream.fromList events
+-- [Enter 1,Leaf 2,Exit 1,Leaf 3]
+--
+-- /Pre-release/
+{-# INLINE_NORMAL validateTreeEvents #-}
+validateTreeEvents :: (Monad m, Eq b) =>
+    Stream m (TreeEvent b) -> Stream m (TreeEvent b)
+validateTreeEvents (Stream step1 state1) = Stream step (state1, List [])
+
+    where
+
+    {-# INLINE_LATE step #-}
+    step gst (st, List open) = do
+        r <- step1 (adaptState gst) st
+        case r of
+            Yield ev s ->
+                case ev of
+                    Enter b -> return $ Yield ev (s, List (b : open))
+                    Leaf _ -> return $ Yield ev (s, List open)
+                    Exit b ->
+                        case open of
+                            x : xs
+                                | x == b -> return $ Yield ev (s, List xs)
+                                | otherwise -> err "the label of Exit differs"
+                            [] -> err "Exit without an open node"
+            Skip s -> return $ Skip (s, List open)
+            Stop ->
+                case open of
+                    [] -> return Stop
+                    _ -> err "the stream ended with an open node"
+
+    err msg = error $ "validateTreeEvents: " ++ msg
 
 -- | Same as @unfoldIterateMaybe Just@.
 {-# DEPRECATED unfoldIterate "Please use unfoldIterateMaybe instead." #-}

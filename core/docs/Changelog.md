@@ -115,8 +115,9 @@
 * Added `Stream.refoldUnfoldTree`, like `foldUnfoldTree` with a `Refold` for
   the nodes, which keeps the open nodes on the heap instead of the stack.
 * Added `Stream.unfoldTreeEvents_`, a DFS that outputs an `Enter` and an
-  `Exit` event around the children of a node, and `Fold.refoldTreeEvents`
-  and `Fold.foldTreeEvents`, which fold the events bottom up.
+  `Exit` event around the children of a node, `Fold.refoldTreeEvents`
+  and `Fold.foldTreeEvents`, which fold the events bottom up, and
+  `Stream.validateTreeEvents`, which checks events from other sources.
 
 ## 0.3.2 (Oct 2026)
 
