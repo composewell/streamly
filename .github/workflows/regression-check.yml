@@ -123,7 +123,7 @@ jobs:
       uses: actions/cache@v4
       with:
         path: bench-runner
-        key: bench-runner-${{ env.GHCVER }}-${{ hashFiles('cabal.project.report', 'benchmark/bench-runner/**', 'targets/**') }}
+        key: bench-runner-v2-${{ env.GHCVER }}-${{ hashFiles('cabal.project.report', 'benchmark/bench-runner/**', 'targets/**') }}
 
     - name: Update CI_BENCHMARKS environment variable
       run: |
@@ -154,10 +154,12 @@ jobs:
         cabal update
 
     # Use a separate build directory to keep dist-newstyle for the benchmarks
+    # Copy the binary, the default symlink points into the cabal store which
+    # is not in the bench-runner cache.
     - name: Install bench-runner from PR branch
       if: steps.bench-runner.outputs.cache-hit != 'true'
       run: |
-        cabal install bench-runner --project-file=cabal.project.report --builddir=dist-bench-runner --installdir=./ --allow-newer
+        cabal install bench-runner --install-method=copy --project-file=cabal.project.report --builddir=dist-bench-runner --installdir=./ --allow-newer
 
     # -----------------------------------------------------------------
     # -- Generate reports for the base branch and upload
