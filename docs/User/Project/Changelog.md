@@ -71,11 +71,12 @@
 
 * Performance improvements and bug fixes in concurrent streams.
 
-* Add `parTakeInterval`, same as `takeInterval` but takes the `parBuffered`
-  config options, e.g. `maxBuffer` and `promptStop`. `takeInterval` now uses
-  a buffer size of 1, it evaluates at most one element ahead of the consumer
-  but is slower for a fast stream. Use `parTakeInterval id` for the earlier
-  default buffer size.
+* Add `parTakeInterval`, which evaluates the stream in another thread as
+  `takeInterval` did earlier, and takes the `parBuffered` config options, e.g.
+  `maxBuffer` and `promptStop`. `takeInterval` now evaluates the stream in the
+  thread of the consumer, one element at a time, and interrupts the evaluation
+  in progress at the end of the interval. Use `parTakeInterval id` for the
+  earlier behavior.
 
 * Add the `promptStop` option. When a channel stops, a running worker stops
   at its next yield, without it the worker continues until the buffer is

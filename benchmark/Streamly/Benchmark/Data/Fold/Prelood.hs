@@ -34,6 +34,7 @@ import Streamly.Internal.Data.MutArray (MutArray)
 
 import qualified Streamly.Data.Fold.Prelude as Fold
 import qualified Streamly.Internal.Data.Fold as Fold
+import qualified Streamly.Internal.Data.Fold.Prelude as Fold
 import qualified Streamly.Internal.Data.Stream as Stream
 
 import Test.Tasty.Bench hiding (env)
@@ -95,6 +96,24 @@ toHashMapIO :: (MonadIO m, Num a, Hashable k
 toHashMapIO f = Stream.fold (Fold.toHashMapIO f Fold.sum)
 
 -------------------------------------------------------------------------------
+-- Time
+-------------------------------------------------------------------------------
+
+-- The interval never expires, to measure the cost per input.
+
+{-# INLINE takeInterval #-}
+takeInterval :: MonadIO m => Double -> Stream m Int -> m Int
+takeInterval i = Stream.fold (Fold.takeInterval i Fold.sum)
+
+{-# INLINE takeInterval_ #-}
+takeInterval_ :: MonadIO m => Double -> Stream m Int -> m Int
+takeInterval_ i = Stream.fold (Fold.takeInterval_ i Fold.sum)
+
+{-# INLINE intervalsOf #-}
+intervalsOf :: MonadIO m => Double -> Stream m Int -> m ()
+intervalsOf i = Stream.fold (Fold.intervalsOf i Fold.sum Fold.drain)
+
+-------------------------------------------------------------------------------
 -- Benchmarks
 -------------------------------------------------------------------------------
 
@@ -109,9 +128,12 @@ instance NFData a => NFData (Stream Identity a) where
     {-# INLINE rnf #-}
     rnf xs = runIdentity $ Stream.fold (Fold.foldl' (\_ x -> rnf x) ()) xs
 
-o_n_heap_serial :: Int -> [(SpaceComplexity, Benchmark)]
-o_n_heap_serial value =
-    [ (HeapO_n, benchIOSink value "demuxToHashMap (64 buckets) [sum, length]"
+allBenchmarksSerial :: Int -> [(SpaceComplexity, Benchmark)]
+allBenchmarksSerial value =
+    [ (SpaceO_1, benchIOSink value "takeInterval-all" $ takeInterval 10000)
+    , (SpaceO_1, benchIOSink value "takeInterval_-all" $ takeInterval_ 10000)
+    , (SpaceO_1, benchIOSink value "intervalsOf-all" $ intervalsOf 10000)
+    , (HeapO_n, benchIOSink value "demuxToHashMap (64 buckets) [sum, length]"
         $ demuxToHashMap (getKey 64) (getFold . getKey 64))
     , (HeapO_n, benchIOSink value "demuxToHashMapIO (64 buckets) [sum, length]"
         $ demuxToHashMapIO (getKey 64) (getFold . getKey 64))
@@ -147,11 +169,13 @@ main = do
     where
 
     allBenchmarks _env value =
-        let allBenches = o_n_heap_serial value
+        let allBenches = allBenchmarksSerial value
             get x = map snd $ filter ((==) x . fst) allBenches
+            o_1_space = get SpaceO_1
             o_n_heap = get HeapO_n
         in
-        [ bgroup (o_n_heap_prefix moduleName) o_n_heap
+        [ bgroup (o_1_space_prefix moduleName) o_1_space
+        , bgroup (o_n_heap_prefix moduleName) o_n_heap
         ]
 #else
     -- Enable FUSION_CHECK macro at the beginning of the file

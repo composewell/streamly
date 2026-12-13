@@ -14,10 +14,14 @@
 module Streamly.Test.Data.Stream.Prelude.Time (main) where
 
 import Control.Concurrent
-    (newEmptyMVar, putMVar, takeMVar, threadDelay, tryReadMVar)
-import Control.Exception (onException, uninterruptibleMask_)
+    ( forkIO, myThreadId, newEmptyMVar, putMVar, takeMVar, threadDelay
+    , tryReadMVar
+    )
+import Control.Exception
+    (SomeException, catch, onException, uninterruptibleMask_)
 import Control.Monad (forM_, when)
-import Data.IORef (atomicModifyIORef', newIORef, readIORef)
+import Data.IORef
+    (atomicModifyIORef', modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Maybe (isJust, isNothing)
 import System.Timeout (timeout)
 #ifdef DEVBUILD
@@ -28,6 +32,7 @@ import Streamly.Internal.Data.Time.Units
 #endif
 
 import qualified Streamly.Internal.Data.Fold as Fold
+import qualified Streamly.Internal.Data.Fold.Prelude as Fold
 import qualified Streamly.Internal.Data.Stream as Stream
 import qualified Streamly.Internal.Data.Stream.Prelude as Stream
 
@@ -119,6 +124,19 @@ dropIntervalOf d =
     Stream.fold Fold.toList
         $ Stream.dropInterval d
         $ Stream.fromList [1..10]
+
+dropInterval_Of :: Double -> IO [Int]
+dropInterval_Of d =
+    Stream.fold Fold.toList
+        $ Stream.dropInterval_ d
+        $ Stream.fromList [1..10]
+
+-- The first element is generated after the end of the interval, by an action
+-- started before it: dropInterval yields it, dropInterval_ drops it.
+slowStart :: Stream.Stream IO Int
+slowStart =
+    Stream.mapM (\x -> when (x == 1) (threadDelay 300000) >> return x)
+        $ Stream.fromList [1..3]
 
 nan :: Double
 nan = 0 / 0
@@ -222,6 +240,66 @@ parTakeIntervalAbort = do
         $ threadDelay 100000000 `onException` putMVar aborted ()
     isJust <$> timeout 10000000 (takeMVar aborted)
 
+-- The stream must not be evaluated ahead of the consumer: the number of
+-- elements generated is the number of elements consumed.
+takeIntervalNoRunAhead :: IO (Int, Int)
+takeIntervalNoRunAhead = do
+    ref <- newIORef (0 :: Int)
+    xs <-
+        Stream.fold Fold.toList
+            $ Stream.take 5
+            $ Stream.takeInterval longInterval
+            $ Stream.mapM (\x -> modifyIORef' ref (+ 1) >> return x)
+            $ Stream.enumerateFrom (1 :: Int)
+    threadDelay 100000
+    n <- readIORef ref
+    return (length xs, n)
+
+takeIntervalSameThread :: IO Bool
+takeIntervalSameThread = do
+    me <- myThreadId
+    ref <- newIORef True
+    Stream.fold Fold.drain
+        $ Stream.takeInterval longInterval
+        $ Stream.mapM (\_ -> myThreadId >>= \t -> writeIORef ref (t == me))
+        $ Stream.fromList [1..10 :: Int]
+    readIORef ref
+
+-- The action generating the second element catches the exception that
+-- interrupts it and goes on. The stream ends when the action returns.
+takeIntervalSwallowed :: IO (Maybe [Int])
+takeIntervalSwallowed =
+    timeout 10000000
+        $ Stream.fold Fold.toList
+        $ Stream.takeInterval shortInterval
+        $ Stream.mapM (\x -> when (x > 1) swallow >> return x)
+        $ Stream.fromList [1..10]
+
+    where
+
+    swallow = threadDelay 100000000 `catch` goOn
+
+    goOn :: SomeException -> IO ()
+    goOn _ = threadDelay 100000
+
+-- When the consumer runs under uninterruptibleMask the action in progress at
+-- the end of the interval cannot be interrupted. The stream ends when that
+-- action returns, and its element is discarded. The stream is run in another
+-- thread because a timeout cannot interrupt it either.
+takeIntervalUninterruptible :: IO (Maybe [Int])
+takeIntervalUninterruptible = do
+    result <- newEmptyMVar
+    _ <- forkIO $ uninterruptibleMask_ run >>= putMVar result
+    timeout 10000000 (takeMVar result)
+
+    where
+
+    run =
+        Stream.fold Fold.toList
+            $ Stream.takeInterval 0.25
+            $ Stream.mapM (\x -> threadDelay 100000 >> return x)
+            $ Stream.fromList [1..10]
+
 -- An interval that overflows an Int64 when converted to nanoseconds.
 dropIntervalHuge :: Double -> IO [Int]
 dropIntervalHuge d =
@@ -287,6 +365,40 @@ dropIntervalSuffix = do
         x : _ -> x > 1 && xs == [x .. x + 9]
         [] -> False
 
+-- The inputs arrive at 0, 0.2, 0.4, 0.6 seconds and so on.
+slowInput :: Stream.Stream IO Int
+slowInput = Stream.delay 0.2 $ Stream.fromList [1..10]
+
+foldTakeIntervalOf :: Double -> IO [Int]
+foldTakeIntervalOf d = Stream.fold (Fold.takeInterval d Fold.toList) slowInput
+
+foldTakeInterval_Of :: Double -> IO [Int]
+foldTakeInterval_Of d = Stream.fold (Fold.takeInterval_ d Fold.toList) slowInput
+
+-- No input is lost when the fold is used repeatedly.
+foldTakeInterval_Many :: IO [[Int]]
+foldTakeInterval_Many =
+    Stream.fold Fold.toList
+        $ Stream.foldMany (Fold.takeInterval_ 0.5 Fold.toList) slowInput
+
+-- A fused loop that does not allocate never yields the CPU on its own, the
+-- fold must let the timer thread run. See takeInterval_Spin.
+foldTakeIntervalSpin :: IO Bool
+foldTakeIntervalSpin = do
+    let total = 2000000000 :: Int
+    n <-
+        Stream.fold (Fold.takeInterval shortInterval Fold.length)
+            $ Stream.enumerateFromTo 1 total
+    return $ n < total
+
+foldTakeInterval_Spin :: IO Bool
+foldTakeInterval_Spin = do
+    let total = 2000000000 :: Int
+    n <-
+        Stream.fold (Fold.takeInterval_ shortInterval Fold.length)
+            $ Stream.enumerateFromTo 1 total
+    return $ n < total
+
 moduleName :: String
 moduleName = "Data.Stream.Time"
 
@@ -344,6 +456,14 @@ main = hspec
                 (parTakeIntervalUninterruptible `shouldReturn` True)
             it "parTakeInterval aborts the stream after the interval"
                 (parTakeIntervalAbort `shouldReturn` True)
+            it "takeInterval does not evaluate the stream ahead"
+                (takeIntervalNoRunAhead `shouldReturn` (5, 5))
+            it "takeInterval evaluates the stream in the same thread"
+                (takeIntervalSameThread `shouldReturn` True)
+            it "takeInterval ends a stream that catches the interruption"
+                (takeIntervalSwallowed `shouldReturn` Just [1])
+            it "takeInterval ends the stream under uninterruptibleMask"
+                (takeIntervalUninterruptible `shouldReturn` Just [1, 2])
             it "takeInterval_ takes all the elements within the interval"
                 (takeInterval_Of longInterval `shouldReturn` [1..10])
             it "takeInterval_ takes all the elements if the interval is infinite"
@@ -372,4 +492,49 @@ main = hspec
                 (dropIntervalHuge 1e300 `shouldReturn` [])
             it "dropInterval drops everything if the interval is infinite"
                 (dropIntervalHuge (1/0) `shouldReturn` [])
-
+            it "dropInterval yields the element of an action in progress"
+                (Stream.fold Fold.toList
+                    (Stream.dropInterval shortInterval slowStart)
+                    `shouldReturn` [1,2,3])
+            it "dropInterval_ drops the element of an action in progress"
+                (Stream.fold Fold.toList
+                    (Stream.dropInterval_ shortInterval slowStart)
+                    `shouldReturn` [2,3])
+            it "dropInterval_ drops nothing if the interval is zero"
+                (dropInterval_Of 0 `shouldReturn` [1..10])
+            it "dropInterval_ drops nothing if the interval is negative"
+                (dropInterval_Of (-1) `shouldReturn` [1..10])
+            it "dropInterval_ drops nothing if the interval is NaN"
+                (dropInterval_Of nan `shouldReturn` [1..10])
+            it "dropInterval_ drops everything within the interval"
+                (dropInterval_Of longInterval `shouldReturn` [])
+            it "dropInterval_ drops everything if the interval is infinite"
+                (dropInterval_Of (1/0) `shouldReturn` [])
+        describe "Fold" $ do
+            it "takeInterval discards the input arriving after the interval"
+                (foldTakeIntervalOf 0.5 `shouldReturn` [1,2,3])
+            it "takeInterval folds nothing if the interval is zero"
+                (foldTakeIntervalOf 0 `shouldReturn` [])
+            it "takeInterval folds nothing if the interval is negative"
+                (foldTakeIntervalOf (-1) `shouldReturn` [])
+            it "takeInterval folds nothing if the interval is NaN"
+                (foldTakeIntervalOf nan `shouldReturn` [])
+            it "takeInterval folds everything if the interval is infinite"
+                (foldTakeIntervalOf (1/0) `shouldReturn` [1..10])
+            it "takeInterval ends a loop that never yields the CPU"
+                (foldTakeIntervalSpin `shouldReturn` True)
+            it "takeInterval_ folds the input arriving after the interval"
+                (foldTakeInterval_Of 0.5 `shouldReturn` [1,2,3,4])
+            it "takeInterval_ folds nothing if the interval is zero"
+                (foldTakeInterval_Of 0 `shouldReturn` [])
+            it "takeInterval_ folds nothing if the interval is negative"
+                (foldTakeInterval_Of (-1) `shouldReturn` [])
+            it "takeInterval_ folds nothing if the interval is NaN"
+                (foldTakeInterval_Of nan `shouldReturn` [])
+            it "takeInterval_ folds everything if the interval is infinite"
+                (foldTakeInterval_Of (1/0) `shouldReturn` [1..10])
+            it "takeInterval_ loses no input when used repeatedly"
+                (foldTakeInterval_Many
+                    `shouldReturn` [[1,2,3,4],[5,6,7],[8,9,10]])
+            it "takeInterval_ ends a loop that never yields the CPU"
+                (foldTakeInterval_Spin `shouldReturn` True)
