@@ -150,6 +150,14 @@ common optimization-options
                  -fspec-constr-recursive=16
                  -fmax-worker-args=16
 
+    -- With the microcode fix for the jump conditional code (JCC) erratum of
+    -- Intel Skylake to Cascade Lake processors, a loop runs slower when one
+    -- of its jumps crosses or ends on a 32-byte boundary, so the time of a
+    -- loop depends on where its code is placed. Make GNU as pad the code so
+    -- that no jump crosses or ends on a 32-byte boundary.
+    if arch(x86_64) && os(linux)
+      ghc-options: -opta-Wa,-mbranches-within-32B-boundaries
+
     -- For this to be effective it must come after the -O2 option
     if flag(debug)
       ghc-options: -fno-ignore-asserts
