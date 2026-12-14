@@ -22,7 +22,7 @@ import qualified Streamly.Internal.Data.Unfold as Unfold
 
 import Test.Tasty.Bench
 import Stream.Type.Basic (benchIO)
-import Stream.Type.Tree (Tree(..), kary, lambda, comb)
+import Stream.Type.Tree (Tree(..), kary, lambda, comb, kcomb)
 import Streamly.Benchmark.Common
 
 -------------------------------------------------------------------------------
@@ -103,7 +103,7 @@ treeBenchmarks classes tree =
 -- traversals hold a level of the tree in memory, and DFS holds memory
 -- proportional to the depth. On the lambda tree, unfoldIterateMaybe holds
 -- memory proportional to the depth and unfoldIterateMaybe_ constant memory.
--- On the comb, both DFS traversals hold memory proportional to the depth.
+-- On the combs, both DFS traversals hold memory proportional to the depth.
 -- foldUnfoldTree and foldUnfoldTreeWith use stack proportional to the depth,
 -- refoldUnfoldTree heap proportional to the depth.
 -- unfoldTreeEvents_, folded bottom up with refoldTreeEvents to the same
@@ -120,19 +120,21 @@ benchmarks size =
         , ("unfoldTreeEvents_", SpaceO_n)
         ]
         (lambda size)
-    ++ treeBenchmarks
-        [ ("unfoldIterateMaybe", SpaceO_n)
-        , ("unfoldIterateMaybe_", SpaceO_n)
-        , ("foldUnfoldTreeWith", StackO_n)
-        , ("foldUnfoldTree", StackO_n)
-        , ("refoldUnfoldTree", SpaceO_n)
-        , ("unfoldTreeEvents_", SpaceO_n)
-        ]
-        (comb size)
+    ++ treeBenchmarks combClasses (comb size)
+    ++ treeBenchmarks combClasses (kcomb "comb-10" 10 size)
 
     where
 
     bfs =
         [ ("bfsUnfoldIterateMaybe", SpaceO_n)
         , ("bfsUnfoldIterateRev", SpaceO_n)
+        ]
+
+    combClasses =
+        [ ("unfoldIterateMaybe", SpaceO_n)
+        , ("unfoldIterateMaybe_", SpaceO_n)
+        , ("foldUnfoldTreeWith", StackO_n)
+        , ("foldUnfoldTree", StackO_n)
+        , ("refoldUnfoldTree", SpaceO_n)
+        , ("unfoldTreeEvents_", SpaceO_n)
         ]

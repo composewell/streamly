@@ -18,7 +18,7 @@ import qualified Streamly.Internal.Data.Stream as Stream
 
 import Test.Tasty.Bench
 import Stream.Type.Basic (benchIO)
-import Stream.Type.Tree (Tree(..), kary, lambda, comb)
+import Stream.Type.Tree (Tree(..), kary, lambda, comb, kcomb)
 import Streamly.Benchmark.Common
 
 -------------------------------------------------------------------------------
@@ -76,7 +76,7 @@ treeBenchmarks spaceO_n tree =
 -- On the k-ary trees, the BFS traversals hold a level of the tree in memory,
 -- and DFS holds memory proportional to the depth. On the lambda tree,
 -- concatIterate holds memory proportional to the depth and concatIterate_
--- constant memory. On the comb, both DFS traversals hold memory proportional
+-- constant memory. On the combs, both DFS traversals hold memory proportional
 -- to the depth.
 benchmarks :: Int -> [(SpaceComplexity, Benchmark)]
 benchmarks size =
@@ -84,6 +84,8 @@ benchmarks size =
     ++ treeBenchmarks bfs (kary "1000-ary" 1000 size)
     ++ treeBenchmarks ["concatIterate"] (lambda size)
     ++ treeBenchmarks ["concatIterate", "concatIterate_"] (comb size)
+    ++ treeBenchmarks
+        ["concatIterate", "concatIterate_"] (kcomb "comb-10" 10 size)
 
     where
 

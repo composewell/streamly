@@ -13,7 +13,10 @@ module Stream.Type.Tree
     , kary
     , lambda
     , comb
+    , kcomb
     ) where
+
+import Data.Bits ((.&.))
 
 data Tree = Tree
     { treeName :: String
@@ -67,3 +70,24 @@ comb size =
 
     range 0 = (1, 2)
     range n = (n + 2, n + 3)
+
+-- | A path from the root in which every node has k leaf children after the
+-- child that continues the path. The nodes on the path are the multiples of
+-- s, the smallest power of two greater than k, below about s * size / (k + 1);
+-- node n on the path has the children n + s, which continues the path, to
+-- n + s + k. A power of two makes the check for a node on the path a bit
+-- mask; a division by k + 1 costs more than the traversal of a node.
+-- @kcomb name 1@ has the shape of 'comb'.
+{-# INLINE kcomb #-}
+kcomb :: String -> Int -> Int -> Tree
+kcomb name k size =
+    Tree
+        { treeName = name
+        , hasChildren = \n -> n < limit && n .&. (stride - 1) == 0
+        , childRange = \n -> (n + stride, n + stride + k)
+        }
+
+    where
+
+    stride = until (> k) (* 2) 1
+    limit = stride * (size `div` (k + 1))
