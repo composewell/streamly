@@ -269,24 +269,26 @@ wideDfsConcatIterateRev, altBfsConcatIterate, concatIterateBfsRev :: Monad m =>
        (a -> Maybe (Stream m a))
     -> Stream m a
     -> Stream m a
-wideDfsConcatIterateRev f stream = Stream step (stream, [])
+wideDfsConcatIterateRev f stream = Stream step (stream, List [])
 
     where
 
     {-# INLINE_LATE step #-}
-    step gst (UnStream step1 st, xs) = do
+    step gst (UnStream step1 st, List xs) = do
         r <- step1 (adaptState gst) st
         case r of
             Yield a s -> do
-                let xs1 =
+                -- xs1 is forced before it is stored in the state, otherwise a
+                -- thunk is allocated for every element.
+                let !xs1 =
                         case f a of
                             Nothing -> xs
                             Just x -> x:xs
-                return $ Yield a (Stream step1 s, xs1)
-            Skip s -> return $ Skip (Stream step1 s, xs)
+                return $ Yield a (Stream step1 s, List xs1)
+            Skip s -> return $ Skip (Stream step1 s, List xs)
             Stop ->
                 case xs of
-                    (y:ys) -> return $ Skip (y, ys)
+                    (y:ys) -> return $ Skip (y, List ys)
                     [] -> return Stop
 
 RENAME(concatIterateBfsRev,wideDfsConcatIterateRev)
@@ -323,27 +325,29 @@ bfsConcatIterate, concatIterateBfs :: Monad m =>
        (a -> Maybe (Stream m a))
     -> Stream m a
     -> Stream m a
-bfsConcatIterate f stream = Stream step (stream, [], [])
+bfsConcatIterate f stream = Stream step (stream, List [], List [])
 
     where
 
     {-# INLINE_LATE step #-}
-    step gst (UnStream step1 st, xs, ys) = do
+    step gst (UnStream step1 st, List xs, List ys) = do
         r <- step1 (adaptState gst) st
         case r of
             Yield a s -> do
-                let ys1 =
+                -- ys1 is forced before it is stored in the state, otherwise a
+                -- thunk is allocated for every element.
+                let !ys1 =
                         case f a of
                             Nothing -> ys
                             Just y -> y:ys
-                return $ Yield a (Stream step1 s, xs, ys1)
-            Skip s -> return $ Skip (Stream step1 s, xs, ys)
+                return $ Yield a (Stream step1 s, List xs, List ys1)
+            Skip s -> return $ Skip (Stream step1 s, List xs, List ys)
             Stop ->
                 case xs of
-                    (x:xs1) -> return $ Skip (x, xs1, ys)
+                    (x:xs1) -> return $ Skip (x, List xs1, List ys)
                     [] ->
                         case reverse ys of
-                            (x:xs1) -> return $ Skip (x, xs1, [])
+                            (x:xs1) -> return $ Skip (x, List xs1, List [])
                             [] -> return Stop
 
 RENAME(concatIterateBfs,bfsConcatIterate)
@@ -361,29 +365,31 @@ bfsConcatIterateRev :: Monad m =>
        (a -> Maybe (Stream m a))
     -> Stream m a
     -> Stream m a
-bfsConcatIterateRev f stream = Stream step (stream, [], [])
+bfsConcatIterateRev f stream = Stream step (stream, List [], List [])
 
     where
 
     -- xs: the remaining streams of the current level, ys: the streams of the
     -- next level in reverse order.
     {-# INLINE_LATE step #-}
-    step gst (UnStream step1 st, xs, ys) = do
+    step gst (UnStream step1 st, List xs, List ys) = do
         r <- step1 (adaptState gst) st
         case r of
             Yield a s -> do
-                let ys1 =
+                -- ys1 is forced before it is stored in the state, otherwise a
+                -- thunk is allocated for every element.
+                let !ys1 =
                         case f a of
                             Nothing -> ys
                             Just y -> y:ys
-                return $ Yield a (Stream step1 s, xs, ys1)
-            Skip s -> return $ Skip (Stream step1 s, xs, ys)
+                return $ Yield a (Stream step1 s, List xs, List ys1)
+            Skip s -> return $ Skip (Stream step1 s, List xs, List ys)
             Stop ->
                 case xs of
-                    (x:xs1) -> return $ Skip (x, xs1, ys)
+                    (x:xs1) -> return $ Skip (x, List xs1, List ys)
                     [] ->
                         case ys of
-                            (x:xs1) -> return $ Skip (x, xs1, [])
+                            (x:xs1) -> return $ Skip (x, List xs1, List [])
                             [] -> return Stop
 
 -- | Depth first traversal (DFS) of a tree structure. The traversal opens the
@@ -416,24 +422,22 @@ concatIterate, concatIterateDfs :: Monad m =>
        (a -> Maybe (Stream m a))
     -> Stream m a
     -> Stream m a
-concatIterate f stream = Stream step (stream, [])
+concatIterate f stream = Stream step (stream, List [])
 
     where
 
     {-# INLINE_LATE step #-}
-    step gst (UnStream step1 st, xs) = do
+    step gst (UnStream step1 st, List xs) = do
         r <- step1 (adaptState gst) st
         case r of
-            Yield a s -> do
-                let st1 =
-                        case f a of
-                            Nothing -> (Stream step1 s, xs)
-                            Just x -> (x, Stream step1 s:xs)
-                return $ Yield a st1
-            Skip s -> return $ Skip (Stream step1 s, xs)
+            Yield a s ->
+                case f a of
+                    Nothing -> return $ Yield a (Stream step1 s, List xs)
+                    Just x -> return $ Yield a (x, List (Stream step1 s : xs))
+            Skip s -> return $ Skip (Stream step1 s, List xs)
             Stop ->
                 case xs of
-                    (y:ys) -> return $ Skip (y, ys)
+                    (y:ys) -> return $ Skip (y, List ys)
                     [] -> return Stop
 
 RENAME(concatIterateDfs,concatIterate)
