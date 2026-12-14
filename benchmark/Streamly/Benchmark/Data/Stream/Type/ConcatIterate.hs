@@ -42,9 +42,12 @@ traversals tree =
 
     where
 
+    -- The range is matched strictly: a lazy pair would be a thunk that the
+    -- children stream evaluates again at every step.
     children n
         | hasChildren tree n =
-            Just (uncurry Stream.enumerateFromTo (childRange tree n))
+            case childRange tree n of
+                (!from, !to) -> Just (Stream.enumerateFromTo from to)
         | otherwise = Nothing
 
     {-# INLINE run #-}
