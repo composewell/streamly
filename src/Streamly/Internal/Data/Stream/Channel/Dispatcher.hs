@@ -22,14 +22,15 @@ module Streamly.Internal.Data.Stream.Channel.Dispatcher
     )
 where
 
-import Control.Concurrent (takeMVar, threadDelay, forkOS)
+import Control.Concurrent (myThreadId, takeMVar, threadDelay, forkOS)
 import Control.Exception (assert, catch, mask)
 import Control.Monad (when, void)
 import Control.Monad.IO.Class (MonadIO(liftIO))
 import Data.Maybe (fromJust, fromMaybe)
 import Data.IORef
-    (atomicWriteIORef, modifyIORef, newIORef, readIORef, writeIORef)
-import Streamly.Internal.Control.Concurrent (RunInIO(..))
+    ( atomicModifyIORef', atomicWriteIORef, modifyIORef, newIORef, readIORef
+    , writeIORef
+    )
 import Streamly.Internal.Control.ForkIO (rawForkIO)
 import Streamly.Internal.Data.Atomics
     (incrCounter_, readCounter, storeLoadBarrier)
@@ -66,9 +67,16 @@ doFork bound chan winfo =
                     if bound
                     then forkOS
                     else rawForkIO
-                (RunInIO mrun) = svarMrun chan
                 act = do
-                        restore $ void $ mrun (workLoop chan winfo)
+                        r <- restore $ runWorkLoop chan winfo
+                        case r of
+                            Nothing -> return ()
+                            -- The monad short-circuited in the worker, let
+                            -- the consumer know, before the ChildStop event.
+                            Just exit -> do
+                                tid <- myThreadId
+                                atomicModifyIORef' (earlyExits chan)
+                                    (\xs -> ((tid, exit) : xs, ()))
                         stopWith winfo chan
             tid <- frk $ catch act (exceptionWith winfo chan)
             -- XXX Update the dispatcher-to-worker threadId map for debugging
