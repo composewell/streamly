@@ -33,8 +33,9 @@ kary name k size =
         }
 
 -- | Two paths from the root: the root has the children 1 and 2, and node
--- n > 0 has the single child n + 2 if n < size. Every node is the last child
--- of its parent.
+-- n > 0 has the single child n + 2 if n < size. The paths are the odd and
+-- the even numbers. Every node except node 1 is the last child of its
+-- parent.
 {-# INLINE lambda #-}
 lambda :: Int -> Tree
 lambda size =
