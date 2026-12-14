@@ -121,7 +121,7 @@ benchmarks size =
         ]
         (lambda size)
     ++ treeBenchmarks combClasses (comb size)
-    ++ treeBenchmarks combClasses (kcomb "comb-10" 10 size)
+    ++ treeBenchmarks combClasses (kcomb "comb-10" 10 16 size)
 
     where
 

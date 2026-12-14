@@ -8,6 +8,11 @@
 -- two functions on node numbers: whether a node has children, and the range
 -- of the numbers of its children. The root is 0. Each tree has about @size@
 -- nodes.
+--
+-- The functions use only @size@, literals and the node number. A value
+-- computed from @size@ outside the function, such as @size `div` k@, is a
+-- thunk; the compiled traversal loop can evaluate the thunk again at every
+-- node, which costs an indirect jump per node.
 module Stream.Type.Tree
     ( Tree (..)
     , kary
@@ -31,7 +36,7 @@ kary :: String -> Int -> Int -> Tree
 kary name k size =
     Tree
         { treeName = name
-        , hasChildren = (< size `div` k)
+        , hasChildren = \n -> k * n + k <= size
         , childRange = \n -> (k * n + 1, k * n + k)
         }
 
@@ -72,22 +77,20 @@ comb size =
     range n = (n + 2, n + 3)
 
 -- | A path from the root in which every node has k leaf children after the
--- child that continues the path. The nodes on the path are the multiples of
--- s, the smallest power of two greater than k, below about s * size / (k + 1);
--- node n on the path has the children n + s, which continues the path, to
--- n + s + k. A power of two makes the check for a node on the path a bit
--- mask; a division by k + 1 costs more than the traversal of a node.
--- @kcomb name 1@ has the shape of 'comb'.
+-- child that continues the path. stride must be a power of two greater than
+-- k. The nodes on the path are the first size `div` (k + 1) multiples of
+-- stride, starting at 0; node n on the path has the children n + stride,
+-- which continues the path, to n + stride + k. Because stride is a power of
+-- two, the check for a node on the path is a bit mask; a division by k + 1
+-- costs more than the traversal of a node. stride is an argument, not
+-- computed from k, so that it is a literal in the generated code.
+-- @kcomb name 1 2@ has the shape of 'comb'.
 {-# INLINE kcomb #-}
-kcomb :: String -> Int -> Int -> Tree
-kcomb name k size =
+kcomb :: String -> Int -> Int -> Int -> Tree
+kcomb name k stride size =
     Tree
         { treeName = name
-        , hasChildren = \n -> n < limit && n .&. (stride - 1) == 0
+        , hasChildren = \n ->
+            n .&. (stride - 1) == 0 && (k + 1) * (n `quot` stride + 1) <= size
         , childRange = \n -> (n + stride, n + stride + k)
         }
-
-    where
-
-    stride = until (> k) (* 2) 1
-    limit = stride * (size `div` (k + 1))

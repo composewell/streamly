@@ -85,7 +85,7 @@ benchmarks size =
     ++ treeBenchmarks ["concatIterate"] (lambda size)
     ++ treeBenchmarks ["concatIterate", "concatIterate_"] (comb size)
     ++ treeBenchmarks
-        ["concatIterate", "concatIterate_"] (kcomb "comb-10" 10 size)
+        ["concatIterate", "concatIterate_"] (kcomb "comb-10" 10 16 size)
 
     where
 
