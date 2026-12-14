@@ -132,11 +132,13 @@ concatIterateScan scanner generate initial = Stream step (Left initial)
 -- the output is [1,2,3,4,7,5,6].
 --
 -- Because each node along a path is fully expanded, the streams of the nodes
--- on the current path do not have to be kept open; their elements are held in
--- memory so that they can be expanded later. Their number is at most the sum
--- of the number of children of the nodes on the current path, i.e. at most the
--- depth of the path times the maximum number of children per node. Only one
--- stream is open at a time, the stream of the node currently being expanded.
+-- on the current path do not have to be kept open. For each element that is
+-- not a leaf, the stream of its children is stored, to be run later; leaves
+-- are output and not stored. The number of stored streams is at most the
+-- number of non-leaf children of the nodes on the current path, i.e. at most
+-- the depth of the path times the maximum number of children per node. Only
+-- one stream is open at a time, the stream of the node currently being
+-- expanded.
 --
 -- Use it instead of 'concatIterate' (DFS) when an open stream holds a resource
 -- that is scarcer than memory, for example, a file descriptor. It uses more
@@ -144,8 +146,14 @@ concatIterateScan scanner generate initial = Stream step (Left initial)
 -- traversal keeps one file descriptor open, whereas DFS keeps one open for
 -- each directory on the current path. BFS and wide DFS both have only one
 -- stream open at a time. In terms of memory, wide DFS holds the pending
--- elements along an entire path; BFS holds the elements of an entire level of
--- the tree.
+-- non-leaf elements along an entire path; BFS holds the non-leaf elements of
+-- an entire level of the tree.
+--
+-- When the output order does not matter, wide DFS, this or
+-- 'wideDfsConcatIterateRev', is a good choice for any tree shape. On trees
+-- held in memory it takes at most 1.11 times the time of the fastest concat
+-- form traversal, while the DFS and BFS combinators take several times the
+-- time of the fastest on some tree shapes.
 --
 -- Example, list a directory tree:
 --
@@ -168,7 +176,7 @@ wideDfsConcatIterate f stream = Stream step (stream, [], [])
 
     -- rcs: the streams of the children of the current stream in reverse
     -- order, reversed onto xs when the current stream ends. In an in-memory
-    -- tree benchmark this was 3-7% faster than a difference list, with the
+    -- tree benchmark this is 3-7% faster than a difference list, with the
     -- same allocation.
     {-# INLINE_LATE step #-}
     step gst (UnStream step1 st, xs, rcs) = do
@@ -189,8 +197,17 @@ wideDfsConcatIterate f stream = Stream step (stream, [], [])
 -- | Like 'wideDfsConcatIterate' but the children of a node are expanded in
 -- reverse order, the last child first. For the tree 1->[2,3], 2->[4], 3->[5],
 -- 4->[7], 5->[6], the output is [1,2,3,5,6,4,7]; 'wideDfsConcatIterate' gives
--- [1,2,3,4,7,5,6]. This is slightly faster than 'wideDfsConcatIterate'. The
--- resource use is the same as that of 'wideDfsConcatIterate'.
+-- [1,2,3,4,7,5,6]. On trees held in memory the two take times within 7
+-- percent of each other. The resource use is the same as that of
+-- 'wideDfsConcatIterate'.
+--
+-- When the output order does not matter, wide DFS, this or
+-- 'wideDfsConcatIterate', is a good choice of the concat form combinators for
+-- any tree shape. On trees held in memory it takes at most 1.14 times the
+-- time of the fastest, while the DFS and BFS combinators take several times
+-- the time of the fastest on some tree shapes. It keeps one stream open at a
+-- time, and stores the pending non-leaf children of the nodes on the current
+-- path.
 --
 -- /Pre-release/
 {-# INLINE_NORMAL wideDfsConcatIterateRev #-}
@@ -388,11 +405,14 @@ data ConcatSuspended m a =
 -- element only if it has siblings left, while 'concatIterate' keeps a stream
 -- open for each ancestor unconditionally. Traversing a linked list of n
 -- elements with 'concatIterate_' uses constant memory, whereas 'concatIterate'
--- keeps @n@ streams open. In a benchmark on a tree held in memory, consisting
--- of two paths of 5 * 10^5 nodes each, 'concatIterate_' was 11 times faster
--- than 'concatIterate'. On a path in which every node has a second child, a
--- leaf, it was up to 15 percent slower, because each stored stream also holds
--- the element generated ahead.
+-- keeps @n@ streams open. 'concatIterate_' is much faster than
+-- 'concatIterate' on trees in which most nodes are the last child of their
+-- parent, such as long paths. On complete binary and 1000-ary trees the two
+-- take about the same time. On a path in which every node also has leaf
+-- children, the lookahead finds a sibling at every level, and each stored
+-- stream also holds the element generated ahead: with 10 leaf children at
+-- every node 'concatIterate_' takes 12 percent more time, with one leaf
+-- child 8 percent less.
 --
 -- The output order is the same as that of 'concatIterate', but the order of
 -- the effects of the streams is not: the next sibling of an element is
@@ -455,15 +475,22 @@ data IterateUnfoldState o i =
 -- as those of 'concatIterate'. 'unfoldIterateMaybe_' uses less memory when
 -- many nodes are the last child of their parent.
 --
--- The 'Unfold' fuses with the traversal loop. This makes 'unfoldIterateMaybe'
--- faster than 'concatIterate' when the cost of the traversal itself dominates
--- the workload, for example, when traversing a tree held in memory. In a
--- benchmark summing the nodes of complete binary, 10-ary and 1000-ary trees of
--- 10^5 and 10^6 nodes held in memory, 'unfoldIterateMaybe' was 12 to 18 times
--- faster than 'concatIterate'. When processing an element costs much more
--- than the traversal, for example, reading a directory, the difference is
--- negligible: listing a tree of 3906 directories took the same time, about
--- 31 ms, with either.
+-- The 'Unfold' fuses with the traversal loop, which makes 'unfoldIterateMaybe'
+-- faster than 'concatIterate' on a tree held in memory. When processing an
+-- element costs much more than the traversal, for example reading a
+-- directory, the two take about the same time.
+--
+-- On wide trees, such as a complete 1000-ary tree, 'unfoldIterateMaybe',
+-- 'unfoldIterateMaybe_' and 'wideDfsUnfoldIterate' take times within 2
+-- percent of each other, and are the fastest of the fixed order traversal
+-- combinators. On deep trees in which at most one child of each node has
+-- children, such as a long path or a path with a leaf child at every node,
+-- the wide DFS combinators, 'wideDfsUnfoldIterate' and
+-- 'wideDfsUnfoldIterateRev', are faster.
+-- 'unfoldIterateMaybe' stores the stream of the remaining siblings for each
+-- level of the current path, even when that stream has no elements left or
+-- only leaves. Wide DFS stores only the children that have children, which on
+-- such a tree is a constant number.
 --
 -- A traversal of 'Either' elements, in which a @Left a@ element has children
 -- generated from the seed @a@ and a @Right b@ element is a leaf:
@@ -533,20 +560,19 @@ data IterateUnfoldAheadState o i b =
     | IterateUnfoldAheadInner o i (List (UnfoldSuspended b i))
 
 -- | Fusion enabled version of 'concatIterate_'. This is faster than
--- 'unfoldIterateMaybe' on narrow trees and complete binary trees but starts
--- getting slower as the arity of the tree increases further.
+-- 'unfoldIterateMaybe' on narrow trees, and takes the same time on complete
+-- binary and 1000-ary trees.
 --
 -- 'unfoldIterateMaybe_' keeps a stream open for each ancestor of the current
 -- element only if it has siblings left, while 'unfoldIterateMaybe' stores a
 -- stream for each ancestor. Traversing a linked list of @n@ elements with this
 -- combinator uses constant memory, whereas 'unfoldIterateMaybe' stores @n@
--- streams. In a benchmark on a tree held in memory, consisting of two paths of
--- 5 * 10^5 nodes each, 'unfoldIterateMaybe_' was 8 times faster than
--- 'unfoldIterateMaybe'. On complete binary and 1000-ary trees it was between 6
--- percent faster and 25 percent slower. The difference depends on how GHC
--- compiles the loop: when the leaf function uses a boxed value from its
--- closure, GHC can place the loop outside the code that unboxes the value, and
--- the value is then unboxed again for every element.
+-- streams.
+--
+-- On deep trees in which at most one child of each node has children, the
+-- wide DFS combinators are faster. On a path with a leaf child at every
+-- node, 'unfoldIterateMaybe_' stores the stream of the remaining siblings for
+-- each level, because the lookahead finds the leaf.
 --
 -- The output order is the same as that of 'unfoldIterateMaybe', but the
 -- order of the effects of the 'Unfold' is not: the next sibling of an
@@ -792,8 +818,18 @@ data IterateUnfoldWideState o i a =
 -- | Fusion enabled version of 'wideDfsConcatIterate'. The function argument
 -- marks the leaves: when it returns @Just a@ for an element the 'Unfold' is
 -- used to generate the children of the element from @a@; when it returns
--- 'Nothing', the element is a leaf. The traversal order is the
--- same as that of 'wideDfsConcatIterate'.
+-- 'Nothing', the element is a leaf. The traversal order and the resource use
+-- are the same as those of 'wideDfsConcatIterate': the seed of each element
+-- that is not a leaf is stored, and leaves are not stored.
+--
+-- When the output order does not matter, wide DFS, this or
+-- 'wideDfsUnfoldIterateRev', is a good choice for any tree shape. On trees
+-- held in memory this takes at most 1.40 times the time of the fastest
+-- unfold form traversal. On a path with leaf children at every node this is
+-- the fastest of the fixed order traversal combinators, and on a long path
+-- it is within 2 percent of the fastest. On a complete 1000-ary tree this,
+-- 'unfoldIterateMaybe' and
+-- 'unfoldIterateMaybe_' take times within 2 percent of each other.
 --
 -- See 'unfoldIterateMaybe' for when fusion makes a difference.
 --
@@ -872,6 +908,24 @@ wideDfsUnfoldIterate f (Unfold istep inject) (Stream ostep ost) =
 -- reverse order, the last child first. The traversal order is the same as
 -- that of 'wideDfsConcatIterateRev', the resource use is the same as that of
 -- 'wideDfsUnfoldIterate'.
+--
+-- When the output order does not matter, wide DFS, this or
+-- 'wideDfsUnfoldIterate', is a good choice for any tree shape. On trees held
+-- in memory this takes less than twice the time of the fastest unfold form
+-- traversal, while the DFS and BFS combinators take several times the time of
+-- the fastest on some tree shapes. It keeps one stream open at a time, and
+-- stores the pending non-leaf children of the nodes on the current path.
+--
+-- On complete binary trees this is the fastest of the fixed order traversal
+-- combinators. On deep trees in which at most one child of each node has
+-- children, such as a long path or a path with leaf children at every node,
+-- wide DFS is the fastest: 'wideDfsUnfoldIterate' on a path with leaf
+-- children, and either of the two on a long path. Leaves are not stored,
+-- only the children that have children, so on such a tree the number of
+-- stored seeds is constant, however many leaf children each node has.
+-- 'unfoldIterateMaybe' stores a stream for each level of the current path.
+-- On other deep trees wide DFS also stores children for every level of the
+-- current path.
 --
 -- A traversal of 'Either' elements, in which a @Left a@ element has children
 -- generated from the seed @a@ and a @Right b@ element is a leaf:
@@ -1046,11 +1100,10 @@ unfoldIterateBfs = bfsUnfoldIterateMaybe Just
 -- order. The traversal order is the same as that of 'bfsConcatIterateRev',
 -- the resource use is the same as that of 'bfsUnfoldIterateMaybe'.
 --
--- Use it when the order of the elements within a level does not matter. In a
--- benchmark summing the nodes of complete trees of 10^6 nodes held in memory,
--- it was 1.6 times faster than 'bfsUnfoldIterateMaybe' on a binary tree, 1.3
--- times on a 10-ary tree and the same on a 1000-ary tree, in which few seeds
--- are held.
+-- Use it when the order of the elements within a level does not matter. It
+-- is faster than 'bfsUnfoldIterateMaybe' when a level holds many seeds, as in
+-- a complete binary tree, and takes 9 percent more time when a level holds
+-- few seeds, as in a complete 1000-ary tree.
 --
 -- A traversal of 'Either' elements, in which a @Left a@ element has children
 -- generated from the seed @a@ and a @Right b@ element is a leaf:
@@ -1205,11 +1258,9 @@ bfsFoldIterate = undefined
 --
 -- The traversal is depth first: the whole subtree of a child is folded before
 -- the next child is generated. The recursion uses the Haskell stack, in
--- proportion to the depth of the tree. Computing the size of a tree of depth
--- 10^6, a path, took 9.7 ms and 15 MB of memory.
+-- proportion to the depth of the tree.
 --
--- The 'Unfold' fuses with the fold of the stream in @alg@. Computing the size
--- of a complete binary tree of 16.7 million nodes took 44 ms.
+-- The 'Unfold' fuses with the fold of the stream in @alg@.
 --
 -- Example, the number of nodes of a complete binary tree of depth 2, with the
 -- nodes numbered in level order:
@@ -1264,6 +1315,9 @@ foldUnfoldTreeWith f (Unfold istep inject) alg = go
 -- > foldUnfoldTree f unf node =
 -- >     Stream.foldUnfoldTreeWith f unf (Stream.fold . node)
 --
+-- On deep trees, such as long paths, this is the fastest of the bottom-up
+-- folds.
+--
 -- Example, the number of nodes of a complete binary tree of depth 2:
 --
 -- >>> f n = if n < 3 then Just n else Nothing
@@ -1310,11 +1364,10 @@ data RefoldStack i s =
 -- stack used is constant.
 --
 -- Use it when the depth of the tree can exceed the stack limit, or for wide
--- trees. Computing the sum of each subtree of a complete 1000-ary tree of
--- 10^5 nodes took 130 us, and 347 us with 'foldUnfoldTree'. On a deep tree
--- the garbage collector copies the frames of the stack, which live long: on
--- a path of depth 5 * 10^4 in which every node also has a leaf child, the
--- same computation took 3.2 ms, and 1.1 ms with 'foldUnfoldTree'.
+-- trees. On wide trees, such as a complete 1000-ary tree, this is the
+-- fastest of the bottom-up folds. On deep trees it is slower than
+-- 'foldUnfoldTree', because the garbage collector copies the frames of the
+-- stack, which live long.
 --
 -- Example, the sum of the nodes of a complete binary tree of depth 2, with
 -- the nodes numbered in level order:
