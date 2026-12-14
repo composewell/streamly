@@ -432,8 +432,7 @@ concatIterate_ f stream = Stream step (stream, List [])
     where
 
     -- Emit a, the rest of whose stream is s. If a has children, step s ahead
-    -- and push it only if it has elements left. xs1 is forced before it is
-    -- stored in the state, otherwise a thunk is allocated for every element.
+    -- and push it only if it has elements left.
     {-# INLINE yieldNext #-}
     yieldNext gst a s xs =
         case f a of
@@ -442,6 +441,8 @@ concatIterate_ f stream = Stream step (stream, List [])
                 case s of
                     UnStream step1 st -> do
                         r <- step1 (adaptState gst) st
+                        -- xs1 is forced before it is stored in the state,
+                        -- otherwise a thunk is allocated for every element.
                         let !xs1 =
                                 case r of
                                     Yield a1 s1 ->
@@ -593,8 +594,7 @@ unfoldIterateMaybe_ f (Unfold istep inject) (Stream ostep ost) =
     where
 
     -- Emit b, the rest of whose stream is s. If b has children, step s ahead
-    -- and push it only if it has elements left. ii1 is forced before it is
-    -- stored in the state, otherwise a thunk is allocated for every element.
+    -- and push it only if it has elements left.
     {-# INLINE yieldInner #-}
     yieldInner o b s ii =
         case f b of
@@ -602,6 +602,8 @@ unfoldIterateMaybe_ f (Unfold istep inject) (Stream ostep ost) =
             Just a -> do
                 i <- inject a
                 r <- istep s
+                -- ii1 is forced before it is stored in the state, otherwise a
+                -- thunk is allocated for every element.
                 let !ii1 =
                         case r of
                             Yield b1 s1 -> UnfoldAhead b1 s1 : ii
@@ -703,9 +705,7 @@ unfoldTreeEvents_ f (Unfold istep inject) (Stream ostep ost) =
             EventsEmpty -> TreeEventsOuter o
 
     -- Output the events of x, a child of b; i is the state of the unfold of
-    -- the remaining children of b. If x has children, step i ahead and push
-    -- b. The stack is forced before it is stored in the state, otherwise a
-    -- thunk is allocated for every element.
+    -- the remaining children of b. If x has children, step i ahead and push b.
     {-# INLINE visit #-}
     visit o b x i frames =
         case f x of
@@ -714,6 +714,8 @@ unfoldTreeEvents_ f (Unfold istep inject) (Stream ostep ost) =
             Just a -> do
                 i1 <- inject a
                 r <- istep i
+                -- The stack is forced before it is stored in the state,
+                -- otherwise a thunk is allocated for every element.
                 let !frames1 =
                         case r of
                             Yield y i2 -> EventsAhead b y i2 frames
@@ -810,10 +812,13 @@ unfoldIterate = unfoldIterateMaybe Just
 unfoldIterateDfs :: Monad m => Unfold m a a -> Stream m a -> Stream m a
 unfoldIterateDfs = unfoldIterateMaybe Just
 
-ANN_TYPE(IterateUnfoldWideState,Fuse)
-data IterateUnfoldWideState o i a =
-      IterateUnfoldWideOuter o (List a)
-    | IterateUnfoldWideInner i (List a) (List a)
+-- The state of 'wideDfsUnfoldIterate', 'wideDfsUnfoldIterateRev',
+-- 'bfsUnfoldIterateMaybe' and 'bfsUnfoldIterateRev'. The seeds waiting to be
+-- expanded are kept in lists.
+ANN_TYPE(IterateUnfoldListState,Fuse)
+data IterateUnfoldListState o i a =
+      IterateUnfoldListOuter o (List a)
+    | IterateUnfoldListInner i (List a) (List a)
 
 -- | Fusion enabled version of 'wideDfsConcatIterate'. The function argument
 -- marks the leaves: when it returns @Just a@ for an element the 'Unfold' is
@@ -852,7 +857,7 @@ wideDfsUnfoldIterate :: Monad m =>
     -> Stream m b
     -> Stream m b
 wideDfsUnfoldIterate f (Unfold istep inject) (Stream ostep ost) =
-    Stream step (IterateUnfoldWideOuter ost (List []))
+    Stream step (IterateUnfoldListOuter ost (List []))
 
     where
 
@@ -866,42 +871,43 @@ wideDfsUnfoldIterate f (Unfold istep inject) (Stream ostep ost) =
     revOnto (x:xs) ys = revOnto xs (x:ys)
 
     -- rxs: the seeds of the current stream in reverse order, reversed onto xs
-    -- when the current stream ends. rxs1 is forced before it is stored in the
-    -- state, otherwise a thunk is allocated for every element.
+    -- when the current stream ends.
     {-# INLINE_LATE step #-}
-    step gst (IterateUnfoldWideOuter o (List rxs)) = do
+    step gst (IterateUnfoldListOuter o (List rxs)) = do
         r <- ostep (adaptState gst) o
         case r of
             Yield b s -> do
+                -- rxs1 is forced before it is stored in the state, otherwise a
+                -- thunk is allocated for every element.
                 let !rxs1 = push b rxs
-                return $ Yield b (IterateUnfoldWideOuter s (List rxs1))
-            Skip s -> return $ Skip (IterateUnfoldWideOuter s (List rxs))
+                return $ Yield b (IterateUnfoldListOuter s (List rxs1))
+            Skip s -> return $ Skip (IterateUnfoldListOuter s (List rxs))
             Stop ->
                 case revOnto rxs [] of
                     (y:ys) -> do
                         i <- inject y
                         i `seq` return
                             $ Skip
-                            $ IterateUnfoldWideInner i (List ys) (List [])
+                            $ IterateUnfoldListInner i (List ys) (List [])
                     [] -> return Stop
 
-    step _ (IterateUnfoldWideInner i (List xs) (List rxs)) = do
+    step _ (IterateUnfoldListInner i (List xs) (List rxs)) = do
         r <- istep i
         case r of
             Yield b s -> do
                 let !rxs1 = push b rxs
                 return
                     $ Yield b
-                    $ IterateUnfoldWideInner s (List xs) (List rxs1)
+                    $ IterateUnfoldListInner s (List xs) (List rxs1)
             Skip s ->
-                return $ Skip (IterateUnfoldWideInner s (List xs) (List rxs))
+                return $ Skip (IterateUnfoldListInner s (List xs) (List rxs))
             Stop ->
                 case revOnto rxs xs of
                     (y:ys) -> do
                         i1 <- inject y
                         i1 `seq` return
                             $ Skip
-                            $ IterateUnfoldWideInner i1 (List ys) (List [])
+                            $ IterateUnfoldListInner i1 (List ys) (List [])
                     [] -> return Stop
 
 -- | Like 'wideDfsUnfoldIterate' but the children of a node are expanded in
@@ -941,7 +947,7 @@ wideDfsUnfoldIterateRev :: Monad m =>
     -> Stream m b
     -> Stream m b
 wideDfsUnfoldIterateRev f (Unfold istep inject) (Stream ostep ost) =
-    Stream step (IterateUnfoldWideOuter ost (List []))
+    Stream step (IterateUnfoldListOuter ost (List []))
 
     where
 
@@ -951,42 +957,42 @@ wideDfsUnfoldIterateRev f (Unfold istep inject) (Stream ostep ost) =
             Nothing -> xs
             Just a -> a:xs
 
-    -- The second list of IterateUnfoldWideInner is not used. xs1 is forced
-    -- before it is stored in the state, otherwise a thunk is allocated for
-    -- every element.
     {-# INLINE_LATE step #-}
-    step gst (IterateUnfoldWideOuter o (List xs)) = do
+    step gst (IterateUnfoldListOuter o (List xs)) = do
         r <- ostep (adaptState gst) o
         case r of
             Yield b s -> do
+                -- xs1 is forced before it is stored in the state, otherwise a
+                -- thunk is allocated for every element.
                 let !xs1 = push b xs
-                return $ Yield b (IterateUnfoldWideOuter s (List xs1))
-            Skip s -> return $ Skip (IterateUnfoldWideOuter s (List xs))
+                return $ Yield b (IterateUnfoldListOuter s (List xs1))
+            Skip s -> return $ Skip (IterateUnfoldListOuter s (List xs))
             Stop ->
                 case xs of
                     (y:ys) -> do
                         i <- inject y
                         i `seq` return
                             $ Skip
-                            $ IterateUnfoldWideInner i (List ys) (List [])
+                            $ IterateUnfoldListInner i (List ys) (List [])
                     [] -> return Stop
 
-    step _ (IterateUnfoldWideInner i (List xs) _) = do
+    -- The second list of IterateUnfoldListInner is not used.
+    step _ (IterateUnfoldListInner i (List xs) _) = do
         r <- istep i
         case r of
             Yield b s -> do
                 let !xs1 = push b xs
                 return
-                    $ Yield b (IterateUnfoldWideInner s (List xs1) (List []))
+                    $ Yield b (IterateUnfoldListInner s (List xs1) (List []))
             Skip s ->
-                return $ Skip (IterateUnfoldWideInner s (List xs) (List []))
+                return $ Skip (IterateUnfoldListInner s (List xs) (List []))
             Stop ->
                 case xs of
                     (y:ys) -> do
                         i1 <- inject y
                         i1 `seq` return
                             $ Skip
-                            $ IterateUnfoldWideInner i1 (List ys) (List [])
+                            $ IterateUnfoldListInner i1 (List ys) (List [])
                     [] -> return Stop
 
 -- | Same as @wideDfsUnfoldIterateRev Just@.
@@ -1027,7 +1033,7 @@ bfsUnfoldIterateMaybe :: Monad m =>
     -> Stream m b
     -> Stream m b
 bfsUnfoldIterateMaybe f (Unfold istep inject) (Stream ostep ost) =
-    Stream step (IterateUnfoldWideOuter ost (List []))
+    Stream step (IterateUnfoldListOuter ost (List []))
 
     where
 
@@ -1038,49 +1044,50 @@ bfsUnfoldIterateMaybe f (Unfold istep inject) (Stream ostep ost) =
             Just a -> a:rxs
 
     -- xs: the remaining seeds of the current level, rxs: the seeds of the next
-    -- level in reverse order. rxs1 is forced before it is stored in the state,
-    -- otherwise a thunk is allocated for every element.
+    -- level in reverse order.
     {-# INLINE_LATE step #-}
-    step gst (IterateUnfoldWideOuter o (List rxs)) = do
+    step gst (IterateUnfoldListOuter o (List rxs)) = do
         r <- ostep (adaptState gst) o
         case r of
             Yield b s -> do
+                -- rxs1 is forced before it is stored in the state, otherwise a
+                -- thunk is allocated for every element.
                 let !rxs1 = push b rxs
-                return $ Yield b (IterateUnfoldWideOuter s (List rxs1))
-            Skip s -> return $ Skip (IterateUnfoldWideOuter s (List rxs))
+                return $ Yield b (IterateUnfoldListOuter s (List rxs1))
+            Skip s -> return $ Skip (IterateUnfoldListOuter s (List rxs))
             Stop ->
                 case reverse rxs of
                     (y:ys) -> do
                         i <- inject y
                         i `seq` return
                             $ Skip
-                            $ IterateUnfoldWideInner i (List ys) (List [])
+                            $ IterateUnfoldListInner i (List ys) (List [])
                     [] -> return Stop
 
-    step _ (IterateUnfoldWideInner i (List xs) (List rxs)) = do
+    step _ (IterateUnfoldListInner i (List xs) (List rxs)) = do
         r <- istep i
         case r of
             Yield b s -> do
                 let !rxs1 = push b rxs
                 return
                     $ Yield b
-                    $ IterateUnfoldWideInner s (List xs) (List rxs1)
+                    $ IterateUnfoldListInner s (List xs) (List rxs1)
             Skip s ->
-                return $ Skip (IterateUnfoldWideInner s (List xs) (List rxs))
+                return $ Skip (IterateUnfoldListInner s (List xs) (List rxs))
             Stop ->
                 case xs of
                     (y:ys) -> do
                         i1 <- inject y
                         i1 `seq` return
                             $ Skip
-                            $ IterateUnfoldWideInner i1 (List ys) (List rxs)
+                            $ IterateUnfoldListInner i1 (List ys) (List rxs)
                     [] ->
                         case reverse rxs of
                             (y:ys) -> do
                                 i1 <- inject y
                                 i1 `seq` return
                                     (Skip
-                                        (IterateUnfoldWideInner
+                                        (IterateUnfoldListInner
                                             i1 (List ys) (List [])))
                             [] -> return Stop
 
@@ -1119,7 +1126,7 @@ bfsUnfoldIterateRev :: Monad m =>
     -> Stream m b
     -> Stream m b
 bfsUnfoldIterateRev f (Unfold istep inject) (Stream ostep ost) =
-    Stream step (IterateUnfoldWideOuter ost (List []))
+    Stream step (IterateUnfoldListOuter ost (List []))
 
     where
 
@@ -1130,49 +1137,50 @@ bfsUnfoldIterateRev f (Unfold istep inject) (Stream ostep ost) =
             Just a -> a:rxs
 
     -- xs: the remaining seeds of the current level, rxs: the seeds of the next
-    -- level in reverse order. rxs1 is forced before it is stored in the state,
-    -- otherwise a thunk is allocated for every element.
+    -- level in reverse order.
     {-# INLINE_LATE step #-}
-    step gst (IterateUnfoldWideOuter o (List rxs)) = do
+    step gst (IterateUnfoldListOuter o (List rxs)) = do
         r <- ostep (adaptState gst) o
         case r of
             Yield b s -> do
+                -- rxs1 is forced before it is stored in the state, otherwise a
+                -- thunk is allocated for every element.
                 let !rxs1 = push b rxs
-                return $ Yield b (IterateUnfoldWideOuter s (List rxs1))
-            Skip s -> return $ Skip (IterateUnfoldWideOuter s (List rxs))
+                return $ Yield b (IterateUnfoldListOuter s (List rxs1))
+            Skip s -> return $ Skip (IterateUnfoldListOuter s (List rxs))
             Stop ->
                 case rxs of
                     (y:ys) -> do
                         i <- inject y
                         i `seq` return
                             $ Skip
-                            $ IterateUnfoldWideInner i (List ys) (List [])
+                            $ IterateUnfoldListInner i (List ys) (List [])
                     [] -> return Stop
 
-    step _ (IterateUnfoldWideInner i (List xs) (List rxs)) = do
+    step _ (IterateUnfoldListInner i (List xs) (List rxs)) = do
         r <- istep i
         case r of
             Yield b s -> do
                 let !rxs1 = push b rxs
                 return
                     $ Yield b
-                    $ IterateUnfoldWideInner s (List xs) (List rxs1)
+                    $ IterateUnfoldListInner s (List xs) (List rxs1)
             Skip s ->
-                return $ Skip (IterateUnfoldWideInner s (List xs) (List rxs))
+                return $ Skip (IterateUnfoldListInner s (List xs) (List rxs))
             Stop ->
                 case xs of
                     (y:ys) -> do
                         i1 <- inject y
                         i1 `seq` return
                             $ Skip
-                            $ IterateUnfoldWideInner i1 (List ys) (List rxs)
+                            $ IterateUnfoldListInner i1 (List ys) (List rxs)
                     [] ->
                         case rxs of
                             (y:ys) -> do
                                 i1 <- inject y
                                 i1 `seq` return
                                     (Skip
-                                        (IterateUnfoldWideInner
+                                        (IterateUnfoldListInner
                                             i1 (List ys) (List [])))
                             [] -> return Stop
 
