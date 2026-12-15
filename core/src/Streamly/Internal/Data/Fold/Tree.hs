@@ -69,8 +69,23 @@ data Frames s r =
 -- Folds
 -------------------------------------------------------------------------------
 
--- | The state of the fold of the roots, and the stack of the open nodes.
-data FoldTreeState c s r = FoldTreeState c (Frames s r)
+-- | The innermost open node, held in the fold state separately from the
+-- stack of the other open nodes. The result of each child of the node changes
+-- the state of its Refold; with the node in a frame on the stack, every child
+-- would allocate a new frame.
+data Top s r =
+      -- | No node is open.
+      TopNone
+      -- | The state of the Refold of the node.
+    | TopOpen s
+      -- | A node whose Refold returned 'Done', with its result.
+    | TopDone r
+      -- | A node inside a node whose Refold returned 'Done'.
+    | TopSkip
+
+-- | The state of the fold of the roots, the innermost open node, and the
+-- stack of the open nodes that contain it.
+data FoldTreeState c s r = FoldTreeState c (Top s r) (Frames s r)
 
 -- | @refoldTreeEvents node roots@ folds a stream of 'TreeEvent's bottom up.
 -- For a node @b@, the inject function of the 'Refold' @node@ is called with
@@ -129,26 +144,46 @@ refoldTreeEvents
     initial = do
         res <- rinitial
         return $ case res of
-            Partial rs -> Partial (FoldTreeState rs FramesEmpty)
+            Partial rs -> Partial (FoldTreeState rs TopNone FramesEmpty)
             Done c -> Done c
 
-    -- Add the result of a node to its parent, or to the roots. A node whose
-    -- parent is FrameDone or FrameSkip is skipped, so the parent of a result
-    -- is FrameOpen or the roots.
-    {-# INLINE result #-}
-    result rs frames r =
+    -- Push the innermost open node on the stack, when a child of it is
+    -- entered.
+    {-# INLINE push #-}
+    push top frames =
+        case top of
+            TopNone -> frames
+            TopOpen s -> FrameOpen s frames
+            TopDone r -> FrameDone r frames
+            TopSkip -> FrameSkip frames
+
+    -- Pop the parent of the innermost open node from the stack, when the node
+    -- is exited, and continue with k.
+    {-# INLINE pop #-}
+    pop frames k =
         case frames of
-            FramesEmpty -> do
+            FramesEmpty -> k TopNone FramesEmpty
+            FrameOpen s rest -> k (TopOpen s) rest
+            FrameDone r rest -> k (TopDone r) rest
+            FrameSkip rest -> k TopSkip rest
+
+    -- Add the result of a node to its parent, the innermost open node, or to
+    -- the roots. A node whose parent is TopDone or TopSkip is skipped, so the
+    -- parent of a result is TopOpen or the roots.
+    {-# INLINE result #-}
+    result rs top frames r =
+        case top of
+            TopNone -> do
                 res <- rstep rs r
                 return $ case res of
-                    Partial rs1 -> Partial (FoldTreeState rs1 FramesEmpty)
+                    Partial rs1 -> Partial (FoldTreeState rs1 TopNone frames)
                     Done c -> Done c
-            FrameOpen s rest -> do
+            TopOpen s -> do
                 res <- nstep s r
-                return $ Partial $ FoldTreeState rs $ case res of
-                    Partial s1 -> FrameOpen s1 rest
-                    Done r1 -> FrameDone r1 rest
-            _ -> return $ Partial (FoldTreeState rs frames)
+                return $ Partial $ case res of
+                    Partial s1 -> FoldTreeState rs (TopOpen s1) frames
+                    Done r1 -> FoldTreeState rs (TopDone r1) frames
+            _ -> return $ Partial (FoldTreeState rs top frames)
 
     leaf b = do
         res <- ninject b
@@ -156,43 +191,54 @@ refoldTreeEvents
             Partial s -> nextract s
             Done r -> return r
 
-    skipping frames =
-        case frames of
-            FrameDone _ _ -> True
-            FrameSkip _ -> True
+    skipping top =
+        case top of
+            TopDone _ -> True
+            TopSkip -> True
             _ -> False
 
-    step (FoldTreeState rs frames) ev =
+    step (FoldTreeState rs top frames) ev =
         case ev of
             Enter b
-                | skipping frames ->
-                    return $ Partial (FoldTreeState rs (FrameSkip frames))
+                | skipping top ->
+                    return
+                        $ Partial (FoldTreeState rs TopSkip (push top frames))
                 | otherwise -> do
                     res <- ninject b
-                    return $ Partial $ FoldTreeState rs $ case res of
-                        Partial s -> FrameOpen s frames
-                        Done r -> FrameDone r frames
+                    let frames1 = push top frames
+                    return $ Partial $ case res of
+                        Partial s -> FoldTreeState rs (TopOpen s) frames1
+                        Done r -> FoldTreeState rs (TopDone r) frames1
             Leaf b
-                | skipping frames ->
-                    return $ Partial (FoldTreeState rs frames)
-                | otherwise -> leaf b >>= result rs frames
+                | skipping top ->
+                    return $ Partial (FoldTreeState rs top frames)
+                | otherwise -> leaf b >>= result rs top frames
             Exit _ ->
-                case frames of
-                    FrameOpen s rest -> nextract s >>= result rs rest
-                    FrameDone r rest -> result rs rest r
-                    FrameSkip rest ->
-                        return $ Partial (FoldTreeState rs rest)
-                    FramesEmpty ->
+                case top of
+                    TopOpen s -> do
+                        r <- nextract s
+                        pop frames $ \top1 rest -> result rs top1 rest r
+                    TopDone r ->
+                        pop frames $ \top1 rest -> result rs top1 rest r
+                    TopSkip ->
+                        pop frames $ \top1 rest ->
+                            return $ Partial (FoldTreeState rs top1 rest)
+                    TopNone ->
                         error "refoldTreeEvents: Exit without an open node"
 
-    extract (FoldTreeState rs _) = rextract rs
+    extract (FoldTreeState rs _ _) = rextract rs
 
-    final (FoldTreeState rs frames) =
-        case frames of
-            FramesEmpty -> rfinal rs
-            FrameOpen s rest -> nextract s >>= result rs rest >>= finalNext
-            FrameDone r rest -> result rs rest r >>= finalNext
-            FrameSkip rest -> final (FoldTreeState rs rest)
+    final (FoldTreeState rs top frames) =
+        case top of
+            TopNone -> rfinal rs
+            TopOpen s -> do
+                r <- nextract s
+                pop frames $ \top1 rest ->
+                    result rs top1 rest r >>= finalNext
+            TopDone r ->
+                pop frames $ \top1 rest -> result rs top1 rest r >>= finalNext
+            TopSkip ->
+                pop frames $ \top1 rest -> final (FoldTreeState rs top1 rest)
 
     finalNext res =
         case res of
