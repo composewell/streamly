@@ -81,8 +81,13 @@ treeBenchmarks spaceO_n tree =
 -- concatIterate holds memory proportional to the depth and concatIterate_
 -- constant memory. On the combs, both DFS traversals hold memory proportional
 -- to the depth.
+--
+-- size is matched strictly. The functions of the trees use size at every
+-- node; a boxed size can be unboxed again at every node, inside the
+-- traversal loop, which saves and restores the live variables of the loop
+-- around the unboxing.
 benchmarks :: Int -> [(SpaceComplexity, Benchmark)]
-benchmarks size =
+benchmarks !size =
        treeBenchmarks bfs (kary "binary" 2 size)
     ++ treeBenchmarks bfs (kary "1000-ary" 1000 size)
     ++ treeBenchmarks ["concatIterate"] (lambda size)
