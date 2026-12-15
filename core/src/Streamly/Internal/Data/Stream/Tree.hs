@@ -164,8 +164,8 @@ data WideConcatState m a =
 --
 -- When the output order does not matter, wide DFS, this or
 -- 'wideDfsConcatIterateRev', is a good choice for any tree shape. On trees
--- held in memory it takes at most 1.11 times the time of the fastest concat
--- form traversal, while the DFS and BFS combinators take several times the
+-- held in memory it is close to the fastest concat form traversal on every
+-- tree shape, while the DFS and BFS combinators take several times the
 -- time of the fastest on some tree shapes.
 --
 -- Example, list a directory tree:
@@ -251,14 +251,14 @@ wideDfsConcatIterate f stream = Stream step (WideConcat stream (List []))
 -- | Like 'wideDfsConcatIterate' but the children of a node are expanded in
 -- reverse order, the last child first. For the tree 1->[2,3], 2->[4], 3->[5],
 -- 4->[7], 5->[6], the output is [1,2,3,5,6,4,7]; 'wideDfsConcatIterate' gives
--- [1,2,3,4,7,5,6]. On trees held in memory the two take times within 7
--- percent of each other. The resource use is the same as that of
+-- [1,2,3,4,7,5,6]. On trees held in memory the two take about the same
+-- time. The resource use is the same as that of
 -- 'wideDfsConcatIterate'.
 --
 -- When the output order does not matter, wide DFS, this or
 -- 'wideDfsConcatIterate', is a good choice of the concat form combinators for
--- any tree shape. On trees held in memory it takes at most 1.14 times the
--- time of the fastest, while the DFS and BFS combinators take several times
+-- any tree shape. On trees held in memory it is close to the fastest on
+-- every tree shape, while the DFS and BFS combinators take several times
 -- the time of the fastest on some tree shapes. It keeps one stream open at a
 -- time, and stores the pending non-leaf children of the nodes on the current
 -- path.
@@ -442,13 +442,20 @@ concatIterate f stream = Stream step (stream, List [])
 
 RENAME(concatIterateDfs,concatIterate)
 
--- | A stream suspended on the DFS stack of 'concatIterate_'. 'ConcatAhead'
--- holds the element that the stream yielded when it was stepped ahead, and
--- the rest of the stream. 'ConcatSkipped' holds a stream that returned 'Skip'
--- when it was stepped ahead.
-data ConcatSuspended m a =
-      ConcatAhead a (Stream m a)
-    | ConcatSkipped (Stream m a)
+-- | The DFS stack of 'concatIterate_', innermost first. A frame is a stream
+-- suspended on the stack. 'ConcatAhead' holds the element that the stream
+-- yielded when it was stepped ahead, and the rest of the stream.
+-- 'ConcatSkipped' holds a stream that returned 'Skip' when it was stepped
+-- ahead. The rest of the stack is a field of each frame, so that a frame does
+-- not need a separate cons cell.
+--
+-- The stream and the rest of the stack are strict fields, as in
+-- 'UnfoldStack'; the element is lazy.
+ANN_TYPE(ConcatStack,NoSpecConstr)
+data ConcatStack m a =
+      ConcatAhead a !(Stream m a) !(ConcatStack m a)
+    | ConcatSkipped !(Stream m a) !(ConcatStack m a)
+    | ConcatEmpty
 
 -- | Like 'concatIterate', but optimized for trees that start degenerating
 -- into a linked list. For normal trees 'concatIterate' is more efficient.
@@ -463,8 +470,8 @@ data ConcatSuspended m a =
 -- take about the same time. On a path in which every node also has leaf
 -- children, the lookahead finds a sibling at every level, and each stored
 -- stream also holds the element generated ahead: with 10 leaf children at
--- every node 'concatIterate_' takes 12 percent more time, with one leaf
--- child 8 percent less.
+-- every node 'concatIterate_' takes a little more time, with one leaf child
+-- a little less.
 --
 -- The output order is the same as that of 'concatIterate', but the order of
 -- the effects of the streams is not: the next sibling of an element is
@@ -479,7 +486,7 @@ concatIterate_ :: Monad m =>
        (a -> Maybe (Stream m a))
     -> Stream m a
     -> Stream m a
-concatIterate_ f stream = Stream step (stream, List [])
+concatIterate_ f stream = Stream step (stream, ConcatEmpty)
 
     where
 
@@ -488,7 +495,7 @@ concatIterate_ f stream = Stream step (stream, List [])
     {-# INLINE yieldNext #-}
     yieldNext gst a s xs =
         case f a of
-            Nothing -> return $ Yield a (s, List xs)
+            Nothing -> return $ Yield a (s, xs)
             Just x ->
                 case s of
                     UnStream step1 st -> do
@@ -498,28 +505,41 @@ concatIterate_ f stream = Stream step (stream, List [])
                         let !xs1 =
                                 case r of
                                     Yield a1 s1 ->
-                                        ConcatAhead a1 (Stream step1 s1) : xs
+                                        ConcatAhead a1 (Stream step1 s1) xs
                                     Skip s1 ->
-                                        ConcatSkipped (Stream step1 s1) : xs
+                                        ConcatSkipped (Stream step1 s1) xs
                                     Stop -> xs
-                        return $ Yield a (x, List xs1)
+                        return $ Yield a (x, xs1)
 
     {-# INLINE_LATE step #-}
-    step gst (UnStream step1 st, List xs) = do
+    step gst (UnStream step1 st, xs) = do
         r <- step1 (adaptState gst) st
         case r of
             Yield a s -> yieldNext gst a (Stream step1 s) xs
-            Skip s -> return $ Skip (Stream step1 s, List xs)
+            Skip s -> return $ Skip (Stream step1 s, xs)
             Stop ->
                 case xs of
-                    (ConcatAhead a s : ys) -> yieldNext gst a s ys
-                    (ConcatSkipped s : ys) -> return $ Skip (s, List ys)
-                    [] -> return Stop
+                    ConcatAhead a s ys -> yieldNext gst a s ys
+                    ConcatSkipped s ys -> return $ Skip (s, ys)
+                    ConcatEmpty -> return Stop
+
+-- XXX 'InnerStack' and 'Frontier' are strict list types local to this module.
+-- If other modules need similar types, move them to a reusable module, for
+-- example Streamly.Internal.Data.List.Strict.
+
+-- | The DFS stack of 'unfoldIterateMaybe', innermost first: the unfold
+-- states of the remaining siblings of the ancestors of the current element.
+-- It is a list with strict head and tail. The strict fields mean that popping
+-- a frame does not check whether the state and the rest of the stack are
+-- evaluated. The strict fields make complete binary trees faster; other
+-- shapes take about the same time.
+ANN_TYPE(InnerStack,NoSpecConstr)
+data InnerStack i = InnerFrame !i !(InnerStack i) | InnerEmpty
 
 ANN_TYPE(IterateUnfoldState,Fuse)
 data IterateUnfoldState o i =
       IterateUnfoldOuter o
-    | IterateUnfoldInner o i (List i)
+    | IterateUnfoldInner o i (InnerStack i)
 
 -- | Fusion enabled version of 'concatIterate'. The function argument marks the
 -- leaves: when it returns @Just a@ for an element, the 'Unfold' is used to
@@ -533,10 +553,9 @@ data IterateUnfoldState o i =
 -- element costs much more than the traversal, for example reading a
 -- directory, the two take about the same time.
 --
--- On wide trees, such as a complete 1000-ary tree, 'unfoldIterateMaybe',
--- 'unfoldIterateMaybe_' and 'wideDfsUnfoldIterate' take times within 2
--- percent of each other, and are the fastest of the fixed order traversal
--- combinators. On deep trees in which at most one child of each node has
+-- On wide trees, such as a complete 1000-ary tree, the DFS, wide DFS and BFS
+-- combinators of the unfold form take about the same time.
+-- On deep trees in which at most one child of each node has
 -- children, such as a long path or a path with a leaf child at every node,
 -- the wide DFS combinators, 'wideDfsUnfoldIterate' and
 -- 'wideDfsUnfoldIterateRev', are faster.
@@ -578,43 +597,61 @@ unfoldIterateMaybe f (Unfold istep inject) (Stream ostep ost) =
                     Just a -> do
                         i <- inject a
                         i `seq` return
-                            $ Yield b (IterateUnfoldInner s i (List []))
+                            $ Yield b (IterateUnfoldInner s i InnerEmpty)
             Skip s -> return $ Skip (IterateUnfoldOuter s)
             Stop -> return Stop
 
-    step _ (IterateUnfoldInner o i (List ii)) = do
+    step _ (IterateUnfoldInner o i ii) = do
         r <- istep i
         case r of
             Yield b s ->
                 case f b of
                     Nothing ->
-                        return $ Yield b (IterateUnfoldInner o s (List ii))
+                        return $ Yield b (IterateUnfoldInner o s ii)
                     Just a -> do
                         i1 <- inject a
                         i1 `seq` return
-                            $ Yield b (IterateUnfoldInner o i1 (List (s:ii)))
-            Skip s -> return $ Skip (IterateUnfoldInner o s (List ii))
+                            $ Yield b
+                            $ IterateUnfoldInner o i1 (InnerFrame s ii)
+            Skip s -> return $ Skip (IterateUnfoldInner o s ii)
             Stop ->
                 case ii of
-                    (y:ys) -> return $ Skip (IterateUnfoldInner o y (List ys))
-                    [] -> return $ Skip (IterateUnfoldOuter o)
+                    InnerFrame y ys ->
+                        return $ Skip (IterateUnfoldInner o y ys)
+                    InnerEmpty -> return $ Skip (IterateUnfoldOuter o)
 
--- | A stream suspended on the DFS stack of 'unfoldIterateMaybe_'.
--- 'UnfoldAhead' holds the element that the stream yielded when it was stepped
--- ahead, and the rest of the stream. 'UnfoldSkipped' holds a stream that
--- returned 'Skip' when it was stepped ahead.
-data UnfoldSuspended b i =
-      UnfoldAhead b i
-    | UnfoldSkipped i
+-- | The DFS stack of 'unfoldIterateMaybe_', innermost first. A frame is a
+-- stream suspended on the stack. 'UnfoldAhead' holds the element that the
+-- stream yielded when it was stepped ahead, and the rest of the stream.
+-- 'UnfoldSkipped' holds a stream that returned 'Skip' when it was stepped
+-- ahead. The rest of the stack is a field of each frame rather than a list of
+-- frames, so that a frame does not need a separate cons cell.
+--
+-- The unfold state and the rest of the stack are strict fields, so that
+-- popping a frame does not check whether they are evaluated. The rest of the
+-- stack is already evaluated when a frame is pushed. The state is evaluated
+-- when the frame is pushed instead of when the stream is stepped after the
+-- frame is popped. The strict fields make complete binary trees faster.
+-- The element is lazy, so that it is not evaluated before the stream yields
+-- it.
+ANN_TYPE(UnfoldStack,NoSpecConstr)
+data UnfoldStack b i =
+      UnfoldAhead b !i !(UnfoldStack b i)
+    | UnfoldSkipped !i !(UnfoldStack b i)
+    | UnfoldEmpty
 
 ANN_TYPE(IterateUnfoldAheadState,Fuse)
 data IterateUnfoldAheadState o i b =
       IterateUnfoldAheadOuter o
-    | IterateUnfoldAheadInner o i (List (UnfoldSuspended b i))
+    | IterateUnfoldAheadInner o i (UnfoldStack b i)
 
--- | Fusion enabled version of 'concatIterate_'. This is faster than
--- 'unfoldIterateMaybe' on narrow trees, and takes the same time on complete
--- binary and 1000-ary trees.
+-- | Like 'unfoldIterateMaybe', but faster on trees in which most nodes are
+-- the last child of their parent, such as long paths, and on a path with a
+-- leaf child at every node. On complete binary and 1000-ary trees the two
+-- take about the same time, and on a path with 10 leaf children at every
+-- node this is slower.
+--
+-- This is the fusion enabled version of 'concatIterate_'.
 --
 -- 'unfoldIterateMaybe_' keeps a stream open for each ancestor of the current
 -- element only if it has siblings left, while 'unfoldIterateMaybe' stores a
@@ -650,7 +687,7 @@ unfoldIterateMaybe_ f (Unfold istep inject) (Stream ostep ost) =
     {-# INLINE yieldInner #-}
     yieldInner o b s ii =
         case f b of
-            Nothing -> return $ Yield b (IterateUnfoldAheadInner o s (List ii))
+            Nothing -> return $ Yield b (IterateUnfoldAheadInner o s ii)
             Just a -> do
                 i <- inject a
                 r <- istep s
@@ -658,11 +695,11 @@ unfoldIterateMaybe_ f (Unfold istep inject) (Stream ostep ost) =
                 -- thunk is allocated for every element.
                 let !ii1 =
                         case r of
-                            Yield b1 s1 -> UnfoldAhead b1 s1 : ii
-                            Skip s1 -> UnfoldSkipped s1 : ii
+                            Yield b1 s1 -> UnfoldAhead b1 s1 ii
+                            Skip s1 -> UnfoldSkipped s1 ii
                             Stop -> ii
                 i `seq` return
-                    $ Yield b (IterateUnfoldAheadInner o i (List ii1))
+                    $ Yield b (IterateUnfoldAheadInner o i ii1)
 
     {-# INLINE_LATE step #-}
     step gst (IterateUnfoldAheadOuter o) = do
@@ -674,21 +711,21 @@ unfoldIterateMaybe_ f (Unfold istep inject) (Stream ostep ost) =
                     Just a -> do
                         i <- inject a
                         i `seq` return
-                            $ Yield b (IterateUnfoldAheadInner s i (List []))
+                            $ Yield b (IterateUnfoldAheadInner s i UnfoldEmpty)
             Skip s -> return $ Skip (IterateUnfoldAheadOuter s)
             Stop -> return Stop
 
-    step _ (IterateUnfoldAheadInner o i (List ii)) = do
+    step _ (IterateUnfoldAheadInner o i ii) = do
         r <- istep i
         case r of
             Yield b s -> yieldInner o b s ii
-            Skip s -> return $ Skip (IterateUnfoldAheadInner o s (List ii))
+            Skip s -> return $ Skip (IterateUnfoldAheadInner o s ii)
             Stop ->
                 case ii of
-                    (UnfoldAhead b s : ys) -> yieldInner o b s ys
-                    (UnfoldSkipped s : ys) ->
-                        return $ Skip (IterateUnfoldAheadInner o s (List ys))
-                    [] -> return $ Skip (IterateUnfoldAheadOuter o)
+                    UnfoldAhead b s ys -> yieldInner o b s ys
+                    UnfoldSkipped s ys ->
+                        return $ Skip (IterateUnfoldAheadInner o s ys)
+                    UnfoldEmpty -> return $ Skip (IterateUnfoldAheadOuter o)
 
 -- | The stack of the open nodes of 'unfoldTreeEvents_' whose 'Exit' has
 -- not been output yet, innermost first, with the children of each node that
@@ -698,11 +735,14 @@ unfoldIterateMaybe_ f (Unfold istep inject) (Stream ostep ost) =
 -- 'EventsExit' is a node that has no children left. The rest of the stack is
 -- a field of each frame rather than a list of frames, so that a frame does
 -- not need a separate cons cell.
+--
+-- The unfold state and the rest of the stack are strict fields, as in
+-- 'UnfoldStack'; the elements are lazy.
 ANN_TYPE(EventsStack,NoSpecConstr)
 data EventsStack b i =
-      EventsAhead b b i (EventsStack b i)
-    | EventsSkipped b i (EventsStack b i)
-    | EventsExit b (EventsStack b i)
+      EventsAhead b b !i !(EventsStack b i)
+    | EventsSkipped b !i !(EventsStack b i)
+    | EventsExit b !(EventsStack b i)
     | EventsEmpty
 
 -- The node whose children are being generated, the state of its unfold,
@@ -864,13 +904,41 @@ unfoldIterate = unfoldIterateMaybe Just
 unfoldIterateDfs :: Monad m => Unfold m a a -> Stream m a -> Stream m a
 unfoldIterateDfs = unfoldIterateMaybe Just
 
+-- | The frontier of the wide DFS and BFS traversals: the seeds of the nodes
+-- that have been generated but not yet expanded. Wide DFS uses it as a
+-- stack. BFS uses two of them as a queue: one for the rest of the current
+-- level, and one for the next level, in reverse.
+--
+-- It is a list with a strict tail and a lazy head. The strict tail means that
+-- taking the head does not check whether the tail is evaluated. The seeds
+-- are lazy.
+--
+-- The strict tail makes 'wideDfsUnfoldIterate' faster on complete binary
+-- trees and on a path with a leaf child at every node. In the other wide
+-- DFS and BFS traversals it about halves the time on a complete 1000-ary
+-- tree and on a path with 10 leaf children at every node, and makes most
+-- other shapes faster.
+ANN_TYPE(Frontier,NoSpecConstr)
+data Frontier a = FrontierCons a !(Frontier a) | FrontierNil
+
+-- | Put the seeds of the first list in front of the second list, in reverse
+-- order.
+{-# INLINE revOntoFrontier #-}
+revOntoFrontier :: Frontier a -> Frontier a -> Frontier a
+revOntoFrontier xs0 ys0 = go xs0 ys0
+
+    where
+
+    go FrontierNil ys = ys
+    go (FrontierCons x xs) ys = go xs (FrontierCons x ys)
+
 -- The state of 'wideDfsUnfoldIterate'. 'IterateUnfoldWideInnerNonLeaf' is
 -- used after the current inner stream has generated a non-leaf node.
 ANN_TYPE(IterateUnfoldWideState,Fuse)
 data IterateUnfoldWideState o i a =
-      IterateUnfoldWideOuter o (List a)
-    | IterateUnfoldWideInner i (List a)
-    | IterateUnfoldWideInnerNonLeaf i (List a) (List a) a
+      IterateUnfoldWideOuter o (Frontier a)
+    | IterateUnfoldWideInner i (Frontier a)
+    | IterateUnfoldWideInnerNonLeaf i (Frontier a) (Frontier a) a
 
 -- | Fusion enabled version of 'wideDfsConcatIterate'. The function argument
 -- marks the leaves: when it returns @Just a@ for an element the 'Unfold' is
@@ -881,12 +949,12 @@ data IterateUnfoldWideState o i a =
 --
 -- When the output order does not matter, wide DFS, this or
 -- 'wideDfsUnfoldIterateRev', is a good choice for any tree shape. On trees
--- held in memory this takes at most 1.40 times the time of the fastest
--- unfold form traversal. On a path with leaf children at every node this is
--- the fastest of the fixed order traversal combinators, and on a long path
--- it is within 2 percent of the fastest. On a complete 1000-ary tree this,
--- 'unfoldIterateMaybe' and
--- 'unfoldIterateMaybe_' take times within 2 percent of each other.
+-- held in memory this is close to the fastest unfold form traversal on
+-- every tree shape. On a path with leaf children at every node this is the
+-- fastest of the fixed order traversal combinators, and on a long path it
+-- takes about the same time as the fastest. On a complete 1000-ary tree the
+-- DFS, wide DFS and BFS combinators of the unfold form take about the same
+-- time.
 --
 -- See 'unfoldIterateMaybe' for when fusion makes a difference.
 --
@@ -909,7 +977,7 @@ wideDfsUnfoldIterate :: Monad m =>
     -> Stream m b
     -> Stream m b
 wideDfsUnfoldIterate f (Unfold istep inject) (Stream ostep ost) =
-    Stream step (IterateUnfoldWideOuter ost (List []))
+    Stream step (IterateUnfoldWideOuter ost FrontierNil)
 
     where
 
@@ -917,52 +985,49 @@ wideDfsUnfoldIterate f (Unfold istep inject) (Stream ostep ost) =
     push b rxs =
         case f b of
             Nothing -> rxs
-            Just a -> a:rxs
-
-    revOnto [] ys = ys
-    revOnto (x:xs) ys = revOnto xs (x:ys)
+            Just a -> FrontierCons a rxs
 
     {-# INLINE expand #-}
     expand xs =
         case xs of
-            (y:ys) -> do
+            FrontierCons y ys -> do
                 i <- inject y
-                i `seq` return $ Skip $ IterateUnfoldWideInner i (List ys)
-            [] -> return Stop
+                i `seq` return $ Skip $ IterateUnfoldWideInner i ys
+            FrontierNil -> return Stop
 
     -- xs: the seeds of the non-leaf nodes to be expanded, in order.
     {-# INLINE_LATE step #-}
-    step gst (IterateUnfoldWideOuter o (List rxs)) = do
+    step gst (IterateUnfoldWideOuter o rxs) = do
         r <- ostep (adaptState gst) o
         case r of
             Yield b s -> do
                 -- rxs1 is forced before it is stored in the state, otherwise a
                 -- thunk is allocated for every element.
                 let !rxs1 = push b rxs
-                return $ Yield b (IterateUnfoldWideOuter s (List rxs1))
-            Skip s -> return $ Skip (IterateUnfoldWideOuter s (List rxs))
-            Stop -> expand (revOnto rxs [])
+                return $ Yield b (IterateUnfoldWideOuter s rxs1)
+            Skip s -> return $ Skip (IterateUnfoldWideOuter s rxs)
+            Stop -> expand (revOntoFrontier rxs FrontierNil)
 
-    step _ (IterateUnfoldWideInner i (List xs)) = do
+    step _ (IterateUnfoldWideInner i xs) = do
         r <- istep i
         case r of
             Yield b s ->
                 case f b of
                     Nothing ->
-                        return $ Yield b (IterateUnfoldWideInner s (List xs))
+                        return $ Yield b (IterateUnfoldWideInner s xs)
                     Just a ->
                         return
                             $ Yield b
                             $ IterateUnfoldWideInnerNonLeaf
-                                s (List xs) (List []) a
-            Skip s -> return $ Skip (IterateUnfoldWideInner s (List xs))
+                                s xs FrontierNil a
+            Skip s -> return $ Skip (IterateUnfoldWideInner s xs)
             Stop -> expand xs
 
     -- a: the seed of the most recent non-leaf node generated by the current
     -- stream, rxs: the seeds of the earlier ones in reverse order. When the
     -- stream stops, a and rxs are put in front of xs in the order they were
     -- generated.
-    step _ (IterateUnfoldWideInnerNonLeaf i (List xs) (List rxs) a) = do
+    step _ (IterateUnfoldWideInnerNonLeaf i xs rxs a) = do
         r <- istep i
         case r of
             Yield b s ->
@@ -971,17 +1036,17 @@ wideDfsUnfoldIterate f (Unfold istep inject) (Stream ostep ost) =
                         return
                             $ Yield b
                             $ IterateUnfoldWideInnerNonLeaf
-                                s (List xs) (List rxs) a
+                                s xs rxs a
                     Just a1 -> do
-                        let !rxs1 = a : rxs
+                        let !rxs1 = FrontierCons a rxs
                         return
                             $ Yield b
                             $ IterateUnfoldWideInnerNonLeaf
-                                s (List xs) (List rxs1) a1
+                                s xs rxs1 a1
             Skip s ->
                 return
                     $ Skip
-                    $ IterateUnfoldWideInnerNonLeaf s (List xs) (List rxs) a
+                    $ IterateUnfoldWideInnerNonLeaf s xs rxs a
             Stop ->
                 case rxs of
                     -- The stream generated only one non-leaf node. a is kept
@@ -990,19 +1055,19 @@ wideDfsUnfoldIterate f (Unfold istep inject) (Stream ostep ost) =
                     -- one non-leaf child, such as a long path or a path with
                     -- leaf children at every node. On such a tree the
                     -- traversal does not allocate any list cells.
-                    [] -> do
+                    FrontierNil -> do
                         i1 <- inject a
                         i1 `seq` return
                             $ Skip
-                            $ IterateUnfoldWideInner i1 (List xs)
-                    _ -> expand (revOnto rxs (a : xs))
+                            $ IterateUnfoldWideInner i1 xs
+                    _ -> expand (revOntoFrontier rxs (FrontierCons a xs))
 
 -- The state of 'wideDfsUnfoldIterateRev', 'bfsUnfoldIterateMaybe' and
 -- 'bfsUnfoldIterateRev'. The seeds waiting to be expanded are kept in lists.
 ANN_TYPE(IterateUnfoldListState,Fuse)
 data IterateUnfoldListState o i a =
-      IterateUnfoldListOuter o (List a)
-    | IterateUnfoldListInner i (List a) (List a)
+      IterateUnfoldListOuter o (Frontier a)
+    | IterateUnfoldListInner i (Frontier a) (Frontier a)
 
 -- | Like 'wideDfsUnfoldIterate' but the children of a node are expanded in
 -- reverse order, the last child first. The traversal order is the same as
@@ -1011,18 +1076,19 @@ data IterateUnfoldListState o i a =
 --
 -- When the output order does not matter, wide DFS, this or
 -- 'wideDfsUnfoldIterate', is a good choice for any tree shape. On trees held
--- in memory this takes less than twice the time of the fastest unfold form
--- traversal, while the DFS and BFS combinators take several times the time of
+-- in memory this is close to the fastest unfold form traversal on every
+-- tree shape, while the DFS and BFS combinators take several times the time of
 -- the fastest on some tree shapes. It keeps one stream open at a time, and
 -- stores the pending non-leaf children of the nodes on the current path.
 --
--- On complete binary trees this is the fastest of the fixed order traversal
--- combinators. On deep trees in which at most one child of each node has
--- children, such as a long path or a path with leaf children at every node,
--- wide DFS is the fastest: 'wideDfsUnfoldIterate' on a path with leaf
--- children, and either of the two on a long path. Leaves are not stored,
--- only the children that have children, so on such a tree the number of
--- stored seeds is constant, however many leaf children each node has.
+-- On complete binary trees this takes slightly more time than
+-- 'unfoldIterateMaybe_', the fastest. On deep trees in which at most one
+-- child of each node has children, such as a long path or a path with leaf
+-- children at every node, wide DFS is the fastest: 'wideDfsUnfoldIterate'
+-- on a path with leaf children, and either of the two on a long path. Leaves
+-- are not stored, only the children that have children, so on such a tree
+-- the number of stored seeds is constant, however many leaf children each
+-- node has.
 -- 'unfoldIterateMaybe' stores a stream for each level of the current path.
 -- On other deep trees wide DFS also stores children for every level of the
 -- current path.
@@ -1041,7 +1107,7 @@ wideDfsUnfoldIterateRev :: Monad m =>
     -> Stream m b
     -> Stream m b
 wideDfsUnfoldIterateRev f (Unfold istep inject) (Stream ostep ost) =
-    Stream step (IterateUnfoldListOuter ost (List []))
+    Stream step (IterateUnfoldListOuter ost FrontierNil)
 
     where
 
@@ -1049,45 +1115,45 @@ wideDfsUnfoldIterateRev f (Unfold istep inject) (Stream ostep ost) =
     push b xs =
         case f b of
             Nothing -> xs
-            Just a -> a:xs
+            Just a -> FrontierCons a xs
 
     {-# INLINE_LATE step #-}
-    step gst (IterateUnfoldListOuter o (List xs)) = do
+    step gst (IterateUnfoldListOuter o xs) = do
         r <- ostep (adaptState gst) o
         case r of
             Yield b s -> do
                 -- xs1 is forced before it is stored in the state, otherwise a
                 -- thunk is allocated for every element.
                 let !xs1 = push b xs
-                return $ Yield b (IterateUnfoldListOuter s (List xs1))
-            Skip s -> return $ Skip (IterateUnfoldListOuter s (List xs))
+                return $ Yield b (IterateUnfoldListOuter s xs1)
+            Skip s -> return $ Skip (IterateUnfoldListOuter s xs)
             Stop ->
                 case xs of
-                    (y:ys) -> do
+                    FrontierCons y ys -> do
                         i <- inject y
                         i `seq` return
                             $ Skip
-                            $ IterateUnfoldListInner i (List ys) (List [])
-                    [] -> return Stop
+                            $ IterateUnfoldListInner i ys FrontierNil
+                    FrontierNil -> return Stop
 
     -- The second list of IterateUnfoldListInner is not used.
-    step _ (IterateUnfoldListInner i (List xs) _) = do
+    step _ (IterateUnfoldListInner i xs _) = do
         r <- istep i
         case r of
             Yield b s -> do
                 let !xs1 = push b xs
                 return
-                    $ Yield b (IterateUnfoldListInner s (List xs1) (List []))
+                    $ Yield b (IterateUnfoldListInner s xs1 FrontierNil)
             Skip s ->
-                return $ Skip (IterateUnfoldListInner s (List xs) (List []))
+                return $ Skip (IterateUnfoldListInner s xs FrontierNil)
             Stop ->
                 case xs of
-                    (y:ys) -> do
+                    FrontierCons y ys -> do
                         i1 <- inject y
                         i1 `seq` return
                             $ Skip
-                            $ IterateUnfoldListInner i1 (List ys) (List [])
-                    [] -> return Stop
+                            $ IterateUnfoldListInner i1 ys FrontierNil
+                    FrontierNil -> return Stop
 
 -- | Same as @wideDfsUnfoldIterateRev Just@.
 {-# DEPRECATED altBfsUnfoldIterate "Please use wideDfsUnfoldIterateRev instead." #-}
@@ -1127,7 +1193,7 @@ bfsUnfoldIterateMaybe :: Monad m =>
     -> Stream m b
     -> Stream m b
 bfsUnfoldIterateMaybe f (Unfold istep inject) (Stream ostep ost) =
-    Stream step (IterateUnfoldListOuter ost (List []))
+    Stream step (IterateUnfoldListOuter ost FrontierNil)
 
     where
 
@@ -1135,55 +1201,55 @@ bfsUnfoldIterateMaybe f (Unfold istep inject) (Stream ostep ost) =
     push b rxs =
         case f b of
             Nothing -> rxs
-            Just a -> a:rxs
+            Just a -> FrontierCons a rxs
 
     -- xs: the remaining seeds of the current level, rxs: the seeds of the next
     -- level in reverse order.
     {-# INLINE_LATE step #-}
-    step gst (IterateUnfoldListOuter o (List rxs)) = do
+    step gst (IterateUnfoldListOuter o rxs) = do
         r <- ostep (adaptState gst) o
         case r of
             Yield b s -> do
                 -- rxs1 is forced before it is stored in the state, otherwise a
                 -- thunk is allocated for every element.
                 let !rxs1 = push b rxs
-                return $ Yield b (IterateUnfoldListOuter s (List rxs1))
-            Skip s -> return $ Skip (IterateUnfoldListOuter s (List rxs))
+                return $ Yield b (IterateUnfoldListOuter s rxs1)
+            Skip s -> return $ Skip (IterateUnfoldListOuter s rxs)
             Stop ->
-                case reverse rxs of
-                    (y:ys) -> do
+                case revOntoFrontier rxs FrontierNil of
+                    FrontierCons y ys -> do
                         i <- inject y
                         i `seq` return
                             $ Skip
-                            $ IterateUnfoldListInner i (List ys) (List [])
-                    [] -> return Stop
+                            $ IterateUnfoldListInner i ys FrontierNil
+                    FrontierNil -> return Stop
 
-    step _ (IterateUnfoldListInner i (List xs) (List rxs)) = do
+    step _ (IterateUnfoldListInner i xs rxs) = do
         r <- istep i
         case r of
             Yield b s -> do
                 let !rxs1 = push b rxs
                 return
                     $ Yield b
-                    $ IterateUnfoldListInner s (List xs) (List rxs1)
+                    $ IterateUnfoldListInner s xs rxs1
             Skip s ->
-                return $ Skip (IterateUnfoldListInner s (List xs) (List rxs))
+                return $ Skip (IterateUnfoldListInner s xs rxs)
             Stop ->
                 case xs of
-                    (y:ys) -> do
+                    FrontierCons y ys -> do
                         i1 <- inject y
                         i1 `seq` return
                             $ Skip
-                            $ IterateUnfoldListInner i1 (List ys) (List rxs)
-                    [] ->
-                        case reverse rxs of
-                            (y:ys) -> do
+                            $ IterateUnfoldListInner i1 ys rxs
+                    FrontierNil ->
+                        case revOntoFrontier rxs FrontierNil of
+                            FrontierCons y ys -> do
                                 i1 <- inject y
                                 i1 `seq` return
                                     (Skip
                                         (IterateUnfoldListInner
-                                            i1 (List ys) (List [])))
-                            [] -> return Stop
+                                            i1 ys FrontierNil))
+                            FrontierNil -> return Stop
 
 -- | Same as @bfsUnfoldIterateMaybe Just@.
 {-# DEPRECATED bfsUnfoldIterate "Please use bfsUnfoldIterateMaybe instead." #-}
@@ -1202,9 +1268,8 @@ unfoldIterateBfs = bfsUnfoldIterateMaybe Just
 -- the resource use is the same as that of 'bfsUnfoldIterateMaybe'.
 --
 -- Use it when the order of the elements within a level does not matter. It
--- is faster than 'bfsUnfoldIterateMaybe' when a level holds many seeds, as in
--- a complete binary tree, and takes 9 percent more time when a level holds
--- few seeds, as in a complete 1000-ary tree.
+-- takes less time than 'bfsUnfoldIterateMaybe' on most tree shapes; on a
+-- complete 1000-ary tree the two take about the same time.
 --
 -- A traversal of 'Either' elements, in which a @Left a@ element has children
 -- generated from the seed @a@ and a @Right b@ element is a leaf:
@@ -1220,7 +1285,7 @@ bfsUnfoldIterateRev :: Monad m =>
     -> Stream m b
     -> Stream m b
 bfsUnfoldIterateRev f (Unfold istep inject) (Stream ostep ost) =
-    Stream step (IterateUnfoldListOuter ost (List []))
+    Stream step (IterateUnfoldListOuter ost FrontierNil)
 
     where
 
@@ -1228,55 +1293,55 @@ bfsUnfoldIterateRev f (Unfold istep inject) (Stream ostep ost) =
     push b rxs =
         case f b of
             Nothing -> rxs
-            Just a -> a:rxs
+            Just a -> FrontierCons a rxs
 
     -- xs: the remaining seeds of the current level, rxs: the seeds of the next
     -- level in reverse order.
     {-# INLINE_LATE step #-}
-    step gst (IterateUnfoldListOuter o (List rxs)) = do
+    step gst (IterateUnfoldListOuter o rxs) = do
         r <- ostep (adaptState gst) o
         case r of
             Yield b s -> do
                 -- rxs1 is forced before it is stored in the state, otherwise a
                 -- thunk is allocated for every element.
                 let !rxs1 = push b rxs
-                return $ Yield b (IterateUnfoldListOuter s (List rxs1))
-            Skip s -> return $ Skip (IterateUnfoldListOuter s (List rxs))
+                return $ Yield b (IterateUnfoldListOuter s rxs1)
+            Skip s -> return $ Skip (IterateUnfoldListOuter s rxs)
             Stop ->
                 case rxs of
-                    (y:ys) -> do
+                    FrontierCons y ys -> do
                         i <- inject y
                         i `seq` return
                             $ Skip
-                            $ IterateUnfoldListInner i (List ys) (List [])
-                    [] -> return Stop
+                            $ IterateUnfoldListInner i ys FrontierNil
+                    FrontierNil -> return Stop
 
-    step _ (IterateUnfoldListInner i (List xs) (List rxs)) = do
+    step _ (IterateUnfoldListInner i xs rxs) = do
         r <- istep i
         case r of
             Yield b s -> do
                 let !rxs1 = push b rxs
                 return
                     $ Yield b
-                    $ IterateUnfoldListInner s (List xs) (List rxs1)
+                    $ IterateUnfoldListInner s xs rxs1
             Skip s ->
-                return $ Skip (IterateUnfoldListInner s (List xs) (List rxs))
+                return $ Skip (IterateUnfoldListInner s xs rxs)
             Stop ->
                 case xs of
-                    (y:ys) -> do
+                    FrontierCons y ys -> do
                         i1 <- inject y
                         i1 `seq` return
                             $ Skip
-                            $ IterateUnfoldListInner i1 (List ys) (List rxs)
-                    [] ->
+                            $ IterateUnfoldListInner i1 ys rxs
+                    FrontierNil ->
                         case rxs of
-                            (y:ys) -> do
+                            FrontierCons y ys -> do
                                 i1 <- inject y
                                 i1 `seq` return
                                     (Skip
                                         (IterateUnfoldListInner
-                                            i1 (List ys) (List [])))
-                            [] -> return Stop
+                                            i1 ys FrontierNil))
+                            FrontierNil -> return Stop
 
 ------------------------------------------------------------------------------
 -- Folding a tree bottom up
@@ -1388,7 +1453,7 @@ foldUnfoldTreeWith f (Unfold istep inject) alg = go
     -- The stream of the results of the children is built from the step of
     -- the unfold, rather than with Stream.unfold. With Stream.unfold the loop
     -- over the children was not specialized on the unfold state, and it was
-    -- 2 to 3.5 times slower on complete trees.
+    -- more than twice as slow on complete trees.
     go b =
         case f b of
             Nothing -> alg b Stream.nil
@@ -1441,9 +1506,14 @@ foldUnfoldTree f unf node = foldUnfoldTreeWith f unf (Stream.fold . node)
 -- state of the unfold of the remaining children of a node and the state of
 -- the 'Refold' of the node. The rest of the stack is a field of the frame, so
 -- that a frame does not need a separate cons cell.
+--
+-- The unfold state and the rest of the stack are strict fields, as in
+-- 'UnfoldStack'. The state of the 'Refold' is lazy, so that the accumulator
+-- of the 'Refold' is not evaluated when the frame is pushed. The strict
+-- fields make complete binary trees faster.
 ANN_TYPE(RefoldStack,NoSpecConstr)
 data RefoldStack i s =
-      RefoldFrame i s (RefoldStack i s)
+      RefoldFrame !i s !(RefoldStack i s)
     | RefoldEmpty
 
 -- XXX A stream version of refoldUnfoldTree could output the result of each
