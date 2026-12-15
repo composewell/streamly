@@ -227,6 +227,100 @@ concatMapStreams :: Int -> Int -> IO ()
 concatMapStreams outer inner =
     withRandomIntIO (S.drain . S.concatMap id . sourceConcatMapStreams outer inner)
 
+-- concatMap and unfoldEach with an inner stream of 3 elements, generated
+-- in different ways from the outer element. The elements are summed so
+-- that they are computed. The helpers are called with all their arguments,
+-- otherwise they are not inlined and the inner stream does not fuse.
+
+{-# INLINE sumConcatMap3 #-}
+sumConcatMap3 :: (Int -> Stream IO Int) -> Int -> IO Int
+sumConcatMap3 f outer = withRandomIntIO $ \n ->
+    S.fold FL.sum $ S.concatMap f (sourceUnfoldr outer n)
+
+{-# NOINLINE concatMapFromList3 #-}
+concatMapFromList3 :: Int -> IO Int
+concatMapFromList3 outer =
+    sumConcatMap3 (\x -> S.fromList [x, x + 1, x + 2]) outer
+
+{-# NOINLINE concatMapCons3 #-}
+concatMapCons3 :: Int -> IO Int
+concatMapCons3 outer =
+    sumConcatMap3
+        (\x -> S.cons x $ S.cons (x + 1) $ S.fromPure (x + 2)) outer
+
+-- The state of the inner stream is the index of the next element. The step
+-- function captures the outer element, the inner stream does not fuse.
+{-# NOINLINE concatMapGenerate3 #-}
+concatMapGenerate3 :: Int -> IO Int
+concatMapGenerate3 outer =
+    sumConcatMap3 (\x -> S.generate 3 (element x)) outer
+
+    where
+
+    element x i =
+        case i of
+            0 -> x
+            1 -> x + 1
+            _ -> x + 2
+
+-- The state of the inner stream is the outer element and the index of the
+-- next element. The step function does not capture any variable, the inner
+-- stream fuses. With GHC 9.10, @S.Stream f@ with a top-level step function
+-- @f@ of two arguments, in place of the lambda, does not fuse.
+data Index3 = Index3 !Int !Int
+
+{-# INLINE stepIndex3 #-}
+stepIndex3 :: Monad m => Index3 -> m (S.Step Index3 Int)
+stepIndex3 (Index3 x i) =
+    return
+        $ case i of
+            0 -> S.Yield x (Index3 x 1)
+            1 -> S.Yield (x + 1) (Index3 x 2)
+            2 -> S.Yield (x + 2) (Index3 x 3)
+            _ -> S.Stop
+
+{-# NOINLINE concatMapIndex3 #-}
+concatMapIndex3 :: Int -> IO Int
+concatMapIndex3 outer =
+    sumConcatMap3 (\x -> S.Stream (\_ st -> stepIndex3 st) (Index3 x 0)) outer
+
+{-# NOINLINE concatMapEnumerate3 #-}
+concatMapEnumerate3 :: Int -> IO Int
+concatMapEnumerate3 outer =
+    sumConcatMap3 (\x -> S.enumerateFromTo x (x + 2)) outer
+
+{-# INLINE sumUnfoldEach3 #-}
+sumUnfoldEach3 :: Unfold IO Int Int -> Int -> IO Int
+sumUnfoldEach3 unf outer = withRandomIntIO $ \n ->
+    S.fold FL.sum $ S.unfoldEach unf (sourceUnfoldr outer n)
+
+{-# NOINLINE unfoldEachFromList3 #-}
+unfoldEachFromList3 :: Int -> IO Int
+unfoldEachFromList3 outer =
+    sumUnfoldEach3 (UF.lmap (\x -> [x, x + 1, x + 2]) UF.fromList) outer
+
+{-# NOINLINE unfoldEachEnumerate3 #-}
+unfoldEachEnumerate3 :: Int -> IO Int
+unfoldEachEnumerate3 outer =
+    sumUnfoldEach3 (UF.lmap (\x -> (x, x + 2)) UF.enumerateFromTo) outer
+
+-- The index-state stream of concatMapIndex3 as an Unfold.
+{-# NOINLINE unfoldEachIndex3 #-}
+unfoldEachIndex3 :: Int -> IO Int
+unfoldEachIndex3 outer =
+    sumUnfoldEach3 (UF.Unfold stepIndex3 (\x -> return (Index3 x 0))) outer
+
+-- A range without the overflow handling of enumerateFromTo: it does not
+-- terminate if the end of the range is maxBound.
+{-# NOINLINE unfoldEachUnfoldr3 #-}
+unfoldEachUnfoldr3 :: Int -> IO Int
+unfoldEachUnfoldr3 outer =
+    sumUnfoldEach3 (UF.lmap (\x -> (x, x + 2)) (UF.unfoldr step)) outer
+
+    where
+
+    step (i, to) = if i <= to then Just (i, (i + 1, to)) else Nothing
+
 -- concatMap unfoldr/unfoldr
 
 {-# NOINLINE concatMapPure #-}
@@ -461,6 +555,26 @@ benchmarks size =
           unfoldEach2 sqrtVal sqrtVal)
     , (SpaceO_1, benchIO "unfoldEach2 outer=1 inner=Max" $ unfoldEach2 1 size)
     , (SpaceO_1, benchIO "unfoldEach3 outer=inner=(cubert Max)" $ unfoldEach3 size)
+
+    -- Generating a small inner stream (inner=3) for concatMap/unfoldEach
+    , (SpaceO_1, benchIO "concatMap inner=3 fromList" $
+          concatMapFromList3 (size `div` 3))
+    , (SpaceO_1, benchIO "concatMap inner=3 cons" $
+          concatMapCons3 (size `div` 3))
+    , (SpaceO_1, benchIO "concatMap inner=3 generate" $
+          concatMapGenerate3 (size `div` 3))
+    , (SpaceO_1, benchIO "concatMap inner=3 index" $
+          concatMapIndex3 (size `div` 3))
+    , (SpaceO_1, benchIO "concatMap inner=3 enumerateFromTo" $
+          concatMapEnumerate3 (size `div` 3))
+    , (SpaceO_1, benchIO "unfoldEach inner=3 fromList" $
+          unfoldEachFromList3 (size `div` 3))
+    , (SpaceO_1, benchIO "unfoldEach inner=3 enumerateFromTo" $
+          unfoldEachEnumerate3 (size `div` 3))
+    , (SpaceO_1, benchIO "unfoldEach inner=3 unfoldr" $
+          unfoldEachUnfoldr3 (size `div` 3))
+    , (SpaceO_1, benchIO "unfoldEach inner=3 index" $
+          unfoldEachIndex3 (size `div` 3))
 
     -- Fold Many
     , (SpaceO_1, benchIO "foldMany" $ foldMany size)
