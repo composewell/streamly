@@ -38,7 +38,7 @@ main = do
     setLocaleEncoding utf8
 
     let bigTree = "benchmark-tmp/dir-structure-big"
-    void $ createDirStucture bigTree 5 5
+    void $ createDirStucture bigTree 5 5 5
 
     defaultMain
         [ bgroup (o_1_space_prefix moduleName)

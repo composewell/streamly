@@ -179,12 +179,25 @@ streamDirChunkedFold f =
 -- Functions
 --------------------------------------------------------------------------------
 
-createDirStucture :: FilePath -> Int -> Int -> IO [FilePath]
-createDirStucture root d w = do
+-- | @createDirStucture root depth width files@ creates a tree of directories
+-- under @root@, @depth@ levels deep, with @width@ subdirectories and @files@
+-- empty files in every directory, @root@ included. Returns the paths of
+-- @root@ and of the directories and files created.
+createDirStucture :: FilePath -> Int -> Int -> Int -> IO [FilePath]
+createDirStucture root d w f = do
     ref <- newIORef [root]
+    createDirectoryIfMissing True root
+    createFiles ref root
     createDirStucture_ ref root d w
     readIORef ref
     where
+    -- appendFile creates a missing file and leaves an existing one unchanged
+    createFiles ref dir =
+        for_ [1..f] $ \i -> do
+            let iStr = show i
+                file = [str|#{dir}|] </> [str|file_#{iStr}|]
+            appendFile file ""
+            modifyIORef' ref (file:)
     createDirStucture_ _ _ depth _ | depth <= 0 = pure ()
     createDirStucture_ ref parentDir depth width = do
         for_ [1..width] $ \i -> do
@@ -192,6 +205,7 @@ createDirStucture root d w = do
                 subDir = [str|#{parentDir}|] </> [str|dir_#{iStr}|]
             createDirectoryIfMissing True subDir
             modifyIORef' ref (subDir:)
+            createFiles ref subDir
             createDirStucture_ ref subDir (depth - 1) width
 
 -- Fastest implementation. On Windows the underlying readEitherByteChunks

@@ -76,7 +76,7 @@ testSymLinkFollow tmpDir = do
     let fp = tmpDir </> "dir-structure-small-sym"
     -- We create and use a different directory tree here for these tests because
     -- of convinence.
-    pathsUnsorted <- runIO $ createDirStucture fp 2 3
+    pathsUnsorted <- runIO $ createDirStucture fp 2 3 0
     paths <-
         runIO
             $ Stream.fold Fold.toList
@@ -151,8 +151,8 @@ runTests tmpDir = do
 
     let smallTree = tmpDir </> "dir-structure-small"
         bigTree = tmpDir </> "dir-structure-big"
-    pathsSmallUnsorted <- createDirStucture smallTree 2 3
-    pathsBigUnsorted <- createDirStucture bigTree 5 5
+    pathsSmallUnsorted <- createDirStucture smallTree 2 3 2
+    pathsBigUnsorted <- createDirStucture bigTree 5 5 5
 
     pathsSmall <-
         Stream.fold Fold.toList

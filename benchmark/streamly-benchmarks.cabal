@@ -661,7 +661,8 @@ benchmark CrossModule
     ghc-options: +RTS -M500M -RTS
 
 benchmark FileSystem.DirIO
-  import: bench-options
+  -- parConcatIterate needs the threaded RTS to run its workers in parallel
+  import: bench-options-threaded
   type: exitcode-stdio-1.0
   hs-source-dirs: Streamly/Benchmark/FileSystem
   main-is: DirIO.hs

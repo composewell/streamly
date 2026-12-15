@@ -126,6 +126,10 @@ rtsOpts exeName benchName0 = unwords [general, exeSpecific, benchSpecific]
 
         | "Unicode.Char/o-1-space." `isPrefixOf` benchName = "-M32M"
 
+        -- Creating the 19,530 files of the benchmark tree, before the
+        -- benchmark runs, needs about 110M of heap
+        | "FileSystem.DirIO/o-1-space." `isPrefixOf` benchName = "-M128M"
+
         | otherwise = ""
 
 speedOpts :: String -> String -> Maybe Quickness
