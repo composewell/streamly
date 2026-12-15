@@ -46,6 +46,7 @@ import qualified Stream.Type.Basic as Basic
 import qualified Stream.Type.MultiStream as MultiStream
 import qualified Stream.Type.Nested as Nested
 import qualified Stream.Type.ConcatIterate as ConcatIterate
+import qualified Stream.Type.IterateUsage as IterateUsage
 import qualified Stream.Type.UnfoldIterate as UnfoldIterate
 import qualified Stream.Type.Logic as Logic
 
@@ -56,4 +57,5 @@ benchmarks size =
     ++ Nested.benchmarks size
     ++ ConcatIterate.benchmarks size
     ++ UnfoldIterate.benchmarks size
+    ++ IterateUsage.benchmarks size
     ++ Logic.benchmarks size
