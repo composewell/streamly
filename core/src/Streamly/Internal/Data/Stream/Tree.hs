@@ -64,6 +64,7 @@ where
 import Fusion.Plugin.Types (Fuse(..))
 import GHC.Exts (SpecConstrAnnotation(..))
 #endif
+import GHC.Exts (lazy)
 import GHC.Types (SPEC(..))
 
 import Streamly.Internal.Data.Fold.Tree (TreeEvent(..))
@@ -1461,13 +1462,40 @@ foldUnfoldTreeWith f (Unfold istep inject) alg = go
                 s <- inject a
                 alg b (Stream step s)
 
+    {-# INLINE hasChildren #-}
+    hasChildren b =
+        case f b of
+            Nothing -> False
+            Just _ -> True
+
     {-# INLINE_LATE step #-}
     step _ st = do
         r <- istep st
         case r of
-            Yield x s -> do
-                y <- go x
-                return $ Yield y s
+            -- A leaf is folded here rather than by calling go. go is
+            -- recursive and returns a boxed result; here alg is inlined into
+            -- the loop of the parent and the result of the leaf stays
+            -- unboxed. With the leaves folded here, the fold of a complete
+            -- 1000-ary tree takes about half as long as with go for every
+            -- child.
+            --
+            -- lazy keeps GHC from copying the code after the test into each
+            -- result branch of f. When the test was a case on f x, an f
+            -- with a test for the root, such as that of a comb tree, made
+            -- the code after Yield too large for GHC to copy into both Yield
+            -- branches of enumerateFromToNum. The unfold state was then
+            -- boxed for every child, and the fold of a comb tree took twice
+            -- as long. The test is for children rather than for a leaf, so
+            -- that the leaf is the branch that does not jump; with the test
+            -- for a leaf, a complete binary tree took more time.
+            Yield x s ->
+                if lazy (hasChildren x)
+                then do
+                    y <- go x
+                    return $ Yield y s
+                else do
+                    y <- alg x Stream.nil
+                    return $ Yield y s
             Skip s -> return $ Skip s
             Stop -> return Stop
 
