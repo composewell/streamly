@@ -522,9 +522,38 @@ foldBreak fld strm = do
 --
 {-# INLINE_NORMAL fold #-}
 fold :: Monad m => Fold m a b -> Stream m a -> m b
-fold fld strm = do
-    (b, _) <- foldBreak fld strm
-    return b
+-- The idiomatic definition uses foldBreak:
+--
+-- fold fld strm = do
+--     (b, _) <- foldBreak fld strm
+--     return b
+--
+-- foldBreak returns the result through an Either, a rebuilt Fold record and
+-- a tuple. GHC removes them only late in the pipeline, after the first CPR
+-- analysis, so a recursive function that returned the result of fold
+-- returned it boxed, for example go in foldUnfoldTree, which allocated 16
+-- bytes per node. The definition below returns the result of the fold
+-- directly. In the Data.Fold benchmarks it also halved the instructions per
+-- element of sum, and and or.
+fold (Fold fstep begin _ final) (UnStream step state) = do
+    res <- begin
+    case res of
+        FL.Partial fs -> go SPEC fs state
+        FL.Done fb -> return fb
+
+    where
+
+    {-# INLINE go #-}
+    go !_ !fs st = do
+        r <- step defState st
+        case r of
+            Yield x s -> do
+                res <- fstep fs x
+                case res of
+                    FL.Done b -> return b
+                    FL.Partial fs1 -> go SPEC fs1 s
+            Skip s -> go SPEC fs s
+            Stop -> final fs
 
 -- | Append a stream to a fold lazily to build an accumulator incrementally.
 --
