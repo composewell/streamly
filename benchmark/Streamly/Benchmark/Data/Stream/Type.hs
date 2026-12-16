@@ -48,6 +48,7 @@ import qualified Stream.Type.Nested as Nested
 import qualified Stream.Type.ConcatIterate as ConcatIterate
 import qualified Stream.Type.IterateUsage as IterateUsage
 import qualified Stream.Type.UnfoldIterate as UnfoldIterate
+import qualified Stream.Type.UnfoldIterateIdentity as UnfoldIterateIdentity
 import qualified Stream.Type.Logic as Logic
 
 benchmarks :: Int -> [(SpaceComplexity, Benchmark)]
@@ -57,5 +58,6 @@ benchmarks size =
     ++ Nested.benchmarks size
     ++ ConcatIterate.benchmarks size
     ++ UnfoldIterate.benchmarks size
+    ++ UnfoldIterateIdentity.benchmarks size
     ++ IterateUsage.benchmarks size
     ++ Logic.benchmarks size

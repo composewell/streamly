@@ -485,6 +485,7 @@ benchmark Data.Stream
       Stream.Type.Nested
       Stream.Type.Tree
       Stream.Type.UnfoldIterate
+      Stream.Type.UnfoldIterateIdentity
       Stream.Type.Logic
   -- The build of this benchmark uses about 500M.
   if flag(limit-build-mem)

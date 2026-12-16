@@ -59,11 +59,9 @@ traversals tree =
     -- The childRange of the lambda and comb trees has a separate case for
     -- the root. GHC can then build the state of the children unfold in both
     -- branches and pass it to a join point that it does not inline, which
-    -- allocates the state for every node. Whether this happens depends on
-    -- details of the surrounding code, not on the traversal: on the lambda
-    -- tree foldUnfoldTreeWith allocated 12 MB and foldUnfoldTree 3.1 MB, and
-    -- in a standalone program with childRange marked NOINLINE both
-    -- allocated 3.3 MB.
+    -- allocates the state for every node. foldUnfoldTreeWith calls inject
+    -- inside the loop over the children to avoid this; when it called inject
+    -- before the loop, it allocated 10 MB on the lambda tree.
     sumNode b results = (b +) <$> Stream.fold Fold.sum results
     sumNodeFold b = (b +) <$> Fold.sum
 
