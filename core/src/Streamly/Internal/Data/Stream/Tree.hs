@@ -1406,15 +1406,22 @@ bfsFoldIterate = undefined
 -- Generating and folding a tree
 ------------------------------------------------------------------------------
 
+-- The state of the stream of the results of the children of a node in
+-- foldUnfoldTreeWith: before and after inject is called.
+ANN_TYPE(FoldUnfoldState,Fuse)
+data FoldUnfoldState s = FoldUnfoldInject | FoldUnfoldStep s
+
 -- | @foldUnfoldTreeWith f unf alg b@ generates a tree from the root @b@ and
 -- folds it bottom up, without building the tree. When @f@ returns @Just a@
 -- for an element, the 'Unfold' generates the children of the element from
 -- @a@; when it returns 'Nothing', the element is a leaf. @alg@ is called for
 -- every element with the element and the stream of the results of its
 -- children, and returns the result of the element. For a leaf the stream is
--- empty. The result of each element is evaluated to weak head normal form
--- before it is passed to the fold of its parent. 'foldUnfoldTree' is the
--- same with a 'Fold' in place of @alg@.
+-- empty. The inject function of the 'Unfold' is called when @alg@ reads the
+-- stream of an element for the first time; if @alg@ does not read the
+-- stream, it is not called. The result of each element is evaluated to weak
+-- head normal form before it is passed to the fold of its parent.
+-- 'foldUnfoldTree' is the same with a 'Fold' in place of @alg@.
 --
 -- This is a hylomorphism, an unfold followed by a fold without building the
 -- intermediate structure. It is @foldTree alg . unfoldTree g@ of "Data.Tree"
@@ -1469,12 +1476,21 @@ foldUnfoldTreeWith f (Unfold istep inject) alg = go
     -- the unfold, rather than with Stream.unfold. With Stream.unfold the loop
     -- over the children was not specialized on the unfold state, and it was
     -- more than twice as slow on complete trees.
+    --
+    -- inject is called in the first step of the stream rather than before
+    -- the stream, so that the initial state of the unfold is built in the
+    -- loop, where SpecConstr specializes it away. When inject was called
+    -- before the stream, a function a -> s of the unfold with a case on a,
+    -- such as that of a two-path tree, built the initial state in each
+    -- branch of the case and passed it to a join point that GHC did not
+    -- inline, and the state was allocated for every node. The seed is passed
+    -- to step rather than stored in the state, because storing the box of
+    -- the seed kept GHC from unboxing the argument of go, and then the
+    -- result of go, when the result of a leaf was the seed itself.
     go b =
         case f b of
             Nothing -> result b Stream.nil
-            Just a -> do
-                s <- inject a
-                result b (Stream step s)
+            Just a -> result b (Stream (step a) FoldUnfoldInject)
 
     {-# INLINE hasChildren #-}
     hasChildren b =
@@ -1483,7 +1499,12 @@ foldUnfoldTreeWith f (Unfold istep inject) alg = go
             Just _ -> True
 
     {-# INLINE_LATE step #-}
-    step _ st = do
+    step a _ FoldUnfoldInject = do
+        s <- inject a
+        -- Forced for the Identity monad, whose bind does not evaluate s;
+        -- unevaluated, s is not specialized away and is allocated per node.
+        s `seq` return (Skip (FoldUnfoldStep s))
+    step _ _ (FoldUnfoldStep st) = do
         r <- istep st
         case r of
             -- A leaf is folded here rather than by calling go, which saves a
@@ -1504,18 +1525,20 @@ foldUnfoldTreeWith f (Unfold istep inject) alg = go
                 if lazy (hasChildren x)
                 then do
                     y <- go x
-                    return $ Yield y s
+                    return $ Yield y (FoldUnfoldStep s)
                 else do
                     y <- result x Stream.nil
-                    return $ Yield y s
-            Skip s -> return $ Skip s
+                    return $ Yield y (FoldUnfoldStep s)
+            Skip s -> return $ Skip (FoldUnfoldStep s)
             Stop -> return Stop
 
 -- | Like 'foldUnfoldTreeWith', but takes a function that returns a fold for
 -- each element, in place of a function of the stream of the results of its
 -- children. The input of the fold of an element is the outputs of the folds
 -- of its children. For a leaf the fold runs without any input. If the fold
--- returns 'Done', the remaining children of the element are not generated.
+-- returns 'Done', the remaining children of the element are not generated;
+-- if it returns 'Done' before any input, the inject function of the 'Unfold'
+-- is not called for the element.
 --
 -- Definition:
 --
