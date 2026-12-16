@@ -64,7 +64,7 @@ where
 import Fusion.Plugin.Types (Fuse(..))
 import GHC.Exts (SpecConstrAnnotation(..))
 #endif
-import GHC.Exts (lazy)
+import GHC.Exts (inline, lazy)
 import GHC.Types (SPEC(..))
 
 import Streamly.Internal.Data.Fold.Tree (TreeEvent(..))
@@ -1412,7 +1412,9 @@ bfsFoldIterate = undefined
 -- @a@; when it returns 'Nothing', the element is a leaf. @alg@ is called for
 -- every element with the element and the stream of the results of its
 -- children, and returns the result of the element. For a leaf the stream is
--- empty. 'foldUnfoldTree' is the same with a 'Fold' in place of @alg@.
+-- empty. The result of each element is evaluated to weak head normal form
+-- before it is passed to the fold of its parent. 'foldUnfoldTree' is the
+-- same with a 'Fold' in place of @alg@.
 --
 -- This is a hylomorphism, an unfold followed by a fold without building the
 -- intermediate structure. It is @foldTree alg . unfoldTree g@ of "Data.Tree"
@@ -1451,16 +1453,28 @@ foldUnfoldTreeWith f (Unfold istep inject) alg = go
 
     where
 
+    -- inline alg and the evaluation of its result let GHC return the result
+    -- of go unboxed. GHC decides whether to unbox the result of a function
+    -- (CPR analysis) before alg is inlined into go, unless alg is inlined
+    -- with inline. The result of a mapped fold, for example of
+    -- (b +) <$> Fold.sum, is not evaluated, and is not unboxed unless it is
+    -- evaluated here. With both, a complete binary tree allocates nothing
+    -- per node, against 8 bytes.
+    {-# INLINE result #-}
+    result b xs = do
+        !r <- inline alg b xs
+        return r
+
     -- The stream of the results of the children is built from the step of
     -- the unfold, rather than with Stream.unfold. With Stream.unfold the loop
     -- over the children was not specialized on the unfold state, and it was
     -- more than twice as slow on complete trees.
     go b =
         case f b of
-            Nothing -> alg b Stream.nil
+            Nothing -> result b Stream.nil
             Just a -> do
                 s <- inject a
-                alg b (Stream step s)
+                result b (Stream step s)
 
     {-# INLINE hasChildren #-}
     hasChildren b =
@@ -1472,12 +1486,10 @@ foldUnfoldTreeWith f (Unfold istep inject) alg = go
     step _ st = do
         r <- istep st
         case r of
-            -- A leaf is folded here rather than by calling go. go is
-            -- recursive and returns a boxed result; here alg is inlined into
-            -- the loop of the parent and the result of the leaf stays
-            -- unboxed. With the leaves folded here, the fold of a complete
-            -- 1000-ary tree takes about half as long as with go for every
-            -- child.
+            -- A leaf is folded here rather than by calling go, which saves a
+            -- recursive call for every leaf. When the result of go was
+            -- boxed, folding the leaves here made the fold of a complete
+            -- 1000-ary tree take about half as long.
             --
             -- lazy keeps GHC from copying the code after the test into each
             -- result branch of f. When the test was a case on f x, an f
@@ -1494,7 +1506,7 @@ foldUnfoldTreeWith f (Unfold istep inject) alg = go
                     y <- go x
                     return $ Yield y s
                 else do
-                    y <- alg x Stream.nil
+                    y <- result x Stream.nil
                     return $ Yield y s
             Skip s -> return $ Skip s
             Stop -> return Stop
@@ -1528,7 +1540,10 @@ foldUnfoldTree :: Monad m =>
     -> (b -> Fold m r r)
     -> b
     -> m r
-foldUnfoldTree f unf node = foldUnfoldTreeWith f unf (Stream.fold . node)
+foldUnfoldTree f unf node =
+    -- inline lets GHC inline the fold of a node before it decides whether
+    -- to unbox the result of go in foldUnfoldTreeWith.
+    foldUnfoldTreeWith f unf (\b -> Stream.fold (inline node b))
 
 -- | The open nodes of 'refoldUnfoldTree', innermost first. A frame holds the
 -- state of the unfold of the remaining children of a node and the state of
