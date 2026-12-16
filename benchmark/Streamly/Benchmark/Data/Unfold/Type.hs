@@ -964,15 +964,23 @@ benchmarks size =
     , (SpaceO_1, benchIO "takeWhile" $ takeWhile size)
     -- Nesting
     , (SpaceO_1, benchIO "interleave" $ interleave size)
-    , (SpaceO_1, benchIO "unfoldEach inner=outer=(sqrt Max)" $ unfoldEach sqrtVal sqrtVal)
-    , (SpaceO_1, benchIO "unfoldEach inner=1 outer=Max" $ unfoldEach 1 size)
-    , (SpaceO_1, benchIO "unfoldEach inner=Max outer=1" $ unfoldEach size 1)
-    , (SpaceO_1, benchIO "unfoldEachInterleave inner=outer=(sqrt Max)"
-        $ unfoldEachInterleave sqrtVal sqrtVal)
-    , (SpaceO_1, benchIO "unfoldEachInterleave inner=1 outer=Max"
-        $ unfoldEachInterleave 1 size)
-    , (SpaceO_1, benchIO "unfoldEachInterleave inner=Max outer=1"
-        $ unfoldEachInterleave size 1)
+    , (SpaceO_1, benchIO
+          "unfoldEach input=unfoldrM:sqrt(Max) inner=unfoldrM:sqrt(Max)"
+          $ unfoldEach sqrtVal sqrtVal)
+    , (SpaceO_1, benchIO "unfoldEach input=unfoldrM:Max inner=unfoldrM:1" $
+          unfoldEach 1 size)
+    , (SpaceO_1, benchIO "unfoldEach input=unfoldrM:1 inner=unfoldrM:Max" $
+          unfoldEach size 1)
+    , (SpaceO_1, benchIO
+          ("unfoldEachInterleave input=unfoldrM:sqrt(Max)"
+              ++ " inner=unfoldrM:sqrt(Max)")
+          $ unfoldEachInterleave sqrtVal sqrtVal)
+    , (SpaceO_1, benchIO
+          "unfoldEachInterleave input=unfoldrM:Max inner=unfoldrM:1"
+          $ unfoldEachInterleave 1 size)
+    , (SpaceO_1, benchIO
+          "unfoldEachInterleave input=unfoldrM:1 inner=unfoldrM:Max"
+          $ unfoldEachInterleave size 1)
     -- Applicative
     , (SpaceO_1, benchIO "crossApply outer=inner=(sqrt Max)" $ toNullAp size)
     , (SpaceO_1, benchIO "crossApply2 outer=inner=(sqrt Max)" $ crossApply size)
@@ -985,10 +993,22 @@ benchmarks size =
     , (SpaceO_1, benchIO "fairCrossWith outer=inner=(sqrt Max)" $ fairCrossWith size)
     , (SpaceO_1, benchIO "fairCross outer=inner=(sqrt Max)" $ fairCross size)
     -- Monad
-    , (SpaceO_1, benchIO "concatMapM outer=inner=(sqrt Max)" $ concatMapM sqrtVal sqrtVal)
-    , (SpaceO_1, benchIO "concatMapPure outer=inner=(sqrt Max)" $ concatMapPure sqrtVal sqrtVal)
-    , (SpaceO_1, benchIO "concatMap2" $ toNullConcatMap size)
-    , (SpaceO_1, benchIO "concatMap3" $ toNull3ConcatMap size)
+    , (SpaceO_1, benchIO
+          ("concatMapM input=enumerateFromToNum:sqrt(Max)"
+              ++ " inner=enumerateFromToNum:sqrt(Max)")
+          $ concatMapM sqrtVal sqrtVal)
+    , (SpaceO_1, benchIO
+          ("concatMap input=enumerateFromToNum:sqrt(Max)"
+              ++ " inner=enumerateFromToNum:sqrt(Max)")
+          $ concatMapPure sqrtVal sqrtVal)
+    , (SpaceO_1, benchIO
+          ("concatMap depth=2 input=enumerateFromToNum:sqrt(Max)"
+              ++ " inner=fromPure:1")
+          $ toNullConcatMap size)
+    , (SpaceO_1, benchIO
+          ("concatMap depth=3 input=enumerateFromToNum:cbrt(Max)"
+              ++ " inner=fromPure:1")
+          $ toNull3ConcatMap size)
     , (SpaceO_1, benchIO "bind2" $ toNull size)
     , (SpaceO_1, benchIO "bind3" $ toNull3 size)
     , (SpaceO_1, benchIO "breakAfterSome2" $ breakAfterSome size)

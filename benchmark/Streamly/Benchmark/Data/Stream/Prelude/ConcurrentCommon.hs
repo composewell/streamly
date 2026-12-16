@@ -84,11 +84,14 @@ o_n_heap_mergeMap ::
     Int -> (Config -> Config) -> [(SpaceComplexity, Benchmark)]
 o_n_heap_mergeMap value f =
     value2 `seq`
-        [ (HeapO_n, benchIO "parMergeMap (n/100 of 100)"
+        [ (HeapO_n, benchIO
+              "parMergeMap input=unfoldrM:Max/100 inner=unfoldrM:100"
               (mergeMapStreamsWith f (value `div` 100) 100))
-        , (HeapO_n, benchIO "parMergeMap (sqrt n of sqrt n)"
+        , (HeapO_n, benchIO
+              "parMergeMap input=unfoldrM:sqrt(Max) inner=unfoldrM:sqrt(Max)"
               (mergeMapStreamsWith f value2 value2))
-        , (HeapO_n, benchIO "parMergeMap (10 of n/10)"
+        , (HeapO_n, benchIO
+              "parMergeMap input=unfoldrM:10 inner=unfoldrM:Max/10"
               (mergeMapStreamsWith f 10 (value `div` 10)))
         ]
 
@@ -275,17 +278,30 @@ concatFmapStreamsWith f outer inner n =
 o_1_space_concatMap :: String -> Int -> (Config -> Config) -> [(SpaceComplexity, Benchmark)]
 o_1_space_concatMap label value f =
     value2 `seq`
-        [ (SpaceO_1, benchIO ("concat" ++ label ++ " parConcatMap (n of 1)")
+        [ (SpaceO_1, benchIO
+              ("concat" ++ label
+                  ++ " parConcatMap input=unfoldrM:Max inner=unfoldrM:1")
               (concatMapStreamsWith f value 1))
-        , (SpaceO_1, benchIO ("concat" ++ label ++ " parConcatMap (sqrt n of sqrt n)")
+        , (SpaceO_1, benchIO
+              ("concat" ++ label ++ " parConcatMap input=unfoldrM:sqrt(Max)"
+                  ++ " inner=unfoldrM:sqrt(Max)")
               (concatMapStreamsWith f value2 value2))
-        , (SpaceO_1, benchIO ("concat" ++ label ++ " parConcatMap (1 of n)")
+        , (SpaceO_1, benchIO
+              ("concat" ++ label
+                  ++ " parConcatMap input=unfoldrM:1 inner=unfoldrM:Max")
               (concatMapStreamsWith f 1 value))
-        , (SpaceO_1, benchIO ("concat" ++ label ++ " parConcatMapWith (n of 1)")
+        , (SpaceO_1, benchIO
+              ("concat" ++ label
+                  ++ " parConcatMapWith input=unfoldrM:Max inner=unfoldrM:1")
               (concatMapWithStreamsWith f value 1))
-        , (SpaceO_1, benchIO ("concat" ++ label ++ " parConcatMapWith (sqrt n of sqrt n)")
+        , (SpaceO_1, benchIO
+              ("concat" ++ label
+                  ++ " parConcatMapWith input=unfoldrM:sqrt(Max)"
+                  ++ " inner=unfoldrM:sqrt(Max)")
               (concatMapWithStreamsWith f value2 value2))
-        , (SpaceO_1, benchIO ("concat" ++ label ++ " fmap (n of 1)")
+        , (SpaceO_1, benchIO
+              ("concat" ++ label
+                  ++ " parConcat input=unfoldrM:Max inner=unfoldrM:1")
               (concatFmapStreamsWith f value 1))
         ]
 

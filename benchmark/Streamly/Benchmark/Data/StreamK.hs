@@ -934,40 +934,52 @@ benchmarks streamLen iterStreamLen maxIters =
       -- XXX this is horribly slow
       -- , (SpaceO_1, benchIO "concatMap" $ concatMap 4 streamLen16)
 
-      , (SpaceO_1, benchIO "concatMapUnfoldr outer=Max inner=1"
+      , (SpaceO_1, benchIO "concatMap input=unfoldr:Max inner=unfoldr:1"
             $ concatMapUnfoldr streamLen 1)
-      , (SpaceO_1, benchIO "concatMapUnfoldr outer=inner=(sqrt Max)"
+      , (SpaceO_1, benchIO
+            "concatMap input=unfoldr:sqrt(Max) inner=unfoldr:sqrt(Max)"
             $ concatMapUnfoldr streamLen2 streamLen2)
-      , (SpaceO_1, benchIO "concatMapUnfoldr outer=1 inner=Max"
+      , (SpaceO_1, benchIO "concatMap input=unfoldr:1 inner=unfoldr:Max"
             $ concatMapUnfoldr 1 streamLen)
 
-      , (SpaceO_1, benchIO "concatMap outer=Max inner=1"
+      , (SpaceO_1, benchIO "concatMap input=unfoldrM:Max inner=unfoldrM:1"
             $ concatMap streamLen 1)
-      , (SpaceO_1, benchIO "concatMap outer=inner=(sqrt Max)"
+      , (SpaceO_1, benchIO
+            "concatMap input=unfoldrM:sqrt(Max) inner=unfoldrM:sqrt(Max)"
             $ concatMap streamLen2 streamLen2)
-      , (SpaceO_1, benchIO "concatMap outer=1 inner=Max"
+      , (SpaceO_1, benchIO "concatMap input=unfoldrM:1 inner=unfoldrM:Max"
             $ concatMap 1 streamLen)
 
-      , (SpaceO_1, benchIO "concatMapRepl outer=inner=(sqrt Max)"
+      , (SpaceO_1, benchIO
+            "concatMap input=unfoldrM:sqrt(Max) inner=replicate:sqrt(Max)"
             $ concatMapRepl streamLen2 streamLen2)
 
       -- This is for comparison with concatMapFoldableWith
-      , (SpaceO_1, benchIO "concatMapWithId outer=Max inner=1 (fromFoldable)"
+      , (SpaceO_1, benchIO
+            "concatMapWith append id input=fromFoldable:Max inner=fromEffect:1"
             $ concatMapWithId streamLen)
 
-      , (SpaceO_1, benchIO "concatMapWith append outer=Max inner=1"
+      , (SpaceO_1, benchIO
+            "concatMapWith append input=unfoldrM:Max inner=unfoldrM:1"
             $ concatMapWith StreamK.append streamLen 1)
-      , (SpaceO_1, benchIO "concatMapWith append outer=inner=(sqrt Max)"
+      , (SpaceO_1, benchIO
+            ("concatMapWith append"
+                ++ " input=unfoldrM:sqrt(Max) inner=unfoldrM:sqrt(Max)")
             $ concatMapWith StreamK.append streamLen2 streamLen2)
-      , (SpaceO_1, benchIO "concatMapWith append outer=1 inner=Max"
+      , (SpaceO_1, benchIO
+            "concatMapWith append input=unfoldrM:1 inner=unfoldrM:Max"
             $ concatMapWith StreamK.append 1 streamLen)
 
       -- interleave with concatMapWith is O(1)
-      , (SpaceO_1, benchIO "concatMapWith interleave outer=Max inner=1"
+      , (SpaceO_1, benchIO
+            "concatMapWith interleave input=unfoldrM:Max inner=unfoldrM:1"
             $ concatMapWith StreamK.interleave streamLen 1)
-      , (SpaceO_1, benchIO "concatMapWith interleave outer=inner=(sqrt Max)"
+      , (SpaceO_1, benchIO
+            ("concatMapWith interleave"
+                ++ " input=unfoldrM:sqrt(Max) inner=unfoldrM:sqrt(Max)")
             $ concatMapWith StreamK.interleave streamLen2 streamLen2)
-      , (SpaceO_1, benchIO "concatMapWith interleave outer=1 inner=Max"
+      , (SpaceO_1, benchIO
+            "concatMapWith interleave input=unfoldrM:1 inner=unfoldrM:Max"
             $ concatMapWith StreamK.interleave 1 streamLen)
 
       , (SpaceO_1, benchIO "filter-even"     $ filterEven 1 streamLen)
@@ -1005,11 +1017,14 @@ benchmarks streamLen iterStreamLen maxIters =
       , (SpaceO_1, benchIO "zipWithM" $ zipWithM streamLen)
 
       -- join 2 streams using concatMapWith
-      , (SpaceO_1, benchIO "concatMapWith interleave"
+      , (SpaceO_1, benchIO
+            "concatMapWith interleave input=unfoldrM:2 inner=unfoldrM:Max/2"
             $ concatMapWith StreamK.interleave 2 (streamLen `div` 2))
-      , (SpaceO_1, benchIO "concatMapWith D.interleave"
+      , (SpaceO_1, benchIO
+            "concatMapWith D.interleave input=unfoldrM:2 inner=unfoldrM:Max/2"
             $ concatMapWithD Stream.interleave 2 (streamLen `div` 2))
-      , (SpaceO_1, benchIO "concatMapWith D.roundRobin"
+      , (SpaceO_1, benchIO
+            "concatMapWith D.roundRobin input=unfoldrM:2 inner=unfoldrM:Max/2"
             $ concatMapWithD Stream.roundRobin 2 (streamLen `div` 2))
 
       -- join 2 streams using mergeMapWith
@@ -1075,30 +1090,50 @@ benchmarks streamLen iterStreamLen maxIters =
       -- O(n) heap
       , (HeapO_n, benchIO "foldlS" $ foldlS 1 streamLen)
 
-      , (HeapO_n, benchIO "mergeMapWith interleave outer=Max inner=1"
+      , (HeapO_n, benchIO
+            "mergeMapWith interleave input=unfoldrM:Max inner=unfoldrM:1"
             $ mergeMapWith StreamK.interleave streamLen 1)
-      , (HeapO_n, benchIO "mergeMapWith interleave outer=inner=(sqrt Max)"
+      , (HeapO_n, benchIO
+            ("mergeMapWith interleave"
+                ++ " input=unfoldrM:sqrt(Max) inner=unfoldrM:sqrt(Max)")
             $ mergeMapWith StreamK.interleave streamLen2 streamLen2)
-      , (HeapO_n, benchIO "mergeMapWith interleave outer=1 inner=Max"
+      , (HeapO_n, benchIO
+            "mergeMapWith interleave input=unfoldrM:1 inner=unfoldrM:Max"
             $ mergeMapWith StreamK.interleave 1 streamLen)
 
-      , (HeapO_n, benchIO "mergeMapWithD D.interleave outer=inner=(sqrt Max)"
+      , (HeapO_n, benchIO
+            ("mergeMapWith D.interleave"
+                ++ " input=unfoldrM:sqrt(Max) inner=unfoldrM:sqrt(Max)")
             $ mergeMapWithD Stream.interleave streamLen2 streamLen2)
-      , (HeapO_n, benchIO "mergeMapWithD D.roundRobin outer=inner=(sqrt Max)"
+      , (HeapO_n, benchIO
+            ("mergeMapWith D.roundRobin"
+                ++ " input=unfoldrM:sqrt(Max) inner=unfoldrM:sqrt(Max)")
             $ mergeMapWithD Stream.roundRobin streamLen2 streamLen2)
 
-      , (HeapO_n, benchIO "mergeMapWith (mergeBy compare) outer=Max inner=1"
+      , (HeapO_n, benchIO
+            ("mergeMapWith (mergeBy compare)"
+                ++ " input=unfoldrM:Max inner=unfoldrM:1")
             $ mergeMapWith (StreamK.mergeBy compare) streamLen 1)
-      , (HeapO_n, benchIO "mergeMapWith (mergeBy compare) outer=inner=(sqrt Max)"
+      , (HeapO_n, benchIO
+            ("mergeMapWith (mergeBy compare)"
+                ++ " input=unfoldrM:sqrt(Max) inner=unfoldrM:sqrt(Max)")
             $ mergeMapWith (StreamK.mergeBy compare) streamLen2 streamLen2)
-      , (HeapO_n, benchIO "mergeMapWith (mergeBy compare) outer=1 inner=Max"
+      , (HeapO_n, benchIO
+            ("mergeMapWith (mergeBy compare)"
+                ++ " input=unfoldrM:1 inner=unfoldrM:Max")
             $ mergeMapWith (StreamK.mergeBy compare) 1 streamLen)
 
-      , (HeapO_n, benchIO "mergeMapWith (mergeBy (flip compare)) outer=Max inner=1"
+      , (HeapO_n, benchIO
+            ("mergeMapWith (mergeBy (flip compare))"
+                ++ " input=unfoldrM:Max inner=unfoldrM:1")
             $ mergeMapWith (StreamK.mergeBy (flip compare)) streamLen 1)
-      , (HeapO_n, benchIO "mergeMapWith (mergeBy (flip compare)) outer=inner=(sqrt Max)"
+      , (HeapO_n, benchIO
+            ("mergeMapWith (mergeBy (flip compare))"
+                ++ " input=unfoldrM:sqrt(Max) inner=unfoldrM:sqrt(Max)")
             $ mergeMapWith (StreamK.mergeBy (flip compare)) streamLen2 streamLen2)
-      , (HeapO_n, benchIO "mergeMapWith (mergeBy (flip compare)) outer=1 inner=Max"
+      , (HeapO_n, benchIO
+            ("mergeMapWith (mergeBy (flip compare))"
+                ++ " input=unfoldrM:1 inner=unfoldrM:Max")
             $ mergeMapWith (StreamK.mergeBy (flip compare)) 1 streamLen)
 
       {- -- This fails with stack overflow.
@@ -1108,9 +1143,12 @@ benchmarks streamLen iterStreamLen maxIters =
     , (HeapO_n, benchIO "concatMapWithZip (sqrtVal of sqrtVal)"
         (concatMapWithZip sqrtVal sqrtVal))
     -}
-      , (HeapO_n, benchIO "mergeMapWith (zipWith (+)) outer=Max inner=1"
+      , (HeapO_n, benchIO
+            "mergeMapWith (zipWith (+)) input=unfoldrM:Max inner=unfoldrM:1"
             $ mergeMapWith (StreamK.zipWith (+)) streamLen 1)
-      , (HeapO_n, benchIO "mergeMapWith (zipWith (+)) outer=inner=(sqrt Max)"
+      , (HeapO_n, benchIO
+            ("mergeMapWith (zipWith (+))"
+                ++ " input=unfoldrM:sqrt(Max) inner=unfoldrM:sqrt(Max)")
             $ mergeMapWith (StreamK.zipWith (+)) streamLen2 streamLen2)
 
       {- HLINT ignore "Use sort" -}
@@ -1151,9 +1189,13 @@ benchmarks streamLen iterStreamLen maxIters =
 
       -- concatMapWith using StreamD versions of interleave operations are
       -- all quadratic, we just measure the sqrtVal benchmark for comparison.
-      , (SpaceO_n, benchIO "concatMapWithD D.interleave outer=inner=(sqrt Max)"
+      , (SpaceO_n, benchIO
+            ("concatMapWith D.interleave"
+                ++ " input=unfoldrM:sqrt(Max) inner=unfoldrM:sqrt(Max)")
             $ concatMapWithD Stream.interleave streamLen2 streamLen2)
-      , (SpaceO_n, benchIO "concatMapWithD D.roundRobin outer=inner=(sqrt Max)"
+      , (SpaceO_n, benchIO
+            ("concatMapWith D.roundRobin"
+                ++ " input=unfoldrM:sqrt(Max) inner=unfoldrM:sqrt(Max)")
             $ concatMapWithD Stream.roundRobin streamLen2 streamLen2)
       ]
 

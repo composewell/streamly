@@ -510,77 +510,107 @@ benchmarks size =
     , (SpaceO_1, benchIO "zipWithM" $ zipWithM size)
 
     -- concatMap
-    , (SpaceO_1, benchIO "concatEffect" $ concatEffect size)
-    , (SpaceO_1, benchIO "concatMap" $ concatMap 2 (size `div` 2))
-    , (SpaceO_1, benchIO "concatMap unfoldr outer=Max inner=1" $
+    , (SpaceO_1, benchIO "concatEffect input=unfoldrM:Max" $ concatEffect size)
+    , (SpaceO_1, benchIO "concatMap input=unfoldrM:2 inner=unfoldrM:Max/2" $
+          concatMap 2 (size `div` 2))
+    , (SpaceO_1, benchIO "concatMap input=unfoldr:Max inner=unfoldr:1" $
           concatMapPure size 1)
-    , (SpaceO_1, benchIO "concatMap unfoldr outer=inner=(sqrt Max)" $
-          concatMapPure sqrtVal sqrtVal)
-    , (SpaceO_1, benchIO "concatMap unfoldr outer=1 inner=Max" $
+    , (SpaceO_1, benchIO
+          "concatMap input=unfoldr:sqrt(Max) inner=unfoldr:sqrt(Max)"
+          $ concatMapPure sqrtVal sqrtVal)
+    , (SpaceO_1, benchIO "concatMap input=unfoldr:1 inner=unfoldr:Max" $
           concatMapPure 1 size)
-    , (SpaceO_1, benchIO "concatMap unfoldrM outer=max inner=1" $
+    , (SpaceO_1, benchIO "concatMap input=unfoldrM:Max inner=unfoldrM:1" $
           concatMap size 1)
-    , (SpaceO_1, benchIO "concatMap unfoldrM outer=inner=(sqrt Max)" $
-          concatMap sqrtVal sqrtVal)
-    , (SpaceO_1, benchIO "concatMap unfoldrM outer=1 inner=Max" $
+    , (SpaceO_1, benchIO
+          "concatMap input=unfoldrM:sqrt(Max) inner=unfoldrM:sqrt(Max)"
+          $ concatMap sqrtVal sqrtVal)
+    , (SpaceO_1, benchIO "concatMap input=unfoldrM:1 inner=unfoldrM:Max" $
           concatMap 1 size)
     -- Using boxed values/streams may have entirely different perf profile
-    , (SpaceO_1, benchIO "concatMap Streams fromPure outer=max inner=1" $
+    , (SpaceO_1, benchIO "concatMap id input=unfoldr:Max inner=fromPure:1" $
           concatMapSingletonStreams size)
-    , (SpaceO_1, benchIO "concatMap Streams unfoldr outer=max inner=1" $
+    , (SpaceO_1, benchIO "concatMap id input=unfoldr:Max inner=unfoldr:1" $
           concatMapStreams size 1)
-    , (SpaceO_1, benchIO "concatMap Streams unfoldr outer=inner=(sqrt Max)" $
-          concatMapStreams sqrtVal sqrtVal)
-    , (SpaceO_1, benchIO "concatMap Streams unfoldr outer=1 inner=Max" $
+    , (SpaceO_1, benchIO
+          "concatMap id input=unfoldr:sqrt(Max) inner=unfoldr:sqrt(Max)"
+          $ concatMapStreams sqrtVal sqrtVal)
+    , (SpaceO_1, benchIO "concatMap id input=unfoldr:1 inner=unfoldr:Max" $
           concatMapStreams 1 size)
-    , (SpaceO_1, benchIO "concatMapM unfoldrM outer=max inner=1" $
+    , (SpaceO_1, benchIO "concatMapM input=unfoldrM:Max inner=unfoldrM:1" $
           concatMapM size 1)
-    , (SpaceO_1, benchIO "concatMapM unfoldrM outer=inner=(sqrt Max)" $
-          concatMapM sqrtVal sqrtVal)
-    , (SpaceO_1, benchIO "concatMapM unfoldrM outer=1 inner=Max" $
+    , (SpaceO_1, benchIO
+          "concatMapM input=unfoldrM:sqrt(Max) inner=unfoldrM:sqrt(Max)"
+          $ concatMapM sqrtVal sqrtVal)
+    , (SpaceO_1, benchIO "concatMapM input=unfoldrM:1 inner=unfoldrM:Max" $
           concatMapM 1 size)
-    , (SpaceO_1, benchIO "concatMapM2 fromPure" $ concatMapM2 sqrtVal)
-    , (SpaceO_1, benchIO "concatMapM3 fromPure" $ concatMapM3 cubertVal)
+    , (SpaceO_1, benchIO
+          "concatMapM depth=2 input=unfoldrM:sqrt(Max) inner=fromPure:1"
+          $ concatMapM2 sqrtVal)
+    , (SpaceO_1, benchIO
+          "concatMapM depth=3 input=unfoldrM:cbrt(Max) inner=fromPure:1"
+          $ concatMapM3 cubertVal)
 
     -- unfoldEach
-    , (SpaceO_1, benchIO "unfoldEach outer=Max inner=1" $ unfoldEach size 1)
-    , (SpaceO_1, benchIO "unfoldEach outer=inner=(sqrt Max)" $
-          unfoldEach sqrtVal sqrtVal)
-    , (SpaceO_1, benchIO "unfoldEach outer=1 inner=Max" $ unfoldEach 1 size)
-    , (SpaceO_1, benchIO "unfoldEach2 outer=Max inner=1" $ unfoldEach2 size 1)
-    , (SpaceO_1, benchIO "unfoldEach2 outer=inner=(sqrt Max)" $
-          unfoldEach2 sqrtVal sqrtVal)
-    , (SpaceO_1, benchIO "unfoldEach2 outer=1 inner=Max" $ unfoldEach2 1 size)
-    , (SpaceO_1, benchIO "unfoldEach3 outer=inner=(cubert Max)" $ unfoldEach3 size)
-    , (SpaceO_1, benchIO "concatMapViaUnfoldEach outer=max inner=1" $
-          concatMapViaUnfoldEach size 1)
-    , (SpaceO_1, benchIO "concatMapViaUnfoldEach outer=inner=(sqrt Max)" $
-          concatMapViaUnfoldEach sqrtVal sqrtVal)
-    , (SpaceO_1, benchIO "concatMapViaUnfoldEach outer=1 inner=Max" $
-          concatMapViaUnfoldEach 1 size)
-    , (SpaceO_1, benchIO "unfoldCross outer=max inner=1" $ unfoldCross size 1)
-    , (SpaceO_1, benchIO "unfoldCross outer=inner=(sqrt Max)" $
-          unfoldCross sqrtVal sqrtVal)
-    , (SpaceO_1, benchIO "unfoldCross outer=1 inner=Max" $ unfoldCross 1 size)
+    , (SpaceO_1, benchIO "unfoldEach input=unfoldrM:Max inner=unfoldrM:1" $
+          unfoldEach size 1)
+    , (SpaceO_1, benchIO
+          "unfoldEach input=unfoldrM:sqrt(Max) inner=unfoldrM:sqrt(Max)"
+          $ unfoldEach sqrtVal sqrtVal)
+    , (SpaceO_1, benchIO "unfoldEach input=unfoldrM:1 inner=unfoldrM:Max" $
+          unfoldEach 1 size)
+    , (SpaceO_1, benchIO
+          "unfoldEach input=unfoldrM:Max inner=carryInput.unfoldrM:1"
+          $ unfoldEach2 size 1)
+    , (SpaceO_1, benchIO
+          ("unfoldEach input=unfoldrM:sqrt(Max)"
+              ++ " inner=carryInput.unfoldrM:sqrt(Max)")
+          $ unfoldEach2 sqrtVal sqrtVal)
+    , (SpaceO_1, benchIO
+          "unfoldEach input=unfoldrM:1 inner=carryInput.unfoldrM:Max"
+          $ unfoldEach2 1 size)
+    , (SpaceO_1, benchIO
+          ("unfoldEach depth=2 input=unfoldrM:cbrt(Max)"
+              ++ " inner=carryInput.unfoldrM:cbrt(Max)")
+          $ unfoldEach3 size)
+    , (SpaceO_1, benchIO
+          "unfoldEach input=unfoldrM:Max inner=fromStream.unfoldrM:1"
+          $ concatMapViaUnfoldEach size 1)
+    , (SpaceO_1, benchIO
+          ("unfoldEach input=unfoldrM:sqrt(Max)"
+              ++ " inner=fromStream.unfoldrM:sqrt(Max)")
+          $ concatMapViaUnfoldEach sqrtVal sqrtVal)
+    , (SpaceO_1, benchIO
+          "unfoldEach input=unfoldrM:1 inner=fromStream.unfoldrM:Max"
+          $ concatMapViaUnfoldEach 1 size)
+    , (SpaceO_1, benchIO "unfoldCross input=unfoldrM:Max inner=unfoldrM:1" $
+          unfoldCross size 1)
+    , (SpaceO_1, benchIO
+          "unfoldCross input=unfoldrM:sqrt(Max) inner=unfoldrM:sqrt(Max)"
+          $ unfoldCross sqrtVal sqrtVal)
+    , (SpaceO_1, benchIO "unfoldCross input=unfoldrM:1 inner=unfoldrM:Max" $
+          unfoldCross 1 size)
 
     -- Generating a small inner stream (inner=3) for concatMap/unfoldEach
-    , (SpaceO_1, benchIO "concatMap inner=3 fromList" $
+    , (SpaceO_1, benchIO "concatMap input=unfoldr:Max/3 inner=fromList:3" $
           concatMapFromList3 (size `div` 3))
-    , (SpaceO_1, benchIO "concatMap inner=3 cons" $
+    , (SpaceO_1, benchIO "concatMap input=unfoldr:Max/3 inner=cons:3" $
           concatMapCons3 (size `div` 3))
-    , (SpaceO_1, benchIO "concatMap inner=3 generate" $
+    , (SpaceO_1, benchIO "concatMap input=unfoldr:Max/3 inner=generate:3" $
           concatMapGenerate3 (size `div` 3))
-    , (SpaceO_1, benchIO "concatMap inner=3 index" $
+    , (SpaceO_1, benchIO "concatMap input=unfoldr:Max/3 inner=index:3" $
           concatMapIndex3 (size `div` 3))
-    , (SpaceO_1, benchIO "concatMap inner=3 enumerateFromTo" $
-          concatMapEnumerate3 (size `div` 3))
-    , (SpaceO_1, benchIO "unfoldEach inner=3 fromList" $
+    , (SpaceO_1, benchIO
+          "concatMap input=unfoldr:Max/3 inner=enumerateFromTo:3"
+          $ concatMapEnumerate3 (size `div` 3))
+    , (SpaceO_1, benchIO "unfoldEach input=unfoldr:Max/3 inner=fromList:3" $
           unfoldEachFromList3 (size `div` 3))
-    , (SpaceO_1, benchIO "unfoldEach inner=3 enumerateFromTo" $
-          unfoldEachEnumerate3 (size `div` 3))
-    , (SpaceO_1, benchIO "unfoldEach inner=3 unfoldr" $
+    , (SpaceO_1, benchIO
+          "unfoldEach input=unfoldr:Max/3 inner=enumerateFromTo:3"
+          $ unfoldEachEnumerate3 (size `div` 3))
+    , (SpaceO_1, benchIO "unfoldEach input=unfoldr:Max/3 inner=unfoldr:3" $
           unfoldEachUnfoldr3 (size `div` 3))
-    , (SpaceO_1, benchIO "unfoldEach inner=3 index" $
+    , (SpaceO_1, benchIO "unfoldEach input=unfoldr:Max/3 inner=index:3" $
           unfoldEachIndex3 (size `div` 3))
 
     -- Fold Many

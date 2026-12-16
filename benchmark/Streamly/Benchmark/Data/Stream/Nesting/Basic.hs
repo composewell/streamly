@@ -190,16 +190,35 @@ benchmarks size =
       , (SpaceO_1, benchIO "mergeByM compare" $ mergeByM (size `div` 2))
 
       -- join 2 streams using n-ary ops
-      , (SpaceO_1, benchIO "bfsUnfoldEach" $ bfsUnfoldEach 2 (size `div` 2))
-      , (SpaceO_1, benchIO "altBfsUnfoldEach" $ altBfsUnfoldEach 2 (size `div` 2))
-      , (SpaceO_1, benchIO "unfoldSched" $ unfoldSched 2 (size `div` 2))
+      , (SpaceO_1, benchIO
+            "bfsUnfoldEach input=unfoldrM:2 inner=unfoldrM:Max/2"
+            $ bfsUnfoldEach 2 (size `div` 2))
+      , (SpaceO_1, benchIO
+            "altBfsUnfoldEach input=unfoldrM:2 inner=unfoldrM:Max/2"
+            $ altBfsUnfoldEach 2 (size `div` 2))
+      , (SpaceO_1, benchIO
+            "unfoldSched input=unfoldrM:2 inner=unfoldrM:Max/2"
+            $ unfoldSched 2 (size `div` 2))
 
-      , (HeapO_n, benchIO "bfsUnfoldEach (n of 1)" $ bfsUnfoldEach size 1)
-      , (HeapO_n, benchIO "bfsUnfoldEach (sqrtVal of sqrtVal)" $ bfsUnfoldEach sqrtVal sqrtVal)
-      , (HeapO_n, benchIO "altBfsUnfoldEach (n of 1)" $ altBfsUnfoldEach size 1)
-      , (HeapO_n, benchIO "altBfsUnfoldEach (sqrtVal of sqrtVal)" $ altBfsUnfoldEach sqrtVal sqrtVal)
-      , (HeapO_n, benchIO "unfoldSched (n of 1)" $ unfoldSched size 1)
-      , (HeapO_n, benchIO "unfoldSched (sqrtVal of sqrtVal)" $ unfoldSched sqrtVal sqrtVal)
+      , (HeapO_n, benchIO
+            "bfsUnfoldEach input=unfoldrM:Max inner=unfoldrM:1"
+            $ bfsUnfoldEach size 1)
+      , (HeapO_n, benchIO
+            "bfsUnfoldEach input=unfoldrM:sqrt(Max) inner=unfoldrM:sqrt(Max)"
+            $ bfsUnfoldEach sqrtVal sqrtVal)
+      , (HeapO_n, benchIO
+            "altBfsUnfoldEach input=unfoldrM:Max inner=unfoldrM:1"
+            $ altBfsUnfoldEach size 1)
+      , (HeapO_n, benchIO
+            ("altBfsUnfoldEach input=unfoldrM:sqrt(Max)"
+                ++ " inner=unfoldrM:sqrt(Max)")
+            $ altBfsUnfoldEach sqrtVal sqrtVal)
+      , (HeapO_n, benchIO
+            "unfoldSched input=unfoldrM:Max inner=unfoldrM:1"
+            $ unfoldSched size 1)
+      , (HeapO_n, benchIO
+            "unfoldSched input=unfoldrM:sqrt(Max) inner=unfoldrM:sqrt(Max)"
+            $ unfoldSched sqrtVal sqrtVal)
       ]
 
     where
