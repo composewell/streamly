@@ -498,12 +498,18 @@ inspect $ 'refoldIterateM `hasNoType` ''SPEC
 {-# ANN benchmarks "HLint: ignore" #-}
 benchmarks :: Int -> [(SpaceComplexity, Benchmark)]
 benchmarks size =
-    -- Multi-stream (concatMap/foldMany)
+    -- Appending
     [ (SpaceO_1, benchIO "serial" $ serial2 (size `div` 2))
     , (SpaceO_1, benchIO "serial (2,2,x/4)" $ serial4 (size `div` 4))
+
+    -- Branching
     , (SpaceO_1, benchIO "ifThenElse" $ ifThenElse2 (size `div` 2))
+
+    -- Zipping
     , (SpaceO_1, benchIO "zipWith" $ zipWith size)
     , (SpaceO_1, benchIO "zipWithM" $ zipWithM size)
+
+    -- concatMap
     , (SpaceO_1, benchIO "concatEffect" $ concatEffect size)
     , (SpaceO_1, benchIO "concatMap" $ concatMap 2 (size `div` 2))
     , (SpaceO_1, benchIO "concatMap unfoldr outer=Max inner=1" $
@@ -535,6 +541,17 @@ benchmarks size =
           concatMapM 1 size)
     , (SpaceO_1, benchIO "concatMapM2 fromPure" $ concatMapM2 sqrtVal)
     , (SpaceO_1, benchIO "concatMapM3 fromPure" $ concatMapM3 cubertVal)
+
+    -- unfoldEach
+    , (SpaceO_1, benchIO "unfoldEach outer=Max inner=1" $ unfoldEach size 1)
+    , (SpaceO_1, benchIO "unfoldEach outer=inner=(sqrt Max)" $
+          unfoldEach sqrtVal sqrtVal)
+    , (SpaceO_1, benchIO "unfoldEach outer=1 inner=Max" $ unfoldEach 1 size)
+    , (SpaceO_1, benchIO "unfoldEach2 outer=Max inner=1" $ unfoldEach2 size 1)
+    , (SpaceO_1, benchIO "unfoldEach2 outer=inner=(sqrt Max)" $
+          unfoldEach2 sqrtVal sqrtVal)
+    , (SpaceO_1, benchIO "unfoldEach2 outer=1 inner=Max" $ unfoldEach2 1 size)
+    , (SpaceO_1, benchIO "unfoldEach3 outer=inner=(cubert Max)" $ unfoldEach3 size)
     , (SpaceO_1, benchIO "concatMapViaUnfoldEach outer=max inner=1" $
           concatMapViaUnfoldEach size 1)
     , (SpaceO_1, benchIO "concatMapViaUnfoldEach outer=inner=(sqrt Max)" $
@@ -545,16 +562,6 @@ benchmarks size =
     , (SpaceO_1, benchIO "unfoldCross outer=inner=(sqrt Max)" $
           unfoldCross sqrtVal sqrtVal)
     , (SpaceO_1, benchIO "unfoldCross outer=1 inner=Max" $ unfoldCross 1 size)
-    -- concatMap vs unfoldEach
-    , (SpaceO_1, benchIO "unfoldEach outer=Max inner=1" $ unfoldEach size 1)
-    , (SpaceO_1, benchIO "unfoldEach outer=inner=(sqrt Max)" $
-          unfoldEach sqrtVal sqrtVal)
-    , (SpaceO_1, benchIO "unfoldEach outer=1 inner=Max" $ unfoldEach 1 size)
-    , (SpaceO_1, benchIO "unfoldEach2 outer=Max inner=1" $ unfoldEach2 size 1)
-    , (SpaceO_1, benchIO "unfoldEach2 outer=inner=(sqrt Max)" $
-          unfoldEach2 sqrtVal sqrtVal)
-    , (SpaceO_1, benchIO "unfoldEach2 outer=1 inner=Max" $ unfoldEach2 1 size)
-    , (SpaceO_1, benchIO "unfoldEach3 outer=inner=(cubert Max)" $ unfoldEach3 size)
 
     -- Generating a small inner stream (inner=3) for concatMap/unfoldEach
     , (SpaceO_1, benchIO "concatMap inner=3 fromList" $
