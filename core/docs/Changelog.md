@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+### Fused tree traversals
+
+Tree traversal and bottom-up fold combinators in
+`Streamly.Internal.Data.Stream` (pre-release). The unfold forms fuse into a
+single loop and are several times faster than the concat forms on trees
+held in memory. See the Tree Traversal and Tree Traversal Performance
+guides.
+
+* Deprecated `Stream.unfoldIterate`, `bfsUnfoldIterate` and
+  `altBfsUnfoldIterate` in favour of `unfoldIterateMaybe`,
+  `bfsUnfoldIterateMaybe` and `wideDfsUnfoldIterateRev`. These take a
+  `b -> Maybe a` that marks the leaves, so BFS and wide DFS hold only the
+  pending elements that have children, and no stream for each of them.
+  `unfoldIterateMaybe` is several times faster than `unfoldIterate`.
+* Renamed `Stream.altBfsConcatIterate` to `wideDfsConcatIterateRev`.
+* Added traversals `wideDfsConcatIterate`, `wideDfsUnfoldIterate`,
+  `bfsConcatIterateRev` and `bfsUnfoldIterateRev` (faster BFS that starts
+  the streams of a level in reverse order), and `concatIterate_` and
+  `unfoldIterateMaybe_` (faster DFS for deep and narrow trees).
+* Added `Stream.foldUnfoldTree` and `foldUnfoldTreeWith`, which fold a tree
+  generated from a seed bottom up without building it, like
+  `foldTree f . unfoldTree g` of `Data.Tree`, and `refoldUnfoldTree`, which
+  keeps the open nodes on the heap instead of the stack.
+* Added `Stream.unfoldTreeEvents_`, a DFS that outputs `Enter` and `Exit`
+  events around the children of a node, `Fold.foldTreeEvents` and
+  `refoldTreeEvents` to fold the events bottom up, and
+  `Stream.validateTreeEvents`.
+
 ### Enhancements
 
 * Filtering support for `Scanl`.
@@ -92,32 +120,6 @@
   Use `Streamly.Internal.Data.Stream` instead.
 * enumerateFrom*Num are not numerically stable any more, use
   enumerateFrom*RealFloat for that.
-* Renamed `Stream.altBfsConcatIterate` to `wideDfsConcatIterateRev` and added
-  `wideDfsConcatIterate`.
-* Deprecated `Stream.unfoldIterate`, `bfsUnfoldIterate` and
-  `altBfsUnfoldIterate` in favour of `unfoldIterateMaybe`,
-  `bfsUnfoldIterateMaybe` and `wideDfsUnfoldIterateRev`. These take a
-  function `b -> Maybe a` that marks the leaves, so that the BFS and wide DFS
-  traversals hold only the pending elements that have children, e.g. the
-  subdirectories but not the files of a directory tree. They also no longer
-  keep a stream open for every pending element.
-* `Stream.unfoldIterateMaybe` is several times faster than `unfoldIterate`
-  when the traversal cost dominates, and does not blow up compilation with
-  `-fspec-constr-recursive=16`.
-* Added `Stream.wideDfsUnfoldIterate`.
-* Added `Stream.bfsConcatIterateRev` and `bfsUnfoldIterateRev`, faster BFS
-  variants that start the streams of a level in reverse order.
-* Added `Stream.concatIterate_` and `unfoldIterateMaybe_`, faster DFS variants
-  for deep and narrow trees.
-* Added `Stream.foldUnfoldTree` and `foldUnfoldTreeWith`, which generate a
-  tree from a seed and fold it bottom up without building it, like
-  `foldTree f . unfoldTree g` of `Data.Tree`.
-* Added `Stream.refoldUnfoldTree`, like `foldUnfoldTree` with a `Refold` for
-  the nodes, which keeps the open nodes on the heap instead of the stack.
-* Added `Stream.unfoldTreeEvents_`, a DFS that outputs an `Enter` and an
-  `Exit` event around the children of a node, `Fold.refoldTreeEvents`
-  and `Fold.foldTreeEvents`, which fold the events bottom up, and
-  `Stream.validateTreeEvents`, which checks events from other sources.
 
 ## 0.3.2 (Oct 2026)
 
