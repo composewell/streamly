@@ -199,7 +199,10 @@ common compile-options
       if impl(ghc < 9.0)
         ghc-options: -j1 +RTS -M1000M -RTS
       else
-        ghc-options: -j1 +RTS -M500M -RTS
+        -- The live heap of the --make build grows as it compiles more
+        -- modules, and the heap in use reaches about twice the live heap.
+        -- Near the end of the build it is slightly over 500M.
+        ghc-options: -j1 +RTS -M600M -RTS
 
     if flag(internal-use-unliftio)
       cpp-options: -DUSE_UNLIFTIO

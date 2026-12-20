@@ -80,8 +80,8 @@ jobs:
         fi
 
     # packdiff runs "cabal haddock" with the default project. The haddock
-    # build of streamly-core needs more than the 500M that limit-build-mem
-    # sets. cabal.project.local is untracked, it survives packdiff's git
+    # build of streamly-core went over the 500M that limit-build-mem used to
+    # set. cabal.project.local is untracked, it survives packdiff's git
     # checkouts. A later -M overrides the earlier one.
     - name: Raise the GHC heap limit for haddock builds
       run: |
