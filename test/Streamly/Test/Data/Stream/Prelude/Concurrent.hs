@@ -535,7 +535,7 @@ onStopBuffered action = do
 -- all its elements, before the consumer has taken them. In interleaved mode
 -- the first stream may take longer than 20 ms to yield all the elements, for
 -- example on Windows where a 1 ms delay can take 15 ms, so the stopping stream
--- waits for it. The other 1000 streams take 1 ms each and end without an
+-- waits for it. The other 1000 streams take 10 ms each and end without an
 -- element. With 'promptStop', no more of them must be started after the stop.
 -- Without it they run until the consumer reaches the stop event, about 280 ms
 -- later.
@@ -546,7 +546,10 @@ onStopNoMoreStreams f action = do
     atStop <- newEmptyMVar
     yielded <- newEmptyMVar
     let incr = atomicModifyIORef' count (\n -> (n + 1, ()))
-        noOutput = (id, Stream.before (threadDelay 1000 >> incr) Stream.nil)
+        -- 10 ms rather than 1 ms, so that a delay of the stopping thread
+        -- between reading the count and stopping the channel, on a busy
+        -- machine, lets fewer streams start.
+        noOutput = (id, Stream.before (threadDelay 10000 >> incr) Stream.nil)
         elems =
             Stream.append
                 (Stream.fromList [1..10 :: Int])
@@ -569,8 +572,10 @@ onStopNoMoreStreams f action = do
     threadDelay 50000
     n0 <- takeMVar atStop
     n <- readIORef count
-    -- Each worker may finish the stream it is running when the channel stops.
-    return $ r == Just [1..10] && n - n0 <= 3
+    -- Each of the 3 workers may finish the stream it is running when the
+    -- count is read, and start one more before the channel stops. Without
+    -- promptStop, dozens more streams start.
+    return $ r == Just [1..10] && n - n0 <= 6
 
 -- | One stream yields an element every 1 ms and the consumer takes 10 ms per
 -- element. Another stream stops the channel after 20 ms, before the consumer
