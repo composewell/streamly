@@ -89,6 +89,8 @@ Here is a quick checklist for a PR, for details please see the next section:
 * All [tests](/test) pass
 * [Performance benchmarks](/benchmark) are added, where applicable
 * No significant regressions are reported by [performance benchmarks](/docs/Developer/Benchmarks.md)
+* No module adds more than 75 MB to the heap of GHC during the build, see
+  [GHC memory used by the build](/docs/Developer/build-memory.md)
 * Haddock documentation is added to user visible APIs and data types
 * [Docs](/docs) are updated if necessary.
 * [Changelog](/docs/User/ProjectRelated/Changelog.md) is updated if needed
