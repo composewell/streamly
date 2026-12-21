@@ -76,7 +76,8 @@ foldrT :: (Monad m, Monad (t m), MonadTrans t)
     => (a -> t m b -> t m b) -> t m b -> Stream m a -> t m b
 foldrT f final (Stream step state) = go SPEC state
   where
-    {-# INLINE_LATE go #-}
+    -- Do not mark this recursive function INLINE, see "INLINE on recursive
+    -- local functions" in docs/Developer/optimization-guidelines.md.
     go !_ st = do
           r <- lift $ step defState st
           case r of

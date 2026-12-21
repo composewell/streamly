@@ -2216,7 +2216,8 @@ unfoldEach (Unfold ustep inject) (Fold fstep initial extract final) =
 
     where
 
-    {-# INLINE produce #-}
+    -- Do not mark this recursive function INLINE, see "INLINE on recursive
+    -- local functions" in docs/Developer/optimization-guidelines.md.
     produce fs us = do
         ures <- ustep us
         case ures of

@@ -1366,7 +1366,8 @@ splitSepBySeq_ patArr (Fold fstep initial _ final) (Stream step state) =
 
         where
 
-        {-# INLINE go #-}
+        -- Do not mark this recursive function INLINE, see "INLINE on recursive
+        -- local functions" in docs/Developer/optimization-guidelines.md.
         go !_ !idx !wrd !st = do
             res <- step (adaptState gst) st
             case res of
@@ -1395,7 +1396,8 @@ splitSepBySeq_ patArr (Fold fstep initial _ final) (Stream step state) =
 
         -- This loop does not affect allocations but it improves the CPU
         -- performance signifcantly compared to looping using state.
-        {-# INLINE go #-}
+        -- Do not mark this recursive function INLINE, see "INLINE on recursive
+        -- local functions" in docs/Developer/optimization-guidelines.md.
         go !_ !wrd !st !fs = do
             res <- step (adaptState gst) st
             case res of
@@ -1753,7 +1755,8 @@ splitOnSuffixSeq withSep patArr (Fold fstep initial _ final) (Stream step state)
 
         where
 
-        {-# INLINE go #-}
+        -- Do not mark this recursive function INLINE, see "INLINE on recursive
+        -- local functions" in docs/Developer/optimization-guidelines.md.
         go !_ !idx !wrd !st !fs = do
             res <- step (adaptState gst) st
             case res of
@@ -1783,7 +1786,8 @@ splitOnSuffixSeq withSep patArr (Fold fstep initial _ final) (Stream step state)
 
         where
 
-        {-# INLINE go #-}
+        -- Do not mark this recursive function INLINE, see "INLINE on recursive
+        -- local functions" in docs/Developer/optimization-guidelines.md.
         go !_ !wrd !st !fs = do
             res <- step (adaptState gst) st
             case res of
@@ -2869,7 +2873,8 @@ dropMatches patArr (Stream step state) =
 
         where
 
-        {-# INLINE go #-}
+        -- Do not mark this recursive function INLINE, see "INLINE on recursive
+        -- local functions" in docs/Developer/optimization-guidelines.md.
         go !_ !idx !wrd !st = do
             res <- step (adaptState gst) st
             case res of
@@ -2892,7 +2897,8 @@ dropMatches patArr (Stream step state) =
 
         where
 
-        {-# INLINE go #-}
+        -- Do not mark this recursive function INLINE, see "INLINE on recursive
+        -- local functions" in docs/Developer/optimization-guidelines.md.
         go !_ !wrd !st = do
             res <- step (adaptState gst) st
             case res of
@@ -3133,7 +3139,8 @@ replaceMatches patArr replArr (Stream step state) =
 
         where
 
-        {-# INLINE go #-}
+        -- Do not mark this recursive function INLINE, see "INLINE on recursive
+        -- local functions" in docs/Developer/optimization-guidelines.md.
         go !_ !idx !wrd !st = do
             res <- step (adaptState gst) st
             case res of
@@ -3156,7 +3163,8 @@ replaceMatches patArr replArr (Stream step state) =
 
         where
 
-        {-# INLINE go #-}
+        -- Do not mark this recursive function INLINE, see "INLINE on recursive
+        -- local functions" in docs/Developer/optimization-guidelines.md.
         go !_ !wrd !st = do
             res <- step (adaptState gst) st
             case res of
@@ -3394,7 +3402,8 @@ dropSuffix patArr (Stream step state) =
 
         where
 
-        {-# INLINE go #-}
+        -- Do not mark this recursive function INLINE, see "INLINE on recursive
+        -- local functions" in docs/Developer/optimization-guidelines.md.
         go !_ !idx !wrd !st = do
             res <- step (adaptState gst) st
             case res of
@@ -3414,7 +3423,8 @@ dropSuffix patArr (Stream step state) =
 
         where
 
-        {-# INLINE go #-}
+        -- Do not mark this recursive function INLINE, see "INLINE on recursive
+        -- local functions" in docs/Developer/optimization-guidelines.md.
         go !_ !wrd !st = do
             res <- step (adaptState gst) st
             case res of

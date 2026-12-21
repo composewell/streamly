@@ -707,7 +707,8 @@ foldBreakChunks (Fold fstep initial _ final) stream@(Stream step state) = do
 
     where
 
-    {-# INLINE go #-}
+    -- Do not mark this recursive function INLINE, see "INLINE on recursive
+    -- local functions" in docs/Developer/optimization-guidelines.md.
     go !_ st !fs = do
         r <- step defState st
         case r of

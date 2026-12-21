@@ -230,7 +230,8 @@ fold (Fold fstep initial _ final) (Unfold ustep inject) a = do
 
     where
 
-    {-# INLINE_LATE go #-}
+    -- Do not mark this recursive function INLINE, see "INLINE on recursive
+    -- local functions" in docs/Developer/optimization-guidelines.md.
     go !_ !fs st = do
         r <- ustep st
         case r of

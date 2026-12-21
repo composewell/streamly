@@ -735,7 +735,8 @@ fold (Fold step initial _ final) rb = do
 
     -- Note: Passing the SPEC arg seems to give better results in windowRange
     -- benchmarks for larger windows, while worse results for smaller windows.
-    {-# INLINE go #-}
+    -- Do not mark this recursive function INLINE, see "INLINE on recursive
+    -- local functions" in docs/Developer/optimization-guidelines.md.
     go !_ index !fs = do
         x <- unsafeGetRawIndex index rb
         r <- step fs x

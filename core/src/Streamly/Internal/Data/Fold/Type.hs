@@ -1672,7 +1672,8 @@ scanWith isMany
 
     where
 
-    {-# INLINE runStep #-}
+    -- Do not mark this recursive function INLINE, see "INLINE on recursive
+    -- local functions" in docs/Developer/optimization-guidelines.md.
     runStep actionL sR = do
         rL <- actionL
         case rL of

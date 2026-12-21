@@ -462,7 +462,8 @@ foldBreakEither (Fold fstep begin done final) (UnStream step state) = do
 
     where
 
-    {-# INLINE go #-}
+    -- Do not mark this recursive function INLINE, see "INLINE on recursive
+    -- local functions" in docs/Developer/optimization-guidelines.md.
     go !_ !fs st = do
         r <- step defState st
         case r of
@@ -543,7 +544,8 @@ fold (Fold fstep begin _ final) (UnStream step state) = do
 
     where
 
-    {-# INLINE go #-}
+    -- Do not mark this recursive function INLINE, see "INLINE on recursive
+    -- local functions" in docs/Developer/optimization-guidelines.md.
     go !_ !fs st = do
         r <- step defState st
         case r of
@@ -577,7 +579,8 @@ foldAddLazy (Fold fstep finitial fextract ffinal) (Stream sstep state) =
             FL.Partial fs -> go SPEC fs state
             FL.Done fb -> return $ FL.Done fb
 
-    {-# INLINE go #-}
+    -- Do not mark this recursive function INLINE, see "INLINE on recursive
+    -- local functions" in docs/Developer/optimization-guidelines.md.
     go !_ !fs st = do
         r <- sstep defState st
         case r of
@@ -648,7 +651,8 @@ foldrM :: Monad m => (a -> m b -> m b) -> m b -> Stream m a -> m b
 -- foldrM f z = join . Streamly.Internal.Data.Stream.StreamD.Type.foldr f z
 foldrM f z (Stream step state) = go SPEC state
   where
-    {-# INLINE_LATE go #-}
+    -- Do not mark this recursive function INLINE, see "INLINE on recursive
+    -- local functions" in docs/Developer/optimization-guidelines.md.
     go !_ st = do
           r <- step defState st
           case r of
@@ -661,7 +665,8 @@ foldrMx :: Monad m
     => (a -> m x -> m x) -> m x -> (m x -> m b) -> Stream m a -> m b
 foldrMx fstep final convert (Stream step state) = convert $ go SPEC state
   where
-    {-# INLINE_LATE go #-}
+    -- Do not mark this recursive function INLINE, see "INLINE on recursive
+    -- local functions" in docs/Developer/optimization-guidelines.md.
     go !_ st = do
           r <- step defState st
           case r of
@@ -727,7 +732,8 @@ foldlMx' fstep begin done (Stream step state) =
     begin >>= \x -> go SPEC x state
   where
     -- XXX !acc?
-    {-# INLINE_LATE go #-}
+    -- Do not mark this recursive function INLINE, see "INLINE on recursive
+    -- local functions" in docs/Developer/optimization-guidelines.md.
     go !_ acc st = acc `seq` do
         r <- step defState st
         case r of
@@ -750,7 +756,8 @@ foldlM' fstep mbegin (Stream step state) = do
     begin <- mbegin
     go SPEC begin state
   where
-    {-# INLINE_LATE go #-}
+    -- Do not mark this recursive function INLINE, see "INLINE on recursive
+    -- local functions" in docs/Developer/optimization-guidelines.md.
     go !_ acc st = acc `seq` do
         r <- step defState st
         case r of
