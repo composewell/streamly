@@ -1,3 +1,15 @@
+-- Stream.fold inlines the step of a fold into its loop, and GHC's
+-- SpecConstr pass creates many specializations of the loop, which makes
+-- this module use a lot of memory to compile. GHC's liberate-case pass makes
+-- it worse. The tests that run several takeEndBySeq_ folds in one function
+-- have constant patterns, and the step evaluates values computed from the
+-- pattern, which GHC floats to the top level as thunks. Liberate-case copies
+-- the loop to evaluate each of these values outside it, and SpecConstr then
+-- specializes every copy. With liberate-case, compiling this module takes
+-- more than twice the memory, which exceeds the heap limit of the build.
+-- The tests check results, not performance, so they do not need
+-- liberate-case.
+{-# OPTIONS_GHC -fno-liberate-case #-}
 {-# OPTIONS_GHC -fno-warn-warnings-deprecations #-}
 -- |
 -- Module      : Streamly.Test.Data.Fold.Combinators
