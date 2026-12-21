@@ -462,8 +462,56 @@ benchmarks.
 
 In fused `Stream` type combinators, inlining the inner step or loop functions too early
 i.e. in the same phase or before the outer function is inlined may block stream
-fusion opportunities. Therefore, the inner step functions and folding loops are
-marked as INLINE_LATE.
+fusion opportunities. Therefore, the inner step functions are marked as
+INLINE_LATE. Recursive local functions, such as folding loops, are not marked
+INLINE, see the next section.
+
+## INLINE on recursive local functions
+
+Do not put an INLINE pragma on a recursive local function, such as a loop
+`go` or a step function that calls itself. Write a comment at the function
+instead, so that the pragma is not added later:
+
+```
+    -- Do not mark this recursive function INLINE, see "INLINE on recursive
+    -- local functions" in docs/Developer/optimization-guidelines.md.
+    go !_ !fs st = do
+```
+
+The pragma does not make GHC inline the function: a recursive function is a
+loop breaker, and GHC does not inline it at its call sites. However, the
+pragma changes how GHC optimizes the function, and whether it does so depends
+on the extensions of the module:
+
+* With `NoMonoLocalBinds`, the default with `Haskell2010`, GHC infers a
+  generalized type for a local function without a type signature. The INLINE
+  pragma of a recursive local function is then missing from the unfolding of
+  the enclosing INLINE function in the interface file. So a module that
+  inlines the enclosing function, which is how users use streamly
+  combinators, compiles the loop without the pragma. This is the case with
+  GHC 9.0.1, 9.10.3 and 9.14.1. A non-recursive local function, such as the
+  step function of most combinators, keeps its pragma.
+* With `MonoLocalBinds`, which `GHC2021` does not enable but `GADTs`,
+  `TypeFamilies` and `GHC2024` do, or with a type signature on the local
+  function, the pragma is kept.
+
+streamly-core enables `MonoLocalBinds`, so a pragma on a local function has
+the same effect in streamly-core and in the modules that use its
+combinators.
+
+When the pragma is kept, the loop is optimized less. GHC probably does not
+apply the worker/wrapper transformation to a function with an INLINE pragma,
+so the arguments of the loop are not unboxed, and SpecConstr creates fewer
+specializations of it. For example, with GHC 9.14.1, keeping the pragma on
+the loop of `Stream.fold`, written as a direct loop, made the
+`equations/unfoldCross (bounded)` benchmark of `Data.Stream` take 3.33 ms
+instead of 779 us, and made `bottom` in `Data.Fold` allocate 1.53 MB instead
+of 187 bytes. On the other hand, the code was smaller: compiling the
+`Data.Stream` benchmark took 210 MB of maximum residency instead of 409 MB.
+
+If a measurement shows that the pragma makes a particular loop faster, keep
+it, give the local function a type signature so that the pragma is kept with
+either extension, and write the measurement in a comment at the function.
 
 ## Specialization
 
