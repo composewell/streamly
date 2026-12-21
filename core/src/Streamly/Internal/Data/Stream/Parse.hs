@@ -375,7 +375,7 @@ data GroupByState st fs a b
 --
 -- >>> groupsWhile cmp f = Stream.parseMany (Parser.groupBy cmp f)
 {-# INLINE_NORMAL groupsWhile #-}
-groupsWhile :: Monad m
+groupsWhile :: forall m a b. Monad m
     => (a -> a -> Bool)
     -> Fold m a b
     -> Stream m a
@@ -383,7 +383,9 @@ groupsWhile :: Monad m
 {-
 groupsWhile eq fld = parseMany (PRD.groupBy eq fld)
 -}
-groupsWhile cmp (Fold fstep initial _ final) (Stream step state) =
+groupsWhile cmp
+    (Fold (fstep :: fs -> a -> m (FL.Step fs b)) initial _ final)
+    (Stream step (state :: s)) =
     Stream stepOuter (GroupingInit state)
 
     where
@@ -410,6 +412,16 @@ groupsWhile cmp (Fold fstep initial _ final) (Stream step state) =
 
         where
 
+        -- The state in the result has a polymorphic type, so that go is not
+        -- a join point: GHC cannot make a function a join point when its own
+        -- type variables appear in its result type. If go is a join point, go
+        -- and the GroupingDoWith equation jump to a shared join point that
+        -- runs the next step of the consumer loop. The next state then
+        -- reaches the loop as a variable, SpecConstr does not specialize the
+        -- loop for GroupingInitWith, and each new group allocates the state.
+        -- Without a signature, the type of go depends on MonoLocalBinds.
+        go :: forall fs1 b1.
+            SPEC -> a -> s -> fs -> m (Step (GroupByState s fs1 a b1) b)
         go !_ prev stt !acc = do
             res <- step (adaptState gst) stt
             case res of
@@ -442,6 +454,10 @@ groupsWhile cmp (Fold fstep initial _ final) (Stream step state) =
         where
 
         -- XXX code duplicated from the previous equation
+        -- The polymorphic result type keeps go from becoming a join point,
+        -- see the go of the GroupingDo equation.
+        go :: forall fs1 b1.
+            SPEC -> s -> fs -> m (Step (GroupByState s fs1 a b1) b)
         go !_ stt !acc = do
             res <- step (adaptState gst) stt
             case res of
@@ -2270,8 +2286,13 @@ splitSepByOneOf patArrs0 (Fold fstep initial _ final) (Stream step state) =
     -- buffer.
     anyMatch :: Bool -> Word32 -> Int -> Int -> MutByteArray -> [SOOPat a]
         -> IO Bool
-    anyMatch _ _ _ _ _ [] = pure False
-    anyMatch exact h !off pb mba (SOOPat ph pat : pats)
+    -- exact, h, off and pb are strict in both equations, so that
+    -- worker/wrapper passes them unboxed. With lazy arguments, a call of
+    -- anyMatch that SpecConstr does not specialize boxes them for every
+    -- match; with MonoLocalBinds, anyMatch has more call patterns than
+    -- -fspec-constr-count.
+    anyMatch !_ !_ !_ !_ _ [] = pure False
+    anyMatch !exact !h !off !pb mba (SOOPat ph pat : pats)
         | h /= ph = anyMatch exact h off pb mba pats
         | exact = pure True
         | otherwise = do
