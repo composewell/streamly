@@ -87,6 +87,7 @@ extra-source-files:
     benchmark/Streamly/Benchmark/Data/Scanl/*.hs
     benchmark/Streamly/Benchmark/Data/Stream/*.hs
     benchmark/Streamly/Benchmark/Data/Stream/Nesting/*.hs
+    benchmark/Streamly/Benchmark/Data/Stream/Nesting/LogicUnfold/*.hs
     benchmark/Streamly/Benchmark/Data/Stream/Parse/*.hs
     benchmark/Streamly/Benchmark/Data/Stream/Prelude/*.hs
     benchmark/Streamly/Benchmark/Data/Stream/Transform/*.hs

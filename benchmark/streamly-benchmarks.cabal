@@ -470,6 +470,9 @@ benchmark Data.Stream
       Stream.Nesting.Basic
       Stream.Nesting.LogicConcat
       Stream.Nesting.LogicUnfold
+      Stream.Nesting.LogicUnfold.Common
+      Stream.Nesting.LogicUnfold.Cross
+      Stream.Nesting.LogicUnfold.Each
       Stream.Generate
       Stream.Lift
       Stream.Parse
