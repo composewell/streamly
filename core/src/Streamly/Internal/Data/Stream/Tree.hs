@@ -926,7 +926,7 @@ data Frontier a = FrontierCons a !(Frontier a) | FrontierNil
 -- order.
 {-# INLINE revOntoFrontier #-}
 revOntoFrontier :: Frontier a -> Frontier a -> Frontier a
-revOntoFrontier xs0 ys0 = go xs0 ys0
+revOntoFrontier = go
 
     where
 
@@ -1580,7 +1580,9 @@ foldUnfoldTree :: Monad m =>
     -> m r
 foldUnfoldTree f unf node =
     -- inline lets GHC inline the fold of a node before it decides whether
-    -- to unbox the result of go in foldUnfoldTreeWith.
+    -- to unbox the result of go in foldUnfoldTreeWith. The lambda keeps the
+    -- call of inline saturated, instead of a composition with Stream.fold.
+    {- HLINT ignore foldUnfoldTree "Avoid lambda" -}
     foldUnfoldTreeWith f unf (\b -> Stream.fold (inline node b))
 
 -- | The open nodes of 'refoldUnfoldTree', innermost first. A frame holds the
