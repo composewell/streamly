@@ -1,8 +1,5 @@
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE TypeFamilies #-}
--- Must come after TypeFamilies, otherwise it is re-enabled.
--- MonoLocalBinds enabled by TypeFamilies causes perf regressions in general.
-{-# LANGUAGE NoMonoLocalBinds #-}
 {-# LANGUAGE UnboxedTuples #-}
 {-# LANGUAGE UndecidableInstances #-}
 {- HLINT ignore -}

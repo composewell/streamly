@@ -258,16 +258,11 @@ common default-extensions
         -- Unbox generic deriving code.
         -- TypeFamilies
 
-        -- MonoLocalBinds, enabled by TypeFamilies and GHC2024, was
-        -- once found to cause runtime performance regressions which
-        -- does not seem to be the case anymore, but need more testing
-        -- to confirm.  It is confirmed that it requires more memory
-        -- for compilation at least in some cases (Data.Fold.Window
-        -- benchmark on GHC-9.10.1 macOS).  It also causes some
-        -- code to not compile, so has been disabled in specific
-        -- modules. Disabling this must come after TypeFamilies,
-        -- otherwise TypeFamilies will enable it again.
-        -- NoMonoLocalBinds
+        -- In GHC2024, and enabled by TypeFamilies. With NoMonoLocalBinds,
+        -- the INLINE pragma of a recursive local function without a type
+        -- signature is missing from the unfoldings, so it has a different
+        -- effect in the defining module and in the modules that use it.
+        MonoLocalBinds
 
         -- UndecidableInstances -- Does not show any perf impact
         -- UnboxedTuples        -- interferes with (#.)

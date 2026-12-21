@@ -1,5 +1,4 @@
 {-# LANGUAGE CPP #-}
-{-# LANGUAGE NoMonoLocalBinds #-}
 {-# LANGUAGE PatternSynonyms #-}
 {-# LANGUAGE ViewPatterns #-}
 -- |
@@ -1048,8 +1047,11 @@ data Fused3 a b c = Fused3 !a !b !c
 -- /Pre-release/
 --
 {-# INLINE splitMany #-}
-splitMany :: Monad m => Parser a m b -> Fold m b c -> Parser a m c
-splitMany (Parser step1 initial1 extract1) (Fold fstep finitial _ ffinal) =
+splitMany :: forall m a b c.
+    Monad m => Parser a m b -> Fold m b c -> Parser a m c
+splitMany
+    (Parser step1 (initial1 :: m (Initial s b)) extract1)
+    (Fold fstep (finitial :: m (FL.Step fs c)) _ ffinal) =
     Parser step initial extract
 
     where
@@ -1057,6 +1059,8 @@ splitMany (Parser step1 initial1 extract1) (Fold fstep finitial _ ffinal) =
     -- Caution! There is mutual recursion here, inlining the right functions is
     -- important.
 
+    handleCollect ::
+        (Fused3 s Int fs -> r) -> (c -> r) -> FL.Step fs c -> m r
     handleCollect partial done fres =
         case fres of
             FL.Partial fs -> do
@@ -1068,6 +1072,7 @@ splitMany (Parser step1 initial1 extract1) (Fold fstep finitial _ ffinal) =
                     IError _ -> done <$> ffinal fs
             FL.Done fb -> return $ done fb
 
+    runCollectorWith :: (FL.Step fs c -> m r) -> fs -> b -> m r
     runCollectorWith cont fs pb = fstep fs pb >>= cont
 
     -- See notes in Fold.many for the reason why the parser must be initialized
@@ -1113,8 +1118,11 @@ splitMany (Parser step1 initial1 extract1) (Fold fstep finitial _ ffinal) =
 -- /Internal/
 --
 {-# INLINE splitManyPost #-}
-splitManyPost :: Monad m =>  Parser a m b -> Fold m b c -> Parser a m c
-splitManyPost (Parser step1 initial1 extract1) (Fold fstep finitial _ ffinal) =
+splitManyPost :: forall m a b c.
+    Monad m => Parser a m b -> Fold m b c -> Parser a m c
+splitManyPost
+    (Parser step1 (initial1 :: m (Initial s b)) extract1)
+    (Fold fstep (finitial :: m (FL.Step fs c)) _ ffinal) =
     Parser step initial extract
 
     where
@@ -1122,6 +1130,8 @@ splitManyPost (Parser step1 initial1 extract1) (Fold fstep finitial _ ffinal) =
     -- Caution! There is mutual recursion here, inlining the right functions is
     -- important.
 
+    handleCollect ::
+        (Fused3 s Int fs -> r) -> (c -> r) -> FL.Step fs c -> m r
     handleCollect partial done fres =
         case fres of
             FL.Partial fs -> do
@@ -1133,6 +1143,7 @@ splitManyPost (Parser step1 initial1 extract1) (Fold fstep finitial _ ffinal) =
                     IError _ -> done <$> ffinal fs
             FL.Done fb -> return $ done fb
 
+    runCollectorWith :: (FL.Step fs c -> m r) -> fs -> b -> m r
     runCollectorWith cont fs pb = fstep fs pb >>= cont
 
     initial = finitial >>= handleCollect IPartial IDone
@@ -1173,8 +1184,11 @@ splitManyPost (Parser step1 initial1 extract1) (Fold fstep finitial _ ffinal) =
 -- /Pre-release/
 --
 {-# INLINE splitSome #-}
-splitSome :: Monad m => Parser a m b -> Fold m b c -> Parser a m c
-splitSome (Parser step1 initial1 extract1) (Fold fstep finitial _ ffinal) =
+splitSome :: forall m a b c.
+    Monad m => Parser a m b -> Fold m b c -> Parser a m c
+splitSome
+    (Parser step1 (initial1 :: m (Initial s b)) extract1)
+    (Fold fstep (finitial :: m (FL.Step fs c)) _ ffinal) =
     Parser step initial extract
 
     where
@@ -1182,6 +1196,8 @@ splitSome (Parser step1 initial1 extract1) (Fold fstep finitial _ ffinal) =
     -- Caution! There is mutual recursion here, inlining the right functions is
     -- important.
 
+    handleCollect ::
+        (Fused3 s Int (Either fs fs) -> r) -> (c -> r) -> FL.Step fs c -> m r
     handleCollect partial done fres =
         case fres of
             FL.Partial fs -> do
@@ -1193,6 +1209,7 @@ splitSome (Parser step1 initial1 extract1) (Fold fstep finitial _ ffinal) =
                     IError _ -> done <$> ffinal fs
             FL.Done fb -> return $ done fb
 
+    runCollectorWith :: (FL.Step fs c -> m r) -> fs -> b -> m r
     runCollectorWith cont fs pb = fstep fs pb >>= cont
 
     initial = do

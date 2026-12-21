@@ -256,10 +256,11 @@ readDirStreamEither _ (DirStream (h, ref, fdata)) =
     -- the type.
 
     processEntry ptr = do
-        let dname = #{ptr WIN32_FIND_DATAW, cFileName} ptr
+        let dname :: Ptr CWchar
+            dname = #{ptr WIN32_FIND_DATAW, cFileName} ptr
         dattrs :: #{type DWORD} <-
             #{peek WIN32_FIND_DATAW, dwFileAttributes} ptr
-        name <- Array.fromW16CString dname
+        name <- Array.fromW16CString (castPtr dname)
         if (dattrs .&. (#const FILE_ATTRIBUTE_DIRECTORY) /= 0)
         then do
             isMeta <- isMetaDir dname

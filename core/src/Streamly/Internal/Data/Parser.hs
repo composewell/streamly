@@ -1,5 +1,4 @@
 {-# LANGUAGE CPP #-}
-{-# LANGUAGE NoMonoLocalBinds #-}
 -- |
 -- Module      : Streamly.Internal.Data.Parser
 -- Copyright   : (c) 2020 Composewell Technologies
@@ -3520,17 +3519,23 @@ data ManyTillState fs sr sl
 -- Stops when the fold @f@ stops.
 --
 {-# INLINE manyTill #-}
-manyTill :: Monad m
+manyTill :: forall m a b x c. Monad m
     => Parser a m b -> Parser a m x -> Fold m b c -> Parser a m c
-manyTill (Parser stepL initialL extractL)
-         (Parser stepR initialR _)
-         (Fold fstep finitial _ ffinal) =
+manyTill (Parser stepL (initialL :: m (Initial sl b)) extractL)
+         (Parser stepR (initialR :: m (Initial sr x)) _)
+         (Fold fstep (finitial :: m (FL.Step fs c)) _ ffinal) =
     Parser step initial extract
 
     where
 
     -- Caution: Mutual recursion
 
+    scrutL, scrutR :: fs
+        -> (ManyTillState fs sr sl -> r)
+        -> (ManyTillState fs sr sl -> r)
+        -> (c -> r)
+        -> (String -> r)
+        -> m r
     scrutL fs p c d e = do
         resL <- initialL
         case resL of

@@ -1,9 +1,6 @@
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE PatternSynonyms #-}
 {-# LANGUAGE TypeFamilies #-}
--- Must come after TypeFamilies, otherwise it is re-enabled.
--- MonoLocalBinds enabled by TypeFamilies causes perf regressions in general.
-{-# LANGUAGE NoMonoLocalBinds #-}
 {-# LANGUAGE UndecidableInstances #-}
 {-# LANGUAGE ViewPatterns #-}
 
@@ -2414,7 +2411,7 @@ instance (MonadThrow m) => MonadThrow (Nested m) where
 -- degrades and parseMany does not fuse. Even using "inline" at the callsite
 -- does not help.
 {-# INLINE splitAt #-}
-splitAt :: String -> Int -> [a] -> ([a],[a])
+splitAt :: forall a. String -> Int -> [a] -> ([a],[a])
 splitAt desc n ls
   | n < 0 = seekOver n
   | n == 0 = ([], ls)
