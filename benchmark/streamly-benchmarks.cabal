@@ -483,6 +483,7 @@ benchmark Data.Stream
       Stream.Lift
       Stream.Parse
       Stream.Parse.Group
+      Stream.Parse.Trim
       Stream.Transform
       Stream.Transform.Basic
       Stream.Transform.Composed
