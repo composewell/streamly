@@ -2306,6 +2306,22 @@ splitSepByOneOf patArrs0 (Fold fstep initial _ final) (Stream step state) =
             then pure True
             else anyMatch exact h off pb mba pats
 
+    -- anyMatch with the hash comparison of the first pattern inlined at the
+    -- call site, so that a group whose hash does not match does not call
+    -- anyMatch.
+    {-# INLINE anyMatchH #-}
+    anyMatchH :: Bool -> Word32 -> Int -> Int -> MutByteArray -> [SOOPat a]
+        -> IO Bool
+    anyMatchH exact h off pb mba pats =
+        case pats of
+            [] -> pure False
+            SOOPat ph _ : pats1
+                | h /= ph ->
+                    case pats1 of
+                        [] -> pure False
+                        _ -> anyMatch exact h off pb mba pats1
+                | otherwise -> anyMatch exact h off pb mba pats
+
     -- Phase 1 (Fill): update the hashes of the groups other than the first
     -- after inserting an element with hash new, and check for a match. count
     -- is the new count after inserting the element. The buffer is
@@ -2333,7 +2349,7 @@ splitSepByOneOf patArrs0 (Fold fstep initial _ final) (Stream step state) =
             then go gs
             else do
                 let off = (count - pLen) * SIZE_OF(a)
-                m <- anyMatch exact hash1 off pBytes mba hps
+                m <- anyMatchH exact hash1 off pBytes mba hps
                 if m then pure pLen else go gs
 
     -- Phase 2 (Loop): update the hashes of the groups other than the first
@@ -2358,7 +2374,7 @@ splitSepByOneOf patArrs0 (Fold fstep initial _ final) (Stream step state) =
             old <- SeqMatch.elemHashAt proxy mba (wrap (ringHead + delta))
             let hash1 = SeqMatch.addHash hash new - coeff * old
             pokeAt hOff hmba hash1
-            m <- anyMatch exact hash1 (wrap (ringHead1 + delta)) pBytes mba hps
+            m <- anyMatchH exact hash1 (wrap (ringHead1 + delta)) pBytes mba hps
             if m then pure pLen else go gs
 
     {-# INLINE_LATE stepOuter #-}
@@ -2429,7 +2445,7 @@ splitSepByOneOf patArrs0 (Fold fstep initial _ final) (Stream step state) =
                     !h1 = SeqMatch.addHash h new
                 m <-
                     if count1 == maxLen
-                    then liftIO $ anyMatch g0Exact h1 0 g0Bytes mba g0Pats
+                    then liftIO $ anyMatchH g0Exact h1 0 g0Bytes mba g0Pats
                     else pure False
                 pLen <-
                     if m
@@ -2466,7 +2482,7 @@ splitSepByOneOf patArrs0 (Fold fstep initial _ final) (Stream step state) =
                          in if i == maxBytes then 0 else i
                     !h1 = SeqMatch.addHash h new - g0Coeff * old
                 -- The last maxLen elements start at ringHead1.
-                m <- liftIO $ anyMatch g0Exact h1 ringHead1 g0Bytes mba g0Pats
+                m <- liftIO $ anyMatchH g0Exact h1 ringHead1 g0Bytes mba g0Pats
                 pLen <-
                     if m
                     then pure maxLen
