@@ -924,14 +924,15 @@ data Frontier a = FrontierCons a !(Frontier a) | FrontierNil
 
 -- | Put the seeds of the first list in front of the second list, in reverse
 -- order.
-{-# INLINE revOntoFrontier #-}
+--
+-- This is a recursive top-level function, so that GHC does not inline it. When
+-- it was an INLINE wrapper of a local loop, GHC compiled the loop as a
+-- recursive join point inside the traversal loop, and with GHC 9.14.1 the
+-- traversal allocated its state for every element.
 revOntoFrontier :: Frontier a -> Frontier a -> Frontier a
-revOntoFrontier = go
-
-    where
-
-    go FrontierNil ys = ys
-    go (FrontierCons x xs) ys = go xs (FrontierCons x ys)
+revOntoFrontier FrontierNil ys = ys
+revOntoFrontier (FrontierCons x xs) ys =
+    revOntoFrontier xs (FrontierCons x ys)
 
 -- The state of 'wideDfsUnfoldIterate'. 'IterateUnfoldWideInnerNonLeaf' is
 -- used after the current inner stream has generated a non-leaf node.
