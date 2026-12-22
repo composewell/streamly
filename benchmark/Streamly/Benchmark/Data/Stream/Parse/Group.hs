@@ -25,6 +25,7 @@ import GHC.Types (SPEC(..))
 import Test.Inspection
 #endif
 
+import Data.Bits (shiftR)
 import Data.Monoid (Sum(..))
 
 import qualified Stream.Common as Common
@@ -70,6 +71,24 @@ inspect $ hasNoTypeClasses 'groupsWhileEq
 -- inspect $ 'groupsWhileEq `hasNoType` ''S.Step
 inspect $ 'groupsWhileEq `hasNoType` ''FL.Step
 inspect $ 'groupsWhileEq `hasNoType` ''SPEC
+#endif
+
+-- A fold that does little work, in place of FL.drain. It uses every element
+-- and every result, so GHC does not remove the code that computes them.
+{-# INLINE sumInt #-}
+sumInt :: Monad m => FL.Fold m Int Int
+sumInt = FL.foldl' (+) 0
+
+-- Groups of 16 equal elements.
+{-# NOINLINE groupsWhileEq16 #-}
+groupsWhileEq16 :: Int -> IO Int
+groupsWhileEq16 value =
+    withStream value
+        $ S.fold sumInt . S.groupsWhile (==) sumInt . fmap (`shiftR` 4)
+
+#ifdef INSPECTION
+inspect $ hasNoTypeClasses 'groupsWhileEq16
+inspect $ 'groupsWhileEq16 `hasNoType` ''FL.Step
 #endif
 
 {-# NOINLINE groupsByRollingLT #-}
@@ -124,6 +143,7 @@ benchmarks size =
       [ (SpaceO_1, benchIO "groups" $ groups size)
       , (SpaceO_1, benchIO "groupsWhileLT" $ groupsWhileLT size)
       , (SpaceO_1, benchIO "groupsWhileEq" $ groupsWhileEq size)
+      , (SpaceO_1, benchIO "groupsWhileEq16" $ groupsWhileEq16 size)
       , (SpaceO_1, benchIO "groupsByRollingLT" $ groupsByRollingLT size)
       , (SpaceO_1, benchIO "groupsByRollingEq" $ groupsByRollingEq size)
 
