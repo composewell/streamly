@@ -17,6 +17,7 @@ module Main (main) where
 -- Imports
 --------------------------------------------------------------------------------
 
+import Data.List (sort)
 import Data.Word (Word8)
 import GHC.IO.Encoding (setLocaleEncoding, utf8)
 import Streamly.Data.Array (Array)
@@ -132,6 +133,25 @@ testSymLinkFollow tmpDir = do
                      fp)
 #endif
 
+-- | Only "." and ".." are to be skipped, not the other directories whose names
+-- start with a dot. There is one test for each implementation of the directory
+-- reading loop.
+testDotDirs :: FilePath -> Spec
+testDotDirs tmpDir = do
+    let root = tmpDir </> "dir-structure-dot"
+        create name = createDirStucture (root </> name) 1 1 1
+    pathsUnsorted <- runIO $ concat <$> mapM create [".a", "..b", ".git"]
+    let paths = sort pathsUnsorted
+    describe "Directory names starting with a dot" $ do
+        it "readEitherPaths" $
+            testCorrectness (root : paths) (listDirUnfoldDfs id root)
+        it "readEitherChunks" $
+            testCorrectness (root : paths) (listDirChunkDfs id root)
+        it "readEitherFold" $
+            testCorrectness paths (listDirChunkFoldDfs id root)
+        it "readEitherByteChunks" $
+            testCorrectnessByteChunked paths (listDirByteChunked root)
+
 -- XXX The concurrent listDir*Par* tests are disabled on the JS backend. They
 -- crash the JS runtime intermittently with errors like
 -- "h$ap_1_1_fast: unexpected closure type: 2" or "TypeError: Cannot read
@@ -243,6 +263,7 @@ runTests tmpDir = do
             it "listDirChunkFoldParOrdered" $ skipOnJS $
                testCorrectness (tail pathsBig) (listDirChunkFoldParOrdered id bigTree)
 #endif
+        testDotDirs tmpDir
 #if !defined(mingw32_HOST_OS) && !defined(__MINGW32__)
         testSymLinkFollow tmpDir
 #endif

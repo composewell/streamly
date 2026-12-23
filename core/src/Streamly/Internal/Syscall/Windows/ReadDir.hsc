@@ -214,21 +214,25 @@ closeDirStream (DirStream (h, _, _)) = void (c_FindClose h)
 -- XXX Keep this in sync with the isMetaDir function in Posix readdir module.
 isMetaDir :: Ptr CWchar -> IO Bool
 isMetaDir dname = do
-    -- XXX Assuming UTF16LE encoding
+    -- The characters are 16-bit wide, so use element offsets, not byte
+    -- offsets.
     c1 <- peek dname
-    if (c1 /= fromIntegral (ord '.'))
+    if (c1 /= dot)
     then return False
     else do
-        c2 :: Word8 <- peekByteOff dname 1
+        c2 <- peekElemOff dname 1
         if (c2 == 0)
         then return True
-        else if (c2 /= fromIntegral (ord '.'))
+        else if (c2 /= dot)
         then return False
         else do
-            c3 :: Word8 <- peekByteOff dname 2
-            if (c3 == 0)
-            then return True
-            else return False
+            c3 <- peekElemOff dname 2
+            return (c3 == 0)
+
+    where
+
+    dot :: CWchar
+    dot = fromIntegral (ord '.')
 
 readDirStreamEither ::
     (ReadOptions -> ReadOptions) ->
