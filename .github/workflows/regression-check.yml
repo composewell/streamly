@@ -108,6 +108,10 @@ jobs:
     # run, otherwise an older master build is restored and the build is
     # incremental. The cabal store is in the same cache so that the
     # dependencies match the build directory.
+    #
+    # GHC does not recompile when only some options change, e.g.
+    # -fproc-alignment. Increment the version in the key when changing such an
+    # option, so that the master build does not reuse the old object files.
     - name: Restore the "master" build
       id: master-build
       uses: actions/cache/restore@v4
@@ -115,8 +119,8 @@ jobs:
         path: |
           ~/.local/state/cabal
           dist-newstyle
-        key: perf-master-build-${{ env.GHCVER }}-${{ env.MASTER_SHA }}
-        restore-keys: perf-master-build-${{ env.GHCVER }}-
+        key: perf-master-build-v2-${{ env.GHCVER }}-${{ env.MASTER_SHA }}
+        restore-keys: perf-master-build-v2-${{ env.GHCVER }}-
 
     - name: Cache bench-runner
       id: bench-runner
