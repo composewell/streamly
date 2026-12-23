@@ -53,15 +53,18 @@
 
 {- HLINT ignore -}
 
+-- Only the backtracking buffer is in NoSpec. The input buffer is often a list
+-- of one element, and SpecConstr removes that list. With the input buffer also
+-- in NoSpec, parseMany with a take fold takes almost twice as long.
 ANN_TYPE(ParseChunksState,Fuse)
 data ParseChunksState x inpBuf st pst =
       ParseChunksInit OPTIONAL(Int) inpBuf st
     | ParseChunksInitBuf OPTIONAL(Int) inpBuf
     | ParseChunksInitLeftOver OPTIONAL(Int) inpBuf
-    | ParseChunksStream OPTIONAL(Int) st inpBuf !pst
-    | ParseChunksStop OPTIONAL(Int) inpBuf !pst
-    | ParseChunksBuf OPTIONAL(Int) inpBuf st inpBuf !pst
-    | ParseChunksExtract OPTIONAL(Int) inpBuf inpBuf !pst
+    | ParseChunksStream OPTIONAL(Int) st (NoSpec inpBuf) !pst
+    | ParseChunksStop OPTIONAL(Int) (NoSpec inpBuf) !pst
+    | ParseChunksBuf OPTIONAL(Int) inpBuf st (NoSpec inpBuf) !pst
+    | ParseChunksExtract OPTIONAL(Int) inpBuf (NoSpec inpBuf) !pst
     | ParseChunksYield x (ParseChunksState x inpBuf st pst)
 
 -- XXX return the remaining stream as part of the error.
@@ -89,7 +92,8 @@ PARSE_MANY (PRD.Parser pstep initial extract) (Stream step state) =
                 res <- initial
                 case res of
                     PRD.IPartial ps ->
-                        return $ Skip $ ParseChunksBuf OPTIONAL(i) [x] s [] ps
+                        return $ Skip
+                            $ ParseChunksBuf OPTIONAL(i) [x] s (NoSpec []) ps
                     PRD.IDone pb ->
                         let next = ParseChunksInit OPTIONAL(i) [x] s
                          in return $ Skip $ ParseChunksYield (Right pb) next
@@ -107,7 +111,8 @@ PARSE_MANY (PRD.Parser pstep initial extract) (Stream step state) =
         res <- initial
         case res of
             PRD.IPartial ps ->
-                return $ Skip $ ParseChunksBuf OPTIONAL(i) src st [] ps
+                return $ Skip
+                    $ ParseChunksBuf OPTIONAL(i) src st (NoSpec []) ps
             PRD.IDone pb ->
                 let next = ParseChunksInit OPTIONAL(i) src st
                  in return $ Skip $ ParseChunksYield (Right pb) next
@@ -123,7 +128,8 @@ PARSE_MANY (PRD.Parser pstep initial extract) (Stream step state) =
         res <- initial
         case res of
             PRD.IPartial ps ->
-                return $ Skip $ ParseChunksExtract OPTIONAL(i) src [] ps
+                return $ Skip
+                    $ ParseChunksExtract OPTIONAL(i) src (NoSpec []) ps
             PRD.IDone pb ->
                 let next = ParseChunksInitBuf OPTIONAL(i) src
                  in return $ Skip $ ParseChunksYield (Right pb) next
@@ -138,28 +144,36 @@ PARSE_MANY (PRD.Parser pstep initial extract) (Stream step state) =
     stepOuter _ (ParseChunksInitLeftOver OPTIONAL(_) _) = return Stop
 
     -- Buffer is empty, process elements from the stream
-    stepOuter gst (ParseChunksStream OPTIONAL(i) st buf pst) = do
+    stepOuter gst (ParseChunksStream OPTIONAL(i) st (NoSpec buf) pst) = do
         r <- step (adaptState gst) st
         case r of
             Yield x s -> do
                 pRes <- pstep pst x
                 case pRes of
                     PR.SPartial 1 pst1 ->
-                        return $ Skip $ ParseChunksStream OPTIONAL(i + 1) s [] pst1
+                        return $ Skip
+                            $ ParseChunksStream
+                                OPTIONAL(i + 1) s (NoSpec []) pst1
                     PR.SPartial m pst1 -> do
                         let n = 1 - m
                         assert (n <= length (x:buf)) (return ())
                         let src0 = Prelude.take n (x:buf)
                             src  = Prelude.reverse src0
-                        return $ Skip $ ParseChunksBuf OPTIONAL(i + m) src s [] pst1
+                        return $ Skip
+                            $ ParseChunksBuf
+                                OPTIONAL(i + m) src s (NoSpec []) pst1
                     PR.SContinue 1 pst1 ->
-                        return $ Skip $ ParseChunksStream OPTIONAL(i + 1) s (x:buf) pst1
+                        return $ Skip
+                            $ ParseChunksStream
+                                OPTIONAL(i + 1) s (NoSpec (x:buf)) pst1
                     PR.SContinue m pst1 -> do
                         let n = 1 - m
                         assert (n <= length (x:buf)) (return ())
                         let (src0, buf1) = splitAt n (x:buf)
                             src  = Prelude.reverse src0
-                        return $ Skip $ ParseChunksBuf OPTIONAL(i + m) src s buf1 pst1
+                        return $ Skip
+                            $ ParseChunksBuf
+                                OPTIONAL(i + m) src s (NoSpec buf1) pst1
                     PR.SDone 1 b -> do
                         return $ Skip $
                             ParseChunksYield
@@ -177,33 +191,39 @@ PARSE_MANY (PRD.Parser pstep initial extract) (Stream step state) =
                             $ ParseChunksYield
                                 (Left (PARSE_ERROR(i + 1) err))
                                 (ParseChunksInitLeftOver OPTIONAL(i + 1) [])
-            Skip s -> return $ Skip $ ParseChunksStream OPTIONAL(i) s buf pst
-            Stop -> return $ Skip $ ParseChunksStop OPTIONAL(i) buf pst
+            Skip s -> return $ Skip
+                $ ParseChunksStream OPTIONAL(i) s (NoSpec buf) pst
+            Stop -> return $ Skip
+                $ ParseChunksStop OPTIONAL(i) (NoSpec buf) pst
 
     -- go back to stream processing mode
     stepOuter _ (ParseChunksBuf OPTIONAL(i) [] s buf pst) =
         return $ Skip $ ParseChunksStream OPTIONAL(i) s buf pst
 
     -- buffered processing loop
-    stepOuter _ (ParseChunksBuf OPTIONAL(i) (x:xs) s buf pst) = do
+    stepOuter _ (ParseChunksBuf OPTIONAL(i) (x:xs) s (NoSpec buf) pst) = do
         pRes <- pstep pst x
         case pRes of
             PR.SPartial 1 pst1 ->
-                return $ Skip $ ParseChunksBuf OPTIONAL(i + 1) xs s [] pst1
+                return $ Skip
+                    $ ParseChunksBuf OPTIONAL(i + 1) xs s (NoSpec []) pst1
             PR.SPartial m pst1 -> do
                 let n = 1 - m
                 assert (n <= length (x:buf)) (return ())
                 let src0 = Prelude.take n (x:buf)
                     src  = Prelude.reverse src0 ++ xs
-                return $ Skip $ ParseChunksBuf OPTIONAL(i + m) src s [] pst1
+                return $ Skip
+                    $ ParseChunksBuf OPTIONAL(i + m) src s (NoSpec []) pst1
             PR.SContinue 1 pst1 ->
-                return $ Skip $ ParseChunksBuf OPTIONAL(i + 1) xs s (x:buf) pst1
+                return $ Skip
+                    $ ParseChunksBuf OPTIONAL(i + 1) xs s (NoSpec (x:buf)) pst1
             PR.SContinue m pst1 -> do
                 let n = 1 - m
                 assert (n <= length (x:buf)) (return ())
                 let (src0, buf1) = splitAt n (x:buf)
                     src  = Prelude.reverse src0 ++ xs
-                return $ Skip $ ParseChunksBuf OPTIONAL(i + m) src s buf1 pst1
+                return $ Skip
+                    $ ParseChunksBuf OPTIONAL(i + m) src s (NoSpec buf1) pst1
             PR.SDone 1 b ->
                 return
                     $ Skip
@@ -226,25 +246,30 @@ PARSE_MANY (PRD.Parser pstep initial extract) (Stream step state) =
     stepOuter _ (ParseChunksExtract OPTIONAL(i) [] buf pst) =
         return $ Skip $ ParseChunksStop OPTIONAL(i) buf pst
 
-    stepOuter _ (ParseChunksExtract OPTIONAL(i) (x:xs) buf pst) = do
+    stepOuter _ (ParseChunksExtract OPTIONAL(i) (x:xs) (NoSpec buf) pst) = do
         pRes <- pstep pst x
         case pRes of
             PR.SPartial 1 pst1 ->
-                return $ Skip $ ParseChunksExtract OPTIONAL(i + 1) xs [] pst1
+                return $ Skip
+                    $ ParseChunksExtract OPTIONAL(i + 1) xs (NoSpec []) pst1
             PR.SPartial m pst1 -> do
                 let n = 1 - m
                 assert (n <= length (x:buf)) (return ())
                 let src0 = Prelude.take n (x:buf)
                     src  = Prelude.reverse src0 ++ xs
-                return $ Skip $ ParseChunksExtract OPTIONAL(i + m) src [] pst1
+                return $ Skip
+                    $ ParseChunksExtract OPTIONAL(i + m) src (NoSpec []) pst1
             PR.SContinue 1 pst1 ->
-                return $ Skip $ ParseChunksExtract OPTIONAL(i + 1) xs (x:buf) pst1
+                return $ Skip
+                    $ ParseChunksExtract
+                        OPTIONAL(i + 1) xs (NoSpec (x:buf)) pst1
             PR.SContinue m pst1 -> do
                 let n = 1 - m
                 assert (n <= length (x:buf)) (return ())
                 let (src0, buf1) = splitAt n (x:buf)
                     src  = Prelude.reverse src0 ++ xs
-                return $ Skip $ ParseChunksExtract OPTIONAL(i + m) src buf1 pst1
+                return $ Skip
+                    $ ParseChunksExtract OPTIONAL(i + m) src (NoSpec buf1) pst1
             PR.SDone 1 b ->
                 return
                     $ Skip
@@ -265,17 +290,18 @@ PARSE_MANY (PRD.Parser pstep initial extract) (Stream step state) =
                         (ParseChunksInitLeftOver OPTIONAL(i + 1) [])
 
     -- This is simplified ParseChunksExtract
-    stepOuter _ (ParseChunksStop OPTIONAL(i) buf pst) = do
+    stepOuter _ (ParseChunksStop OPTIONAL(i) (NoSpec buf) pst) = do
         pRes <- extract pst
         case pRes of
             PR.FContinue 0 pst1 ->
-                return $ Skip $ ParseChunksStop OPTIONAL(i) buf pst1
+                return $ Skip $ ParseChunksStop OPTIONAL(i) (NoSpec buf) pst1
             PR.FContinue m pst1 -> do
                 let n = (- m)
                 assert (n <= length buf) (return ())
                 let (src0, buf1) = splitAt n buf
                     src  = Prelude.reverse src0
-                return $ Skip $ ParseChunksExtract OPTIONAL(i + m) src buf1 pst1
+                return $ Skip
+                    $ ParseChunksExtract OPTIONAL(i + m) src (NoSpec buf1) pst1
             PR.FDone 0 b -> do
                 return $ Skip $
                     ParseChunksYield (Right b) (ParseChunksInitLeftOver OPTIONAL(i) [])
@@ -300,13 +326,16 @@ data ConcatParseState c b inpBuf st p m a =
     | ConcatParseInitBuf OPTIONAL(Int) inpBuf p
     | ConcatParseInitLeftOver OPTIONAL(Int) inpBuf
     | forall s. ConcatParseStop OPTIONAL(Int)
-        inpBuf (s -> a -> m (PRD.Step s b)) s (s -> m (PRD.Final s b))
+        (NoSpec inpBuf) (s -> a -> m (PRD.Step s b)) s (s -> m (PRD.Final s b))
     | forall s. ConcatParseStream OPTIONAL(Int)
-        st inpBuf (s -> a -> m (PRD.Step s b)) s (s -> m (PRD.Final s b))
+        st (NoSpec inpBuf)
+        (s -> a -> m (PRD.Step s b)) s (s -> m (PRD.Final s b))
     | forall s. ConcatParseBuf OPTIONAL(Int)
-        inpBuf st inpBuf (s -> a -> m (PRD.Step s b)) s (s -> m (PRD.Final s b))
+        inpBuf st (NoSpec inpBuf)
+        (s -> a -> m (PRD.Step s b)) s (s -> m (PRD.Final s b))
     | forall s. ConcatParseExtract OPTIONAL(Int)
-        inpBuf inpBuf (s -> a -> m (PRD.Step s b)) s (s -> m (PRD.Final s b))
+        inpBuf (NoSpec inpBuf)
+        (s -> a -> m (PRD.Step s b)) s (s -> m (PRD.Final s b))
     | ConcatParseYield c (ConcatParseState c b inpBuf st p m a)
 
 {-# INLINE_NORMAL PARSE_ITERATE #-}
@@ -330,7 +359,9 @@ PARSE_ITERATE func seed (Stream step state) =
         res <- initial
         case res of
             PRD.IPartial ps ->
-                return $ Skip $ ConcatParseStream OPTIONAL(i) st [] pstep ps extract
+                return $ Skip
+                    $ ConcatParseStream
+                        OPTIONAL(i) st (NoSpec []) pstep ps extract
             PRD.IDone pb ->
                 let next = ConcatParseInit OPTIONAL(i) [] st (func pb)
                  in return $ Skip $ ConcatParseYield (Right pb) next
@@ -347,7 +378,9 @@ PARSE_ITERATE func seed (Stream step state) =
         res <- initial
         case res of
             PRD.IPartial ps ->
-                return $ Skip $ ConcatParseBuf OPTIONAL(i) src st [] pstep ps extract
+                return $ Skip
+                    $ ConcatParseBuf
+                        OPTIONAL(i) src st (NoSpec []) pstep ps extract
             PRD.IDone pb ->
                 let next = ConcatParseInit OPTIONAL(i) src st (func pb)
                  in return $ Skip $ ConcatParseYield (Right pb) next
@@ -364,7 +397,9 @@ PARSE_ITERATE func seed (Stream step state) =
         res <- initial
         case res of
             PRD.IPartial ps ->
-                return $ Skip $ ConcatParseExtract OPTIONAL(i) src [] pstep ps extract
+                return $ Skip
+                    $ ConcatParseExtract
+                        OPTIONAL(i) src (NoSpec []) pstep ps extract
             PRD.IDone pb ->
                 let next = ConcatParseInitBuf OPTIONAL(i) src (func pb)
                  in return $ Skip $ ConcatParseYield (Right pb) next
@@ -379,7 +414,8 @@ PARSE_ITERATE func seed (Stream step state) =
     stepOuter _ (ConcatParseInitLeftOver OPTIONAL(_) _) = return Stop
 
     -- Buffer is empty process elements from the stream
-    stepOuter gst (ConcatParseStream OPTIONAL(i) st buf pstep pst extract) = do
+    stepOuter gst (ConcatParseStream OPTIONAL(i)
+                    st (NoSpec buf) pstep pst extract) = do
         r <- step (adaptState gst) st
         case r of
             Yield x s -> do
@@ -387,7 +423,9 @@ PARSE_ITERATE func seed (Stream step state) =
                 case pRes of
                     PR.SPartial 1 pst1 ->
                         return $ Skip
-                            $ ConcatParseStream OPTIONAL(i + 1) s [] pstep pst1 extract
+                            $ ConcatParseStream
+                                OPTIONAL(i + 1) s (NoSpec [])
+                                pstep pst1 extract
                     PR.SPartial m pst1 -> do
                         let n = 1 - m
                         assert (n <= length (x:buf)) (return ())
@@ -395,7 +433,8 @@ PARSE_ITERATE func seed (Stream step state) =
                             src  = Prelude.reverse src0
                         return $ Skip
                             $ ConcatParseBuf
-                                OPTIONAL(i + m) src s [] pstep pst1 extract
+                                OPTIONAL(i + m) src s (NoSpec [])
+                                pstep pst1 extract
                     -- PR.SContinue 1 pst1 ->
                     --     return $ Skip $ ConcatParseStream s (x:buf) pst1
                     PR.SContinue m pst1 -> do
@@ -405,7 +444,8 @@ PARSE_ITERATE func seed (Stream step state) =
                             src  = Prelude.reverse src0
                         return $ Skip
                             $ ConcatParseBuf
-                                OPTIONAL(i + m) src s buf1 pstep pst1 extract
+                                OPTIONAL(i + m) src s (NoSpec buf1)
+                                pstep pst1 extract
                     -- XXX Specialize for Stop 0 common case?
                     PR.SDone m b -> do
                         let n = 1 - m
@@ -422,27 +462,33 @@ PARSE_ITERATE func seed (Stream step state) =
                                 (Left (PARSE_ERROR(i + 1) err))
                                 (ConcatParseInitLeftOver OPTIONAL(i + 1) [])
             Skip s ->
-                return $ Skip $ ConcatParseStream OPTIONAL(i) s buf pstep pst extract
-            Stop -> return $ Skip $ ConcatParseStop OPTIONAL(i) buf pstep pst extract
+                return $ Skip
+                    $ ConcatParseStream
+                        OPTIONAL(i) s (NoSpec buf) pstep pst extract
+            Stop -> return $ Skip
+                $ ConcatParseStop OPTIONAL(i) (NoSpec buf) pstep pst extract
 
     -- go back to stream processing mode
     stepOuter _ (ConcatParseBuf OPTIONAL(i) [] s buf pstep ps extract) =
         return $ Skip $ ConcatParseStream OPTIONAL(i) s buf pstep ps extract
 
     -- buffered processing loop
-    stepOuter _ (ConcatParseBuf OPTIONAL(i) (x:xs) s buf pstep pst extract) = do
+    stepOuter _ (ConcatParseBuf OPTIONAL(i)
+                    (x:xs) s (NoSpec buf) pstep pst extract) = do
         pRes <- pstep pst x
         case pRes of
             PR.SPartial 1 pst1 ->
                 return $ Skip
-                    $ ConcatParseBuf OPTIONAL(i + 1) xs s [] pstep pst1 extract
+                    $ ConcatParseBuf
+                        OPTIONAL(i + 1) xs s (NoSpec []) pstep pst1 extract
             PR.SPartial m pst1 -> do
                 let n = 1 - m
                 assert (n <= length (x:buf)) (return ())
                 let src0 = Prelude.take n (x:buf)
                     src  = Prelude.reverse src0 ++ xs
                 return $ Skip
-                    $ ConcatParseBuf OPTIONAL(i + m) src s [] pstep pst1 extract
+                    $ ConcatParseBuf
+                        OPTIONAL(i + m) src s (NoSpec []) pstep pst1 extract
          -- PR.SContinue 1 pst1 -> return $ Skip $ ConcatParseBuf xs s (x:buf) pst1
             PR.SContinue m pst1 -> do
                 let n = 1 - m
@@ -450,7 +496,8 @@ PARSE_ITERATE func seed (Stream step state) =
                 let (src0, buf1) = splitAt n (x:buf)
                     src  = Prelude.reverse src0 ++ xs
                 return $ Skip
-                    $ ConcatParseBuf OPTIONAL(i + m) src s buf1 pstep pst1 extract
+                    $ ConcatParseBuf
+                        OPTIONAL(i + m) src s (NoSpec buf1) pstep pst1 extract
             -- XXX Specialize for Stop 0 common case?
             PR.SDone m b -> do
                 let n = 1 - m
@@ -470,29 +517,34 @@ PARSE_ITERATE func seed (Stream step state) =
     stepOuter _ (ConcatParseExtract OPTIONAL(i) [] buf pstep pst extract) =
         return $ Skip $ ConcatParseStop OPTIONAL(i) buf pstep pst extract
 
-    stepOuter _ (ConcatParseExtract OPTIONAL(i) (x:xs) buf pstep pst extract) = do
+    stepOuter _ (ConcatParseExtract OPTIONAL(i)
+                    (x:xs) (NoSpec buf) pstep pst extract) = do
         pRes <- pstep pst x
         case pRes of
             PR.SPartial 1 pst1 ->
                 return $ Skip
-                    $ ConcatParseExtract OPTIONAL(i + 1) xs [] pstep pst1 extract
+                    $ ConcatParseExtract
+                        OPTIONAL(i + 1) xs (NoSpec []) pstep pst1 extract
             PR.SPartial m pst1 -> do
                 let n = 1 - m
                 assert (n <= length (x:buf)) (return ())
                 let src0 = Prelude.take n (x:buf)
                     src  = Prelude.reverse src0 ++ xs
                 return $ Skip
-                    $ ConcatParseExtract OPTIONAL(i + m) src [] pstep pst1 extract
+                    $ ConcatParseExtract
+                        OPTIONAL(i + m) src (NoSpec []) pstep pst1 extract
             PR.SContinue 1 pst1 ->
                 return $ Skip
-                    $ ConcatParseExtract OPTIONAL(i + 1) xs (x:buf) pstep pst1 extract
+                    $ ConcatParseExtract
+                        OPTIONAL(i + 1) xs (NoSpec (x:buf)) pstep pst1 extract
             PR.SContinue m pst1 -> do
                 let n = 1 - m
                 assert (n <= length (x:buf)) (return ())
                 let (src0, buf1) = splitAt n (x:buf)
                     src  = Prelude.reverse src0 ++ xs
                 return $ Skip
-                    $ ConcatParseExtract OPTIONAL(i + m) src buf1 pstep pst1 extract
+                    $ ConcatParseExtract
+                        OPTIONAL(i + m) src (NoSpec buf1) pstep pst1 extract
             PR.SDone 1 b ->
                  return $ Skip
                     $ ConcatParseYield
@@ -512,18 +564,22 @@ PARSE_ITERATE func seed (Stream step state) =
                         (ConcatParseInitLeftOver OPTIONAL(i + 1) [])
 
     -- This is simplified ConcatParseExtract
-    stepOuter _ (ConcatParseStop OPTIONAL(i) buf pstep pst extract) = do
+    stepOuter _ (ConcatParseStop OPTIONAL(i)
+                    (NoSpec buf) pstep pst extract) = do
         pRes <- extract pst
         case pRes of
             PR.FContinue 0 pst1 ->
-                return $ Skip $ ConcatParseStop OPTIONAL(i) buf pstep pst1 extract
+                return $ Skip
+                    $ ConcatParseStop
+                        OPTIONAL(i) (NoSpec buf) pstep pst1 extract
             PR.FContinue m pst1 -> do
                 let n = (- m)
                 assert (n <= length buf) (return ())
                 let (src0, buf1) = splitAt n buf
                     src  = Prelude.reverse src0
                 return $ Skip
-                    $ ConcatParseExtract OPTIONAL(i + m) src buf1 pstep pst1 extract
+                    $ ConcatParseExtract
+                        OPTIONAL(i + m) src (NoSpec buf1) pstep pst1 extract
             PR.FDone 0 b -> do
                 return $ Skip $
                     ConcatParseYield (Right b) (ConcatParseInitLeftOver OPTIONAL(i) [])
