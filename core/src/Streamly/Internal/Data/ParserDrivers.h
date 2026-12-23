@@ -749,6 +749,13 @@ PARSE_BREAK (PRD.Parser pstep initial extract) stream@(Stream step state) = do
                 return (Left (PARSE_ERROR(i + 1) err), fromList src)
 
     -- This is simplified goExtract
+    --
+    -- PERF: Keep the INLINE pragma even though this function is recursive.
+    -- Without it GHC passes the parser state boxed when the input ends. The
+    -- main loop then allocates the state at its exit, which adds a heap check
+    -- to every iteration and makes parsers like groupBy slower. See "INLINE
+    -- on recursive local functions" in
+    -- docs/Developer/optimization-guidelines.md.
     {-# INLINE goStop #-}
     goStop _ buf pst OPTIONAL(i) = do
         pRes <- extract pst
@@ -789,7 +796,8 @@ PARSE_BREAK_STREAMK parser input = do
         let (pre, post) = Stream.splitAt "Data.StreamK.parseBreak" n xs
          in (StreamK.append (StreamK.fromList (Prelude.reverse pre)) stream, post)
 
-    {-# INLINE goStop #-}
+    -- Do not mark this recursive function INLINE, see "INLINE on recursive
+    -- local functions" in docs/Developer/optimization-guidelines.md.
     {-
     goStop
         :: OPTIONAL(Int ->)
@@ -904,7 +912,8 @@ PARSE_BREAK_CHUNKS parser input = do
 
     where
 
-    {-# INLINE goStop #-}
+    -- Do not mark this recursive function INLINE, see "INLINE on recursive
+    -- local functions" in docs/Developer/optimization-guidelines.md.
     goStop OPTIONAL(pos) backBuf parserk = do
         pRes <- parserk ParserK.None
         case pRes of
@@ -999,7 +1008,8 @@ PARSE_BREAK_CHUNKS_GENERIC parser input = do
 
     where
 
-    {-# INLINE goStop #-}
+    -- Do not mark this recursive function INLINE, see "INLINE on recursive
+    -- local functions" in docs/Developer/optimization-guidelines.md.
     {-
     goStop
         :: OPTIONAL(Int ->)
