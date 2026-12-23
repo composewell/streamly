@@ -1136,7 +1136,7 @@ bfsUnfoldEach (Unfold istep inject) (Stream ostep ost) =
 altBfsUnfoldEach, unfoldInterleave :: Monad m =>
     Unfold m a b -> Stream m a -> Stream m b
 altBfsUnfoldEach (Unfold istep inject) (Stream ostep ost) =
-    Stream step (Producer.InterleaveOuter ost [])
+    Stream step (Producer.InterleaveOuter ost (NoSpec []))
 
     where
 
