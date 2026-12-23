@@ -1060,6 +1060,13 @@ unfoldEachFoldBy :: -- Monad m =>
     Fold m b c -> Unfold m a b -> Stream m a -> Stream m c
 unfoldEachFoldBy = undefined
 
+-- Constructors for one, two and three inner streams make 'bfsUnfoldEach' and
+-- 'unfoldSched' about 10 times faster for two or three streams. However, the
+-- loop is copied for each constructor, the states of the inner streams and
+-- nested uses multiply the copies, and a single use with an interleave of two
+-- enumerations as the inner stream exceeded the heap limit of the build. Use
+-- 'interleave' for two streams. If those cases matter more than nested uses,
+-- add a loop specialized for them and keep this one for the rest.
 data BfsUnfoldEachState o i =
       BfsUnfoldEachOuter o ([i] -> [i])
     | BfsUnfoldEachInner [i] ([i] -> [i])
@@ -1286,7 +1293,16 @@ schedFor = flip schedMap
 -- Like FairUnfoldState, but the stored states are in NoSpec. The step function
 -- of the inner streams is inlined in the loop, and without NoSpec SpecConstr
 -- copies it for each shape of the stored states. FairUnfoldState does not use
--- NoSpec because it makes the fairConcat combinators slower.
+-- NoSpec because it makes the fairConcat combinators about 15% slower.
+--
+-- The running stream is the head of the list, so 'fairUnfoldEach' allocates
+-- when the stream skips, to put its new state back in the list. With inner
+-- streams that filter their elements, it takes about 15% longer than without
+-- NoSpec. Keeping the running stream in a field of its own was tried. It makes
+-- 'fairUnfoldEach' about 4 times faster when the inner streams filter out most
+-- elements. However, nested uses that solve equations, the main use of the
+-- fair combinators, became about 10% slower, so it was rejected. The cause of
+-- the slowdown is not known.
 data FairUnfoldEachState o i =
       FairEachInit o ([i] -> [i])
     | FairEachNext (NoSpec o) ([i] -> [i]) (NoSpec [i])

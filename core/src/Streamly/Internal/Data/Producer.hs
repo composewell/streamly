@@ -398,13 +398,12 @@ data InterleaveEachState o i =
       -- the two lists, and a simple fold can take minutes and too much memory
       -- to compile.
       --
-      -- Do not replace the lists with a type that has constructors for zero,
-      -- one and two elements, to specialize the loop for a few inner
-      -- producers. That was tried. It makes the interleaving of two or three
-      -- producers many times faster, but it copies the loop for each pair of
-      -- constructors, and the copies multiply when the combinator is nested.
-      -- An interleaving nested three times did not compile in a reasonable
-      -- time. Use 'interleave' for two producers.
+      -- A list type with constructors for zero, one and two elements makes
+      -- two or three producers more than 10 times faster. However, the loop
+      -- is copied for each pair of constructors, nested uses multiply the
+      -- copies, and do not compile in a reasonable time. Use 'interleave' for
+      -- two streams. If those cases matter more than nested uses, add a loop
+      -- specialized for them and keep this one for the rest.
       InterleaveOuter o (NoSpec [i])
     | InterleaveInner o i (NoSpec [i])
     | InterleaveDrain i (NoSpec [i]) (NoSpec [i])
