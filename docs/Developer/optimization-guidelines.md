@@ -495,9 +495,9 @@ on the extensions of the module:
   `TypeFamilies` and `GHC2024` do, or with a type signature on the local
   function, the pragma is kept.
 
-streamly-core enables `MonoLocalBinds`, so a pragma on a local function has
-the same effect in streamly-core and in the modules that use its
-combinators.
+The streamly-core and streamly packages enable `MonoLocalBinds`, so a pragma
+on a local function has the same effect in these packages and in the modules
+that use their combinators.
 
 When the pragma is kept, the loop is optimized less. GHC probably does not
 apply the worker/wrapper transformation to a function with an INLINE pragma,

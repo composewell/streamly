@@ -161,7 +161,8 @@ fromChannelRaw sv = K.MkStream $ \st yld sng stp -> do
 
     where
 
-    {-# INLINE processEvents #-}
+    -- Do not mark this recursive function INLINE, see "INLINE on recursive
+    -- local functions" in docs/Developer/optimization-guidelines.md.
     processEvents [] = K.MkStream $ \st yld sng stp -> do
         done <- postProcess sv
         if done
