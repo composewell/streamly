@@ -709,6 +709,10 @@ foldrS
     -> Stream m b
 foldrS f final (Stream step state) = go SPEC state
   where
+    -- PERF: Keep the pragma even though this function is recursive. Without it
+    -- a foldrS that conses every element allocates more and is slower. See
+    -- "INLINE on recursive local functions" in
+    -- docs/Developer/optimization-guidelines.md.
     {-# INLINE_LATE go #-}
     go !_ st = concatEffect $ fmap g $ step defState st
 

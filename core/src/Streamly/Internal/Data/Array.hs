@@ -772,7 +772,8 @@ foldBreak (Fold fstep initial _ final) stream = do
 
     where
 
-    {-# INLINE go #-}
+    -- Do not mark this recursive function INLINE, see "INLINE on recursive
+    -- local functions" in docs/Developer/optimization-guidelines.md.
     go !fs st = do
         let stop = (, StreamK.nil) <$> final fs
             single a = yieldk a StreamK.nil
@@ -1201,7 +1202,8 @@ adaptCWith pstep initial extract cont !offset0 !usedCount !input = do
     -- XXX Maybe we can use two separate continuations instead of using
     -- Just/Nothing cases here. That may help in avoiding the parseContJust
     -- function call.
-    {-# INLINE parseCont #-}
+    -- Do not mark this recursive function INLINE, see "INLINE on recursive
+    -- local functions" in docs/Developer/optimization-guidelines.md.
     parseCont !cnt !pst (Chunk arr) = parseContChunk cnt 0 pst arr
     parseCont !cnt !pst None = parseContNothing cnt pst
 

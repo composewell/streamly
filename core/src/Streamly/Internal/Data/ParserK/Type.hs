@@ -495,7 +495,8 @@ adaptWith pstep initial extract cont !relPos !usedCount !input = do
     -- XXX Maybe we can use two separate continuations instead of using
     -- Just/Nothing cases here. That may help in avoiding the parseContJust
     -- function call.
-    {-# INLINE parseCont #-}
+    -- Do not mark this recursive function INLINE, see "INLINE on recursive
+    -- local functions" in docs/Developer/optimization-guidelines.md.
     parseCont !cnt !pst (Chunk element) = parseContChunk cnt pst element
     parseCont !cnt !pst None = parseContNothing cnt pst
 

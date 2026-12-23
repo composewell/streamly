@@ -485,7 +485,8 @@ adaptCGWith pstep initial extract cont !offset0 !usedCount !input = do
                 -- as the position is correct?
                 cont (Failure 0 err) count None
 
-    {-# INLINE parseCont #-}
+    -- Do not mark this recursive function INLINE, see "INLINE on recursive
+    -- local functions" in docs/Developer/optimization-guidelines.md.
     parseCont !cnt !pst (Chunk arr) = parseContChunk cnt 0 pst arr
     parseCont !cnt !pst None = parseContNothing cnt pst
 
