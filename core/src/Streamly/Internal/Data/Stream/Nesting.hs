@@ -1491,7 +1491,12 @@ fairUnfoldSched (Unfold istep inject) (Stream ostep ost) =
 -- Do not keep the running stream in that field when it has not skipped. That
 -- was tried. Two nested uses that solve equations, in which the inner streams
 -- do not skip, became about 10% slower.
-ANN_TYPE(FairUnfoldEachState,Fuse)
+--
+-- Do not add a Fuse annotation. With it, the inner stream in the equation
+-- benchmarks returns its Yield through a join point and allocates it on every
+-- element, and fairUnfoldEach allocates more.
+--
+-- XXX Find out why. Fuse should not make the generated code worse.
 data FairUnfoldEachState o i =
       FairEachInit o ([i] -> [i])
     | FairEachNext (NoSpec o) ([i] -> [i]) (NoSpec [i])
@@ -1548,7 +1553,8 @@ fairUnfoldEach (Unfold istep inject) (Stream ostep ost) =
     step _ (FairEachNext o ys (NoSpec (st:ls))) = do
         r <- istep st
         return $ case r of
-            Yield x s -> Yield x (FairEachNext o (ys . (s :)) (NoSpec ls))
+            Yield x s ->
+                Yield x (FairEachNext o (fairEachSnoc ys s) (NoSpec ls))
             Skip s    -> Skip (FairEachRun o s ys (NoSpec ls))
             Stop      -> Skip (FairEachNext o ys (NoSpec ls))
 
