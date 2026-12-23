@@ -69,6 +69,8 @@ guides.
   `fromEnum` is larger than `maxBound :: Int`, e.g. `Word64`, and
   `Fold.takeEndBySeq` for elements whose `fromEnum` is negative, e.g.
   `Int8`.
+* Fix `Streamly.FileSystem.DirIO` on Windows skipping the directories whose
+  names start with a dot, e.g. `.git`.
 
 ### Breaking changes
 
