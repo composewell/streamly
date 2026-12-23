@@ -220,7 +220,13 @@ RENAME_PRIME(pinnedNew,new)
 -- and return the allocated size.
 -- Uses the pinned version of allocated if the size required is >
 -- largeObjectThreshold
-{-# INLINE new #-}
+--
+-- PERF: Inline it only in the last phase. If the two branches of the
+-- allocation are visible earlier, GHC can copy the code that follows into both
+-- of them. The loop of a fold that writes to the array, e.g. createOf, is then
+-- called from two places and does not become a join point, which makes it
+-- slower. See GHC issue #14068. NOINLINE makes creating small arrays slower.
+{-# INLINE [0] new #-}
 new :: Int -> IO MutByteArray
 new nbytes | nbytes > largeObjectThreshold = pinnedNewRaw nbytes
 new nbytes | nbytes < 0 =
