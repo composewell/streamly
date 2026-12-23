@@ -85,10 +85,10 @@ import Control.Monad.IO.Class (MonadIO(..))
 -- import Data.Either (fromRight)
 import Data.Proxy (Proxy(..))
 import Data.Word (Word8)
+import Streamly.Internal.Data.NoSpec (NoSpec(..))
 import Streamly.Internal.Data.Unbox (Unbox(..))
 #ifdef FUSE_ANNOTATIONS
 import Fusion.Plugin.Types (Fuse(..))
-import GHC.Exts (SpecConstrAnnotation(..))
 #endif
 import GHC.Types (SPEC(..))
 import Prelude hiding (null, last, (!!), read, concat, unlines)
@@ -269,11 +269,6 @@ splitAtArrayListRev n ls
                          arr1 = Array contents end1 end
                       in ([arr1], arr2:xs)
 
--- GHC parser does not accept {-# ANN type [] NoSpecConstr #-}, so we need
--- to make a newtype.
-ANN_TYPE(List,NoSpecConstr)
-newtype List a = List {getList :: [a]}
-
 -- | Parse an array stream using the supplied 'Parser'.  Returns the parse
 -- result and the unconsumed stream. Throws 'ParseError' if the parse fails.
 --
@@ -322,7 +317,7 @@ runArrayParserDBreak
 
     res <- initial
     case res of
-        PRD.IPartial s -> go SPEC state (List []) s
+        PRD.IPartial s -> go SPEC state (NoSpec []) s
         PRD.IDone b -> return (Right b, stream)
         PRD.IError err -> return (Left (ParseError err), stream)
 
@@ -346,35 +341,35 @@ runArrayParserDBreak
         pRes <- pstep pst x
         case pRes of
             PR.Partial 0 pst1 ->
-                 gobuf SPEC xs s (List []) pst1
+                 gobuf SPEC xs s (NoSpec []) pst1
             PR.Partial n pst1 -> do
                 assert
-                    (n <= sum (map Array.length (x:getList backBuf)))
+                    (n <= sum (map Array.length (x:getNoSpec backBuf)))
                     (return ())
-                let src0 = takeArrayListRev n (x:getList backBuf)
+                let src0 = takeArrayListRev n (x:getNoSpec backBuf)
                     src  = Prelude.reverse src0 ++ xs
-                gobuf SPEC src s (List []) pst1
+                gobuf SPEC src s (NoSpec []) pst1
             PR.Continue 0 pst1 ->
-                gobuf SPEC xs s (List (x:getList backBuf)) pst1
+                gobuf SPEC xs s (NoSpec (x:getNoSpec backBuf)) pst1
             PR.Continue n pst1 -> do
                 assert
-                    (n <= sum (map Array.length (x:getList backBuf)))
+                    (n <= sum (map Array.length (x:getNoSpec backBuf)))
                     (return ())
-                let (src0, buf1) = splitAtArrayListRev n (x:getList backBuf)
+                let (src0, buf1) = splitAtArrayListRev n (x:getNoSpec backBuf)
                     src  = Prelude.reverse src0 ++ xs
-                gobuf SPEC src s (List buf1) pst1
+                gobuf SPEC src s (NoSpec buf1) pst1
             PR.Done 0 b -> do
                 let str = D.append (D.fromList xs) (D.Stream step s)
                 return (Right b, str)
             PR.Done n b -> do
                 assert
-                    (n <= sum (map Array.length (x:getList backBuf)))
+                    (n <= sum (map Array.length (x:getNoSpec backBuf)))
                     (return ())
-                let src0 = takeArrayListRev n (x:getList backBuf)
+                let src0 = takeArrayListRev n (x:getNoSpec backBuf)
                     src = Prelude.reverse src0 ++ xs
                 return (Right b, D.append (D.fromList src) (D.Stream step s))
             PR.SError err -> do
-                let src0 = x:getList backBuf
+                let src0 = x:getNoSpec backBuf
                     src = Prelude.reverse src0 ++ x:xs
                     strm = D.append (D.fromList src) (D.Stream step s)
                 return (Left (ParseError err), strm)
@@ -385,34 +380,34 @@ runArrayParserDBreak
         pRes <- pstep pst x
         case pRes of
             PR.Partial 0 pst1 ->
-                 goExtract SPEC xs (List []) pst1
+                 goExtract SPEC xs (NoSpec []) pst1
             PR.Partial n pst1 -> do
                 assert
-                    (n <= sum (map Array.length (x:getList backBuf)))
+                    (n <= sum (map Array.length (x:getNoSpec backBuf)))
                     (return ())
-                let src0 = takeArrayListRev n (x:getList backBuf)
+                let src0 = takeArrayListRev n (x:getNoSpec backBuf)
                     src  = Prelude.reverse src0 ++ xs
-                goExtract SPEC src (List []) pst1
+                goExtract SPEC src (NoSpec []) pst1
             PR.Continue 0 pst1 ->
-                goExtract SPEC xs (List (x:getList backBuf)) pst1
+                goExtract SPEC xs (NoSpec (x:getNoSpec backBuf)) pst1
             PR.Continue n pst1 -> do
                 assert
-                    (n <= sum (map Array.length (x:getList backBuf)))
+                    (n <= sum (map Array.length (x:getNoSpec backBuf)))
                     (return ())
-                let (src0, buf1) = splitAtArrayListRev n (x:getList backBuf)
+                let (src0, buf1) = splitAtArrayListRev n (x:getNoSpec backBuf)
                     src  = Prelude.reverse src0 ++ xs
-                goExtract SPEC src (List buf1) pst1
+                goExtract SPEC src (NoSpec buf1) pst1
             PR.Done 0 b ->
                 return (Right b, D.fromList xs)
             PR.Done n b -> do
                 assert
-                    (n <= sum (map Array.length (x:getList backBuf)))
+                    (n <= sum (map Array.length (x:getNoSpec backBuf)))
                     (return ())
-                let src0 = takeArrayListRev n (x:getList backBuf)
+                let src0 = takeArrayListRev n (x:getNoSpec backBuf)
                     src = Prelude.reverse src0 ++ xs
                 return (Right b, D.fromList src)
             PR.SError err -> do
-                let src0 = getList backBuf
+                let src0 = getNoSpec backBuf
                     src = Prelude.reverse src0 ++ x:xs
                 return (Left (ParseError err), D.fromList src)
 
@@ -425,21 +420,21 @@ runArrayParserDBreak
                 goStop backBuf pst1
             PR.FContinue n pst1 -> do
                 assert
-                    (n <= sum (map Array.length (getList backBuf)))
+                    (n <= sum (map Array.length (getNoSpec backBuf)))
                     (return ())
-                let (src0, buf1) = splitAtArrayListRev n (getList backBuf)
+                let (src0, buf1) = splitAtArrayListRev n (getNoSpec backBuf)
                     src = Prelude.reverse src0
-                goExtract SPEC src (List buf1) pst1
+                goExtract SPEC src (NoSpec buf1) pst1
             PR.FDone 0 b -> return (Right b, D.nil)
             PR.FDone n b -> do
                 assert
-                    (n <= sum (map Array.length (getList backBuf)))
+                    (n <= sum (map Array.length (getNoSpec backBuf)))
                     (return ())
-                let src0 = takeArrayListRev n (getList backBuf)
+                let src0 = takeArrayListRev n (getNoSpec backBuf)
                     src = Prelude.reverse src0
                 return (Right b, D.fromList src)
             PR.FError err -> do
-                let src0 = getList backBuf
+                let src0 = getNoSpec backBuf
                     src = Prelude.reverse src0
                 return (Left (ParseError err), D.fromList src)
 

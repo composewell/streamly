@@ -69,6 +69,7 @@ import GHC.Types (SPEC(..))
 
 import Streamly.Internal.Data.Fold.Tree (TreeEvent(..))
 import Streamly.Internal.Data.Fold.Type (Fold(..))
+import Streamly.Internal.Data.NoSpec (NoSpec(..))
 import Streamly.Internal.Data.Refold.Type (Refold(..))
 import Streamly.Internal.Data.Stream.Type (Stream(..), Step(..))
 import Streamly.Internal.Data.SVar.Type (adaptState, defState)
@@ -126,18 +127,12 @@ concatIterateScan scanner generate initial = Stream step (Left initial)
 -- have to store any state. This makes the stored state proportional to the
 -- number of non-leaf nodes rather than total number of nodes.
 
--- Specializing the list in the DFS stack does not help performance and also
--- blows up the memory required for compilation. Blocking the list cuts the
--- noise helps specialize on other types that matter.
-ANN_TYPE(List,NoSpecConstr)
-newtype List a = List [a]
-
 -- The state of 'wideDfsConcatIterate'. 'WideConcatNonLeaf' is used after the
 -- current stream has generated a non-leaf node.
 data WideConcatState m a =
-      WideConcat (Stream m a) (List (Stream m a))
+      WideConcat (Stream m a) (NoSpec [Stream m a])
     | WideConcatNonLeaf
-        (Stream m a) (List (Stream m a)) (List (Stream m a)) (Stream m a)
+        (Stream m a) (NoSpec [Stream m a]) (NoSpec [Stream m a]) (Stream m a)
 
 -- | A variant of depth first traversal. Like DFS, it goes depth first along a
 -- path in the tree, but at each node on the way down it expands the node's
@@ -181,7 +176,7 @@ wideDfsConcatIterate :: Monad m =>
        (a -> Maybe (Stream m a))
     -> Stream m a
     -> Stream m a
-wideDfsConcatIterate f stream = Stream step (WideConcat stream (List []))
+wideDfsConcatIterate f stream = Stream step (WideConcat stream (NoSpec []))
 
     where
 
@@ -191,23 +186,23 @@ wideDfsConcatIterate f stream = Stream step (WideConcat stream (List []))
     -- xs: the streams of the children of the non-leaf nodes, to be run in
     -- order.
     {-# INLINE_LATE step #-}
-    step gst (WideConcat (UnStream step1 st) (List xs)) = do
+    step gst (WideConcat (UnStream step1 st) (NoSpec xs)) = do
         r <- step1 (adaptState gst) st
         case r of
             Yield a s ->
                 case f a of
                     Nothing ->
                         return
-                            $ Yield a (WideConcat (Stream step1 s) (List xs))
+                            $ Yield a (WideConcat (Stream step1 s) (NoSpec xs))
                     Just c ->
                         return
                             $ Yield a
                             $ WideConcatNonLeaf
-                                (Stream step1 s) (List xs) (List []) c
-            Skip s -> return $ Skip (WideConcat (Stream step1 s) (List xs))
+                                (Stream step1 s) (NoSpec xs) (NoSpec []) c
+            Skip s -> return $ Skip (WideConcat (Stream step1 s) (NoSpec xs))
             Stop ->
                 case xs of
-                    (y:ys) -> return $ Skip (WideConcat y (List ys))
+                    (y:ys) -> return $ Skip (WideConcat y (NoSpec ys))
                     [] -> return Stop
 
     -- c: the stream of the children of the most recent non-leaf node
@@ -215,7 +210,7 @@ wideDfsConcatIterate f stream = Stream step (WideConcat stream (List []))
     -- the earlier ones in reverse order. When the current stream stops, c and
     -- rcs are put in front of xs in the order they were generated.
     step gst
-        (WideConcatNonLeaf (UnStream step1 st) (List xs) (List rcs) c) = do
+        (WideConcatNonLeaf (UnStream step1 st) (NoSpec xs) (NoSpec rcs) c) = do
         r <- step1 (adaptState gst) st
         case r of
             Yield a s ->
@@ -224,17 +219,18 @@ wideDfsConcatIterate f stream = Stream step (WideConcat stream (List []))
                         return
                             $ Yield a
                             $ WideConcatNonLeaf
-                                (Stream step1 s) (List xs) (List rcs) c
+                                (Stream step1 s) (NoSpec xs) (NoSpec rcs) c
                     Just c1 -> do
                         let !rcs1 = c : rcs
                         return
                             $ Yield a
                             $ WideConcatNonLeaf
-                                (Stream step1 s) (List xs) (List rcs1) c1
+                                (Stream step1 s) (NoSpec xs) (NoSpec rcs1) c1
             Skip s ->
                 return
                     $ Skip
-                    $ WideConcatNonLeaf (Stream step1 s) (List xs) (List rcs) c
+                    $ WideConcatNonLeaf
+                        (Stream step1 s) (NoSpec xs) (NoSpec rcs) c
             Stop ->
                 case rcs of
                     -- The stream generated only one non-leaf node. c is kept
@@ -243,10 +239,10 @@ wideDfsConcatIterate f stream = Stream step (WideConcat stream (List []))
                     -- one non-leaf child, such as a long path or a path with
                     -- leaf children at every node. On such a tree the
                     -- traversal does not allocate any list cells.
-                    [] -> return $ Skip (WideConcat c (List xs))
+                    [] -> return $ Skip (WideConcat c (NoSpec xs))
                     _ ->
                         case revOnto rcs (c : xs) of
-                            (y:ys) -> return $ Skip (WideConcat y (List ys))
+                            (y:ys) -> return $ Skip (WideConcat y (NoSpec ys))
                             [] -> return Stop
 
 -- | Like 'wideDfsConcatIterate' but the children of a node are expanded in
@@ -270,12 +266,12 @@ wideDfsConcatIterateRev, altBfsConcatIterate, concatIterateBfsRev :: Monad m =>
        (a -> Maybe (Stream m a))
     -> Stream m a
     -> Stream m a
-wideDfsConcatIterateRev f stream = Stream step (stream, List [])
+wideDfsConcatIterateRev f stream = Stream step (stream, NoSpec [])
 
     where
 
     {-# INLINE_LATE step #-}
-    step gst (UnStream step1 st, List xs) = do
+    step gst (UnStream step1 st, NoSpec xs) = do
         r <- step1 (adaptState gst) st
         case r of
             Yield a s -> do
@@ -285,11 +281,11 @@ wideDfsConcatIterateRev f stream = Stream step (stream, List [])
                         case f a of
                             Nothing -> xs
                             Just x -> x:xs
-                return $ Yield a (Stream step1 s, List xs1)
-            Skip s -> return $ Skip (Stream step1 s, List xs)
+                return $ Yield a (Stream step1 s, NoSpec xs1)
+            Skip s -> return $ Skip (Stream step1 s, NoSpec xs)
             Stop ->
                 case xs of
-                    (y:ys) -> return $ Skip (y, List ys)
+                    (y:ys) -> return $ Skip (y, NoSpec ys)
                     [] -> return Stop
 
 RENAME(concatIterateBfsRev,wideDfsConcatIterateRev)
@@ -326,12 +322,12 @@ bfsConcatIterate, concatIterateBfs :: Monad m =>
        (a -> Maybe (Stream m a))
     -> Stream m a
     -> Stream m a
-bfsConcatIterate f stream = Stream step (stream, List [], List [])
+bfsConcatIterate f stream = Stream step (stream, NoSpec [], NoSpec [])
 
     where
 
     {-# INLINE_LATE step #-}
-    step gst (UnStream step1 st, List xs, List ys) = do
+    step gst (UnStream step1 st, NoSpec xs, NoSpec ys) = do
         r <- step1 (adaptState gst) st
         case r of
             Yield a s -> do
@@ -341,14 +337,14 @@ bfsConcatIterate f stream = Stream step (stream, List [], List [])
                         case f a of
                             Nothing -> ys
                             Just y -> y:ys
-                return $ Yield a (Stream step1 s, List xs, List ys1)
-            Skip s -> return $ Skip (Stream step1 s, List xs, List ys)
+                return $ Yield a (Stream step1 s, NoSpec xs, NoSpec ys1)
+            Skip s -> return $ Skip (Stream step1 s, NoSpec xs, NoSpec ys)
             Stop ->
                 case xs of
-                    (x:xs1) -> return $ Skip (x, List xs1, List ys)
+                    (x:xs1) -> return $ Skip (x, NoSpec xs1, NoSpec ys)
                     [] ->
                         case reverse ys of
-                            (x:xs1) -> return $ Skip (x, List xs1, List [])
+                            (x:xs1) -> return $ Skip (x, NoSpec xs1, NoSpec [])
                             [] -> return Stop
 
 RENAME(concatIterateBfs,bfsConcatIterate)
@@ -366,14 +362,14 @@ bfsConcatIterateRev :: Monad m =>
        (a -> Maybe (Stream m a))
     -> Stream m a
     -> Stream m a
-bfsConcatIterateRev f stream = Stream step (stream, List [], List [])
+bfsConcatIterateRev f stream = Stream step (stream, NoSpec [], NoSpec [])
 
     where
 
     -- xs: the remaining streams of the current level, ys: the streams of the
     -- next level in reverse order.
     {-# INLINE_LATE step #-}
-    step gst (UnStream step1 st, List xs, List ys) = do
+    step gst (UnStream step1 st, NoSpec xs, NoSpec ys) = do
         r <- step1 (adaptState gst) st
         case r of
             Yield a s -> do
@@ -383,14 +379,14 @@ bfsConcatIterateRev f stream = Stream step (stream, List [], List [])
                         case f a of
                             Nothing -> ys
                             Just y -> y:ys
-                return $ Yield a (Stream step1 s, List xs, List ys1)
-            Skip s -> return $ Skip (Stream step1 s, List xs, List ys)
+                return $ Yield a (Stream step1 s, NoSpec xs, NoSpec ys1)
+            Skip s -> return $ Skip (Stream step1 s, NoSpec xs, NoSpec ys)
             Stop ->
                 case xs of
-                    (x:xs1) -> return $ Skip (x, List xs1, List ys)
+                    (x:xs1) -> return $ Skip (x, NoSpec xs1, NoSpec ys)
                     [] ->
                         case ys of
-                            (x:xs1) -> return $ Skip (x, List xs1, List [])
+                            (x:xs1) -> return $ Skip (x, NoSpec xs1, NoSpec [])
                             [] -> return Stop
 
 -- | Depth first traversal (DFS) of a tree structure. The traversal opens the
@@ -423,22 +419,23 @@ concatIterate, concatIterateDfs :: Monad m =>
        (a -> Maybe (Stream m a))
     -> Stream m a
     -> Stream m a
-concatIterate f stream = Stream step (stream, List [])
+concatIterate f stream = Stream step (stream, NoSpec [])
 
     where
 
     {-# INLINE_LATE step #-}
-    step gst (UnStream step1 st, List xs) = do
+    step gst (UnStream step1 st, NoSpec xs) = do
         r <- step1 (adaptState gst) st
         case r of
             Yield a s ->
                 case f a of
-                    Nothing -> return $ Yield a (Stream step1 s, List xs)
-                    Just x -> return $ Yield a (x, List (Stream step1 s : xs))
-            Skip s -> return $ Skip (Stream step1 s, List xs)
+                    Nothing -> return $ Yield a (Stream step1 s, NoSpec xs)
+                    Just x ->
+                        return $ Yield a (x, NoSpec (Stream step1 s : xs))
+            Skip s -> return $ Skip (Stream step1 s, NoSpec xs)
             Stop ->
                 case xs of
-                    (y:ys) -> return $ Skip (y, List ys)
+                    (y:ys) -> return $ Skip (y, NoSpec ys)
                     [] -> return Stop
 
 RENAME(concatIterateDfs,concatIterate)
@@ -868,25 +865,25 @@ unfoldTreeEvents_ f (Unfold istep inject) (Stream ostep ost) =
 {-# INLINE_NORMAL validateTreeEvents #-}
 validateTreeEvents :: (Monad m, Eq b) =>
     Stream m (TreeEvent b) -> Stream m (TreeEvent b)
-validateTreeEvents (Stream step1 state1) = Stream step (state1, List [])
+validateTreeEvents (Stream step1 state1) = Stream step (state1, NoSpec [])
 
     where
 
     {-# INLINE_LATE step #-}
-    step gst (st, List open) = do
+    step gst (st, NoSpec open) = do
         r <- step1 (adaptState gst) st
         case r of
             Yield ev s ->
                 case ev of
-                    Enter b -> return $ Yield ev (s, List (b : open))
-                    Leaf _ -> return $ Yield ev (s, List open)
+                    Enter b -> return $ Yield ev (s, NoSpec (b : open))
+                    Leaf _ -> return $ Yield ev (s, NoSpec open)
                     Exit b ->
                         case open of
                             x : xs
-                                | x == b -> return $ Yield ev (s, List xs)
+                                | x == b -> return $ Yield ev (s, NoSpec xs)
                                 | otherwise -> err "the label of Exit differs"
                             [] -> err "Exit without an open node"
-            Skip s -> return $ Skip (s, List open)
+            Skip s -> return $ Skip (s, NoSpec open)
             Stop ->
                 case open of
                     [] -> return Stop

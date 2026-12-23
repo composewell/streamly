@@ -33,10 +33,10 @@ module Streamly.Internal.Data.ParserDrivers
 import Data.Proxy (Proxy(..))
 #ifdef FUSE_ANNOTATIONS
 import Fusion.Plugin.Types (Fuse(..))
-import GHC.Exts (SpecConstrAnnotation(..))
 #endif
 import GHC.Types (SPEC(..))
 import Streamly.Internal.Data.Array.Type (Array(..))
+import Streamly.Internal.Data.NoSpec (NoSpec(..))
 import Streamly.Internal.Data.Parser (ParseError(..), ParseErrorPos(..))
 import Streamly.Internal.Data.ParserK.Type (ParserK)
 import Streamly.Internal.Data.StreamK.Type (StreamK)
@@ -55,11 +55,6 @@ import qualified Streamly.Internal.Data.StreamK.Type as StreamK
 
 import Streamly.Internal.Data.Stream.Type hiding (splitAt)
 import Prelude hiding (splitAt)
-
--- GHC parser does not accept {-# ANN type [] NoSpecConstr #-}, so we need
--- to make a newtype.
-ANN_TYPE(List,NoSpecConstr)
-newtype List a = List {getList :: [a]}
 
 -- The backracking buffer consists of arrays in the most-recent-first order. We
 -- want to take a total of n array elements from this buffer. Note: when we
