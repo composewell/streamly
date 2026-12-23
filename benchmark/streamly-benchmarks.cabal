@@ -145,10 +145,16 @@ common compile-options
 
 common optimization-options
   if flag(opt)
+    -- The time of a small loop depends on its position in a cache line. By
+    -- default, that position changes with the size of the code before the loop,
+    -- so unrelated changes can change the time. -fproc-alignment=64 starts each
+    -- top-level function at a cache line, so that the position depends only on
+    -- the code of the function itself.
     ghc-options: -O2
                  -fdicts-strict
                  -fspec-constr-recursive=16
                  -fmax-worker-args=16
+                 -fproc-alignment=64
 
     -- With the microcode fix for the jump conditional code (JCC) erratum of
     -- Intel Skylake to Cascade Lake processors, a loop runs slower when one
