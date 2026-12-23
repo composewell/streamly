@@ -401,9 +401,10 @@ data InterleaveEachState o i =
       -- A list type with constructors for zero, one and two elements makes
       -- two or three producers more than 10 times faster. However, the loop
       -- is copied for each pair of constructors, nested uses multiply the
-      -- copies, and do not compile in a reasonable time. Use 'interleave' for
-      -- two streams. If those cases matter more than nested uses, add a loop
-      -- specialized for them and keep this one for the rest.
+      -- copies, and do not compile in a reasonable time. Use 'interleave' or
+      -- 'interleave3' for two or three streams. If those cases matter more
+      -- than nested uses, add a loop specialized for them and keep this one
+      -- for the rest.
       InterleaveOuter o (NoSpec [i])
     | InterleaveInner o i (NoSpec [i])
     | InterleaveDrain i (NoSpec [i]) (NoSpec [i])

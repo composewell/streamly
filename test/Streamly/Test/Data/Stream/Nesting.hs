@@ -176,6 +176,29 @@ testInterleave =
             (Stream.fromList [2, 4, 6]))
         `shouldReturn` [1, 2, 3, 4, 5, 6]
 
+-- The order is the same as that of bfsUnfoldEach, for all combinations of
+-- lengths, and when the streams skip.
+testInterleave3 :: Expectation
+testInterleave3 =
+    sequence_
+        [ check f [take i [1 ..], take j [11 ..], take k [21 ..]]
+        | i <- [0 .. 4], j <- [0 .. 4], k <- [0 .. 4], f <- [const True, odd]
+        ]
+
+    where
+
+    check f xs = do
+        let s = Stream.filter f . Stream.fromList
+        expected <-
+            Stream.toList
+                $ Stream.bfsUnfoldEach
+                    (Unfold.filter f Unfold.fromList) (Stream.fromList xs)
+        case map s xs of
+            [s1, s2, s3] ->
+                Stream.toList (Stream.interleave3 s1 s2 s3)
+                    `shouldReturn` (expected :: [Int])
+            _ -> expectationFailure "expected three streams"
+
 -- interleaveEndBy' s1 s2: elements of s2 ended by elements of s1; stops when
 -- either stream ends.
 testInterleaveEndBy' :: Expectation
@@ -568,6 +591,7 @@ main = hspec
 
     -- Interleaving
     it "interleave" testInterleave
+    it "interleave3" testInterleave3
 
     describe "interleaveEndBy'" $ do
         it "equal length" testInterleaveEndBy'

@@ -542,6 +542,7 @@ module Streamly.Data.Stream
 
     -- ** Interleaving
     , interleave
+    , interleave3
 
     -- ** Merging
     , mergeBy
