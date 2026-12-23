@@ -50,6 +50,7 @@ import Fusion.Plugin.Types (Fuse(..))
 import Streamly.Internal.Data.Array (Array(..))
 import Streamly.Internal.Data.Fold.Type (Fold(..))
 import Streamly.Internal.Data.MutByteArray (MutByteArray)
+import Streamly.Internal.Data.NoSpec (NoSpec(..))
 import Streamly.Internal.Data.Scanl (Scanl)
 import Streamly.Internal.Data.Stream (Stream(..), Step(..))
 import Streamly.Internal.Data.Unfold.Type (Unfold(..))
@@ -422,14 +423,19 @@ eitherReader confMod =
 {-# ANN type ChunkStreamState Fuse #-}
 #endif
 data ChunkStreamState =
-      ChunkStreamInit [PosixPath] [PosixPath] Int [PosixPath] Int
+      ChunkStreamInit
+        (NoSpec [PosixPath]) -- remaining dirs
+        (NoSpec [PosixPath]) -- dirs buffered
+        Int -- dir count
+        (NoSpec [PosixPath]) -- files buffered
+        Int -- file count
     | ChunkStreamLoop
         PosixPath -- current dir path
-        [PosixPath]  -- remaining dirs
+        (NoSpec [PosixPath]) -- remaining dirs
         (Ptr CDir) -- current dir
-        [PosixPath] -- dirs buffered
+        (NoSpec [PosixPath]) -- dirs buffered
         Int    -- dir count
-        [PosixPath] -- files buffered
+        (NoSpec [PosixPath]) -- files buffered
         Int -- file count
 
 -- XXX By using a fold we can unify readEitherChunks and readEitherByteChunks.
@@ -462,7 +468,7 @@ readEitherChunks
     => (ReadOptions -> ReadOptions)
     -> [PosixPath] -> Stream m (Either [PosixPath] [PosixPath])
 readEitherChunks confMod alldirs =
-    Stream step (ChunkStreamInit alldirs [] 0 [] 0)
+    Stream step (ChunkStreamInit (NoSpec alldirs) (NoSpec []) 0 (NoSpec []) 0)
 
     where
 
@@ -473,20 +479,29 @@ readEitherChunks confMod alldirs =
     dirMax = 4
     fileMax = 1000
 
-    step _ (ChunkStreamInit (x:xs) dirs ndirs files nfiles) = do
+    step _ (ChunkStreamInit (NoSpec (x:xs)) dirs ndirs files nfiles) = do
         DirStream dirp <- liftIO $ openDirStream x
-        return $ Skip (ChunkStreamLoop x xs dirp dirs ndirs files nfiles)
+        return
+            $ Skip
+                (ChunkStreamLoop x (NoSpec xs) dirp dirs ndirs files nfiles)
 
-    step _ (ChunkStreamInit [] [] _ [] _) =
+    step _ (ChunkStreamInit (NoSpec []) (NoSpec []) _ (NoSpec []) _) =
         return Stop
 
-    step _ (ChunkStreamInit [] [] _ files _) =
-        return $ Yield (Right files) (ChunkStreamInit [] [] 0 [] 0)
+    step _ (ChunkStreamInit (NoSpec []) (NoSpec []) _ (NoSpec files) _) =
+        return
+            $ Yield
+                (Right files)
+                (ChunkStreamInit (NoSpec []) (NoSpec []) 0 (NoSpec []) 0)
 
-    step _ (ChunkStreamInit [] dirs _ files _) =
-        return $ Yield (Left dirs) (ChunkStreamInit [] [] 0 files 0)
+    step _ (ChunkStreamInit (NoSpec []) (NoSpec dirs) _ files _) =
+        return
+            $ Yield
+                (Left dirs) (ChunkStreamInit (NoSpec []) (NoSpec []) 0 files 0)
 
-    step _ st@(ChunkStreamLoop curdir xs dirp dirs ndirs files nfiles) = do
+    step _
+        st@(ChunkStreamLoop
+                curdir xs dirp (NoSpec dirs) ndirs (NoSpec files) nfiles) = do
         liftIO resetErrno
         dentPtr <- liftIO $ c_readdir dirp
         if (dentPtr /= nullPtr)
@@ -502,18 +517,25 @@ readEitherChunks confMod alldirs =
                          ndirs1 = ndirs + 1
                       in if ndirs1 >= dirMax
                          then return $ Yield (Left dirs1)
-                            (ChunkStreamLoop curdir xs dirp [] 0 files nfiles)
+                            (ChunkStreamLoop
+                                curdir xs dirp (NoSpec []) 0
+                                (NoSpec files) nfiles)
                          else return $ Skip
-                            (ChunkStreamLoop curdir xs dirp dirs1 ndirs1 files nfiles)
+                            (ChunkStreamLoop
+                                curdir xs dirp (NoSpec dirs1) ndirs1
+                                (NoSpec files) nfiles)
                 EntryIsNotDir -> do
                  path <- liftIO $ Path.appendCString curdir dname
                  let files1 = path : files
                      nfiles1 = nfiles + 1
                   in if nfiles1 >= fileMax
                      then return $ Yield (Right files1)
-                        (ChunkStreamLoop curdir xs dirp dirs ndirs [] 0)
+                        (ChunkStreamLoop
+                            curdir xs dirp (NoSpec dirs) ndirs (NoSpec []) 0)
                      else return $ Skip
-                        (ChunkStreamLoop curdir xs dirp dirs ndirs files1 nfiles1)
+                        (ChunkStreamLoop
+                            curdir xs dirp (NoSpec dirs) ndirs
+                            (NoSpec files1) nfiles1)
                 EntryIgnored -> return $ Skip st
         else do
             errno <- liftIO getErrno
@@ -524,7 +546,10 @@ readEitherChunks confMod alldirs =
                 -- XXX Exception safety
                 liftIO $ closeDirStream (DirStream dirp)
                 if (n == 0)
-                then return $ Skip (ChunkStreamInit xs dirs ndirs files nfiles)
+                then return
+                    $ Skip
+                        (ChunkStreamInit
+                            xs (NoSpec dirs) ndirs (NoSpec files) nfiles)
                 else liftIO $ throwErrno "readEitherChunks"
 
 #if !defined(javascript_HOST_ARCH)
@@ -533,26 +558,26 @@ readEitherChunks confMod alldirs =
 data ChunkFoldStreamState fs b =
       -- | Fold not yet initialized. Fields: input dirs, buffered output
       -- dirs, output dir count.
-      ChunkFoldStart [PosixPath] [PosixPath] Int
+      ChunkFoldStart (NoSpec [PosixPath]) (NoSpec [PosixPath]) Int
       -- | Fold initialized; need to open next dir. Fields: input dirs,
       -- buffered output dirs, output dir count, fold state, whether the
       -- current fold instance has consumed any input.
-    | ChunkFoldNext [PosixPath] [PosixPath] Int fs Bool
+    | ChunkFoldNext (NoSpec [PosixPath]) (NoSpec [PosixPath]) Int fs Bool
       -- | Iterating in a dir.
     | ChunkFoldLoop
         PosixPath   -- current dir path
-        [PosixPath] -- remaining input dirs
+        (NoSpec [PosixPath]) -- remaining input dirs
         (Ptr CDir)  -- current dir stream
-        [PosixPath] -- buffered output dirs
+        (NoSpec [PosixPath]) -- buffered output dirs
         Int         -- output dir count
         fs          -- fold state
         Bool        -- whether the fold has consumed any input
       -- | Fold returned Done while in a dir loop; re-init and continue.
     | ChunkFoldLoopReinit
         PosixPath
-        [PosixPath]
+        (NoSpec [PosixPath])
         (Ptr CDir)
-        [PosixPath]
+        (NoSpec [PosixPath])
         Int
       -- | Yield a value, then transition to the wrapped state.
     | ChunkFoldYield (Either [PosixPath] b) (ChunkFoldStreamState fs b)
@@ -582,7 +607,7 @@ readEitherFold
     -> Fold m PosixPath b
     -> Stream m (Either [PosixPath] b)
 readEitherFold confMod alldirs (Fold fstep finitial _ ffinal) =
-    Stream step (ChunkFoldStart alldirs [] 0)
+    Stream step (ChunkFoldStart (NoSpec alldirs) (NoSpec []) 0)
 
     where
 
@@ -613,11 +638,11 @@ readEitherFold confMod alldirs (Fold fstep finitial _ ffinal) =
             Fold.Partial fs ->
                 return $ Skip (ChunkFoldLoop curdir xs dirp dirs ndirs fs False)
 
-    step _ (ChunkFoldNext (x:xs) dirs ndirs fs nonEmpty) = do
+    step _ (ChunkFoldNext (NoSpec (x:xs)) dirs ndirs fs nonEmpty) = do
         DirStream dirp <- liftIO $ openDirStream x
-        return $ Skip (ChunkFoldLoop x xs dirp dirs ndirs fs nonEmpty)
+        return $ Skip (ChunkFoldLoop x (NoSpec xs) dirp dirs ndirs fs nonEmpty)
 
-    step _ (ChunkFoldNext [] dirs _ fs nonEmpty) = do
+    step _ (ChunkFoldNext (NoSpec []) (NoSpec dirs) _ fs nonEmpty) = do
         b <- ffinal fs
         case (nonEmpty, dirs) of
             (False, []) -> return Stop
@@ -627,7 +652,8 @@ readEitherFold confMod alldirs (Fold fstep finitial _ ffinal) =
                 return $ Yield (Right b)
                     (ChunkFoldYield (Left dirs) ChunkFoldStop)
 
-    step _ st@(ChunkFoldLoop curdir xs dirp dirs ndirs fs nonEmpty) = do
+    step _
+        st@(ChunkFoldLoop curdir xs dirp (NoSpec dirs) ndirs fs nonEmpty) = do
         liftIO resetErrno
         dentPtr <- liftIO $ c_readdir dirp
         if (dentPtr /= nullPtr)
@@ -648,18 +674,19 @@ readEitherFold confMod alldirs (Fold fstep finitial _ ffinal) =
                             then return $ Yield (Right b)
                                 (ChunkFoldYield (Left dirs1)
                                     (ChunkFoldLoopReinit
-                                        curdir xs dirp [] 0))
+                                        curdir xs dirp (NoSpec []) 0))
                             else return $ Yield (Right b)
                                 (ChunkFoldLoopReinit
-                                    curdir xs dirp dirs1 ndirs1)
+                                    curdir xs dirp (NoSpec dirs1) ndirs1)
                         Fold.Partial fs1 ->
                             if ndirs1 >= dirMax
                             then return $ Yield (Left dirs1)
                                 (ChunkFoldLoop
-                                    curdir xs dirp [] 0 fs1 True)
+                                    curdir xs dirp (NoSpec []) 0 fs1 True)
                             else return $ Skip
                                 (ChunkFoldLoop
-                                    curdir xs dirp dirs1 ndirs1 fs1 True)
+                                    curdir xs dirp (NoSpec dirs1) ndirs1
+                                    fs1 True)
                 EntryIsNotDir -> do
                     path <- liftIO $ Path.appendCString curdir dname
                     r <- fstep fs path
@@ -667,11 +694,12 @@ readEitherFold confMod alldirs (Fold fstep finitial _ ffinal) =
                         Fold.Done b ->
                             return $ Yield (Right b)
                                 (ChunkFoldLoopReinit
-                                    curdir xs dirp dirs ndirs)
+                                    curdir xs dirp (NoSpec dirs) ndirs)
                         Fold.Partial fs1 ->
                             return $ Skip
                                 (ChunkFoldLoop
-                                    curdir xs dirp dirs ndirs fs1 True)
+                                    curdir xs dirp (NoSpec dirs) ndirs
+                                    fs1 True)
                 EntryIgnored -> return $ Skip st
         else do
             errno <- liftIO getErrno
@@ -683,7 +711,8 @@ readEitherFold confMod alldirs (Fold fstep finitial _ ffinal) =
                 -- throw here.
                 liftIO $ closeDirStream (DirStream dirp)
                 if (n == 0)
-                then return $ Skip (ChunkFoldNext xs dirs ndirs fs nonEmpty)
+                then return
+                    $ Skip (ChunkFoldNext xs (NoSpec dirs) ndirs fs nonEmpty)
                 else liftIO $ throwErrno "readEitherFold"
 
 foreign import ccall unsafe "string.h memcpy" c_memcpy
