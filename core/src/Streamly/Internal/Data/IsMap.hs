@@ -1,4 +1,6 @@
 {-# LANGUAGE TypeFamilies #-}
+-- Must come after TypeFamilies, otherwise it is re-enabled.
+{-# LANGUAGE NoMonoLocalBinds #-}
 -- |
 -- Module      : Streamly.Internal.Data.IsMap
 -- Copyright   : (c) 2022 Composewell Technologies

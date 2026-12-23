@@ -1,5 +1,7 @@
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE TypeFamilies #-}
+-- Must come after TypeFamilies, otherwise it is re-enabled.
+{-# LANGUAGE NoMonoLocalBinds #-}
 
 {-# OPTIONS_GHC -Wno-deprecations #-}
 

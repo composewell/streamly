@@ -258,11 +258,10 @@ common default-extensions
         -- Unbox generic deriving code.
         -- TypeFamilies
 
-        -- In GHC2024, and enabled by TypeFamilies. With NoMonoLocalBinds,
-        -- the INLINE pragma of a recursive local function without a type
-        -- signature is missing from the unfoldings, so it has a different
-        -- effect in the defining module and in the modules that use it.
-        MonoLocalBinds
+        -- Experiment, to compare the performance with MonoLocalBinds.
+        -- TypeFamilies enables MonoLocalBinds, so the modules that use
+        -- TypeFamilies disable it again after that.
+        NoMonoLocalBinds
 
         -- UndecidableInstances -- Does not show any perf impact
         -- UnboxedTuples        -- interferes with (#.)
