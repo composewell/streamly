@@ -311,6 +311,21 @@ testFairUnfoldEach = do
             Stream.fairUnfoldEach Unfold.fromList nestedLists
     xs `shouldBe` [1, 2, 3, 4, 5, 6, 7, 8, 9]
 
+-- A skip does not switch to the next stream, so filtering the inner streams
+-- gives the same order as unfolding filtered lists.
+testFairUnfoldEachSkip :: Expectation
+testFairUnfoldEachSkip = do
+    let lists = [[k * n | n <- [1 .. 3 * k]] | k <- [1 .. 7 :: Int]]
+        f x = x `mod` 4 == 1
+    expected <-
+        Stream.toList
+            $ Stream.fairUnfoldEach Unfold.fromList
+            $ Stream.fromList (map (filter f) lists)
+    Stream.toList
+        (Stream.fairUnfoldEach
+            (Unfold.filter f Unfold.fromList) (Stream.fromList lists))
+        `shouldReturn` expected
+
 -------------------------------------------------------------------------------
 -- unfoldEachSepBy / unfoldEachEndBy
 -------------------------------------------------------------------------------
@@ -589,6 +604,7 @@ main = hspec
 
     describe "fairUnfoldEach" $ do
         it "fair traversal" testFairUnfoldEach
+        it "inner streams that skip" testFairUnfoldEachSkip
 
     -- unfoldEach sep/end variants
     describe "unfoldEachSepBy" $ do

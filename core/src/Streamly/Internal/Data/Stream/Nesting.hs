@@ -1294,19 +1294,10 @@ schedFor = flip schedMap
 -- of the inner streams is inlined in the loop, and without NoSpec SpecConstr
 -- copies it for each shape of the stored states. FairUnfoldState does not use
 -- NoSpec because it makes the fairConcat combinators about 15% slower.
---
--- The running stream is the head of the list, so 'fairUnfoldEach' allocates
--- when the stream skips, to put its new state back in the list. With inner
--- streams that filter their elements, it takes about 15% longer than without
--- NoSpec. Keeping the running stream in a field of its own was tried. It makes
--- 'fairUnfoldEach' about 4 times faster when the inner streams filter out most
--- elements. However, nested uses that solve equations, the main use of the
--- fair combinators, became about 10% slower, so it was rejected. The cause of
--- the slowdown is not known.
-data FairUnfoldEachState o i =
-      FairEachInit o ([i] -> [i])
-    | FairEachNext (NoSpec o) ([i] -> [i]) (NoSpec [i])
-    | FairEachDrain ([i] -> [i]) (NoSpec [i])
+data FairUnfoldSchedState o i =
+      FairSchedInit o ([i] -> [i])
+    | FairSchedNext (NoSpec o) ([i] -> [i]) (NoSpec [i])
+    | FairSchedDrain ([i] -> [i]) (NoSpec [i])
 
 -- | Similar to 'fairUnfoldEach' but scheduling is independent of the output.
 --
@@ -1325,43 +1316,70 @@ data FairUnfoldEachState o i =
 fairUnfoldSched :: Monad m =>
     Unfold m a b -> Stream m a -> Stream m b
 fairUnfoldSched (Unfold istep inject) (Stream ostep ost) =
-    Stream step (FairEachInit ost id)
+    Stream step (FairSchedInit ost id)
 
     where
 
     {-# INLINE_LATE step #-}
-    step gst (FairEachInit o ls) = do
+    step gst (FairSchedInit o ls) = do
         r <- ostep (adaptState gst) o
         case r of
             Yield a o' -> do
                 i <- inject a
                 let ls1 = NoSpec (ls [i])
-                i `seq` return (Skip (FairEachNext (NoSpec o') id ls1))
+                i `seq` return (Skip (FairSchedNext (NoSpec o') id ls1))
             Skip o' ->
-                return $ Skip (FairEachNext (NoSpec o') id (NoSpec (ls [])))
-            Stop -> return $ Skip (FairEachDrain id (NoSpec (ls [])))
+                return $ Skip (FairSchedNext (NoSpec o') id (NoSpec (ls [])))
+            Stop -> return $ Skip (FairSchedDrain id (NoSpec (ls [])))
 
-    step _ (FairEachNext (NoSpec o) ys (NoSpec [])) =
-            return $ Skip (FairEachInit o ys)
+    step _ (FairSchedNext (NoSpec o) ys (NoSpec [])) =
+            return $ Skip (FairSchedInit o ys)
 
-    step _ (FairEachNext o ys (NoSpec (st:ls))) = do
+    step _ (FairSchedNext o ys (NoSpec (st:ls))) = do
         r <- istep st
         return $ case r of
-            Yield x s -> Yield x (FairEachNext o (ys . (s :)) (NoSpec ls))
-            Skip s    -> Skip (FairEachNext o (ys . (s :)) (NoSpec ls))
-            Stop      -> Skip (FairEachNext o ys (NoSpec ls))
+            Yield x s -> Yield x (FairSchedNext o (ys . (s :)) (NoSpec ls))
+            Skip s    -> Skip (FairSchedNext o (ys . (s :)) (NoSpec ls))
+            Stop      -> Skip (FairSchedNext o ys (NoSpec ls))
 
-    step _ (FairEachDrain ys (NoSpec [])) =
+    step _ (FairSchedDrain ys (NoSpec [])) =
         case ys [] of
             [] -> return Stop
-            xs -> return $ Skip (FairEachDrain id (NoSpec xs))
+            xs -> return $ Skip (FairSchedDrain id (NoSpec xs))
 
-    step _ (FairEachDrain ys (NoSpec (st:ls))) = do
+    step _ (FairSchedDrain ys (NoSpec (st:ls))) = do
         r <- istep st
         return $ case r of
-            Yield x s -> Yield x (FairEachDrain (ys . (s :)) (NoSpec ls))
-            Skip s    -> Skip (FairEachDrain (ys . (s :)) (NoSpec ls))
-            Stop      -> Skip (FairEachDrain ys (NoSpec ls))
+            Yield x s -> Yield x (FairSchedDrain (ys . (s :)) (NoSpec ls))
+            Skip s    -> Skip (FairSchedDrain (ys . (s :)) (NoSpec ls))
+            Stop      -> Skip (FairSchedDrain ys (NoSpec ls))
+
+-- Like FairUnfoldSchedState, but when an inner stream skips, FairEachRun and
+-- FairEachDrainRun keep it in a field of its own until it yields. SpecConstr
+-- unboxes that field. With the stream put back in the list on every skip, a
+-- fold over inner streams that keep 1 element in 16 takes about 5 times as
+-- long.
+--
+-- Do not keep the running stream in that field when it has not skipped. That
+-- was tried. Two nested uses that solve equations, in which the inner streams
+-- do not skip, became about 10% slower.
+ANN_TYPE(FairUnfoldEachState,Fuse)
+data FairUnfoldEachState o i =
+      FairEachInit o ([i] -> [i])
+    | FairEachNext (NoSpec o) ([i] -> [i]) (NoSpec [i])
+    | FairEachRun (NoSpec o) i ([i] -> [i]) (NoSpec [i])
+    | FairEachDrain ([i] -> [i]) (NoSpec [i])
+    | FairEachDrainRun i ([i] -> [i]) (NoSpec [i])
+
+-- Add an element at the end of a difference list.
+--
+-- This is NOINLINE so that the element is an argument of a function call and
+-- not a free variable of a closure. In the latter case GHC allocates the boxed
+-- stream state before it checks whether the stream yields or skips, so it is
+-- allocated on every skip.
+{-# NOINLINE fairEachSnoc #-}
+fairEachSnoc :: ([i] -> [i]) -> i -> [i] -> [i]
+fairEachSnoc ys s xs = ys (s : xs)
 
 -- | See 'fairConcatFor' for more details. This is similar except that this
 -- uses unfolds, therefore, it is much faster due to fusion.
@@ -1400,8 +1418,15 @@ fairUnfoldEach (Unfold istep inject) (Stream ostep ost) =
         r <- istep st
         return $ case r of
             Yield x s -> Yield x (FairEachNext o (ys . (s :)) (NoSpec ls))
-            Skip s    -> Skip (FairEachNext o ys (NoSpec (s : ls)))
+            Skip s    -> Skip (FairEachRun o s ys (NoSpec ls))
             Stop      -> Skip (FairEachNext o ys (NoSpec ls))
+
+    step _ (FairEachRun o st ys ls) = do
+        r <- istep st
+        return $ case r of
+            Yield x s -> Yield x (FairEachNext o (fairEachSnoc ys s) ls)
+            Skip s    -> Skip (FairEachRun o s ys ls)
+            Stop      -> Skip (FairEachNext o ys ls)
 
     step _ (FairEachDrain ys (NoSpec [])) =
         case ys [] of
@@ -1412,8 +1437,15 @@ fairUnfoldEach (Unfold istep inject) (Stream ostep ost) =
         r <- istep st
         return $ case r of
             Yield x s -> Yield x (FairEachDrain (ys . (s :)) (NoSpec ls))
-            Skip s    -> Skip (FairEachDrain ys (NoSpec (s : ls)))
+            Skip s    -> Skip (FairEachDrainRun s ys (NoSpec ls))
             Stop      -> Skip (FairEachDrain ys (NoSpec ls))
+
+    step _ (FairEachDrainRun st ys ls) = do
+        r <- istep st
+        return $ case r of
+            Yield x s -> Yield x (FairEachDrain (fairEachSnoc ys s) ls)
+            Skip s    -> Skip (FairEachDrainRun s ys ls)
+            Stop      -> Skip (FairEachDrain ys ls)
 
 -- | See 'fairSchedFor' for documentation.
 --
