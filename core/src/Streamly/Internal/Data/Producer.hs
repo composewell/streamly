@@ -65,6 +65,7 @@ import Data.Ord (Down(..))
 #ifdef FUSE_ANNOTATIONS
 import Fusion.Plugin.Types (Fuse(..))
 #endif
+import Streamly.Internal.Data.NoSpec (NoSpec(..))
 import Streamly.Internal.Data.Stream.Step (Step(..))
 
 import Prelude hiding (mapM)
@@ -224,8 +225,8 @@ crossWithM f _ _ step2 (CrossInner seed b os st) = do
 
 data FairCrossState x s1 i =
       FairCrossInit x s1 ([i] -> [i])
-    | FairCrossNext x s1 ([i] -> [i]) [i]
-    | FairCrossDrain ([i] -> [i]) [i]
+    | FairCrossNext x (NoSpec s1) ([i] -> [i]) (NoSpec [i])
+    | FairCrossDrain ([i] -> [i]) (NoSpec [i])
 
 -- | Like 'crossWithM' but interleaves the inner producers fairly: it advances
 -- every live inner producer by one step in a round before injecting the next
@@ -243,31 +244,35 @@ fairCrossWithM _ inject2 step1 _ (FairCrossInit seed o ls) = do
     case r of
         Yield b o1 -> do
             i <- inject2 seed
-            i `seq` return (Skip (FairCrossNext seed o1 id (ls [(b, i)])))
+            let ls1 = NoSpec (ls [(b, i)])
+            i `seq` return (Skip (FairCrossNext seed (NoSpec o1) id ls1))
         Skip o1 -> return $ Skip (FairCrossInit seed o1 ls)
-        Stop -> return $ Skip (FairCrossDrain id (ls []))
-fairCrossWithM _ _ _ _ (FairCrossNext seed o ys []) =
+        Stop -> return $ Skip (FairCrossDrain id (NoSpec (ls [])))
+fairCrossWithM _ _ _ _ (FairCrossNext seed (NoSpec o) ys (NoSpec [])) =
     return $ Skip (FairCrossInit seed o ys)
-fairCrossWithM f _ _ step2 (FairCrossNext seed o ys ((b, st):ls)) = do
+fairCrossWithM f _ _ step2 (FairCrossNext seed o ys (NoSpec ((b, st):ls))) = do
     r <- step2 st
     case r of
         Yield c s ->
             f b c >>= \d ->
-                return $ Yield d (FairCrossNext seed o (ys . ((b, s) :)) ls)
-        Skip s -> return $ Skip (FairCrossNext seed o ys ((b, s) : ls))
-        Stop -> return $ Skip (FairCrossNext seed o ys ls)
-fairCrossWithM _ _ _ _ (FairCrossDrain ys []) =
+                return
+                    $ Yield d
+                    $ FairCrossNext seed o (ys . ((b, s) :)) (NoSpec ls)
+        Skip s ->
+            return $ Skip (FairCrossNext seed o ys (NoSpec ((b, s) : ls)))
+        Stop -> return $ Skip (FairCrossNext seed o ys (NoSpec ls))
+fairCrossWithM _ _ _ _ (FairCrossDrain ys (NoSpec [])) =
     case ys [] of
         [] -> return Stop
-        xs -> return $ Skip (FairCrossDrain id xs)
-fairCrossWithM f _ _ step2 (FairCrossDrain ys ((b, st):ls)) = do
+        xs -> return $ Skip (FairCrossDrain id (NoSpec xs))
+fairCrossWithM f _ _ step2 (FairCrossDrain ys (NoSpec ((b, st):ls))) = do
     r <- step2 st
     case r of
         Yield c s ->
             f b c >>= \d ->
-                return $ Yield d (FairCrossDrain (ys . ((b, s) :)) ls)
-        Skip s -> return $ Skip (FairCrossDrain ys ((b, s) : ls))
-        Stop -> return $ Skip (FairCrossDrain ys ls)
+                return $ Yield d (FairCrossDrain (ys . ((b, s) :)) (NoSpec ls))
+        Skip s -> return $ Skip (FairCrossDrain ys (NoSpec ((b, s) : ls)))
+        Stop -> return $ Skip (FairCrossDrain ys (NoSpec ls))
 
 -- | An inner producer of a 'concatMapM' bundling its step function with its
 -- current state. It is the existential package that allows the dynamically

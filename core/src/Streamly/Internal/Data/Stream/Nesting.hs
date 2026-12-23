@@ -178,6 +178,7 @@ where
 import Fusion.Plugin.Types (Fuse(..))
 #endif
 import Streamly.Internal.Data.Fold.Type (Fold(..))
+import Streamly.Internal.Data.NoSpec (NoSpec(..))
 import Streamly.Internal.Data.SVar.Type (adaptState)
 import Streamly.Internal.Data.Unfold.Type (Unfold(..))
 
@@ -1282,6 +1283,15 @@ schedForM = flip schedMapM
 schedFor :: Monad m => Stream m a -> (a -> Stream m b) -> Stream m b
 schedFor = flip schedMap
 
+-- Like FairUnfoldState, but the stored states are in NoSpec. The step function
+-- of the inner streams is inlined in the loop, and without NoSpec SpecConstr
+-- copies it for each shape of the stored states. FairUnfoldState does not use
+-- NoSpec because it makes the fairConcat combinators slower.
+data FairUnfoldEachState o i =
+      FairEachInit o ([i] -> [i])
+    | FairEachNext (NoSpec o) ([i] -> [i]) (NoSpec [i])
+    | FairEachDrain ([i] -> [i]) (NoSpec [i])
+
 -- | Similar to 'fairUnfoldEach' but scheduling is independent of the output.
 --
 -- >>> :{
@@ -1299,41 +1309,43 @@ schedFor = flip schedMap
 fairUnfoldSched :: Monad m =>
     Unfold m a b -> Stream m a -> Stream m b
 fairUnfoldSched (Unfold istep inject) (Stream ostep ost) =
-    Stream step (FairUnfoldInit ost id)
+    Stream step (FairEachInit ost id)
 
     where
 
     {-# INLINE_LATE step #-}
-    step gst (FairUnfoldInit o ls) = do
+    step gst (FairEachInit o ls) = do
         r <- ostep (adaptState gst) o
         case r of
             Yield a o' -> do
                 i <- inject a
-                i `seq` return (Skip (FairUnfoldNext o' id (ls [i])))
-            Skip o' -> return $ Skip (FairUnfoldNext o' id (ls []))
-            Stop -> return $ Skip (FairUnfoldDrain id (ls []))
+                let ls1 = NoSpec (ls [i])
+                i `seq` return (Skip (FairEachNext (NoSpec o') id ls1))
+            Skip o' ->
+                return $ Skip (FairEachNext (NoSpec o') id (NoSpec (ls [])))
+            Stop -> return $ Skip (FairEachDrain id (NoSpec (ls [])))
 
-    step _ (FairUnfoldNext o ys []) =
-            return $ Skip (FairUnfoldInit o ys)
+    step _ (FairEachNext (NoSpec o) ys (NoSpec [])) =
+            return $ Skip (FairEachInit o ys)
 
-    step _ (FairUnfoldNext o ys (st:ls)) = do
+    step _ (FairEachNext o ys (NoSpec (st:ls))) = do
         r <- istep st
         return $ case r of
-            Yield x s -> Yield x (FairUnfoldNext o (ys . (s :)) ls)
-            Skip s    -> Skip (FairUnfoldNext o (ys . (s :)) ls)
-            Stop      -> Skip (FairUnfoldNext o ys ls)
+            Yield x s -> Yield x (FairEachNext o (ys . (s :)) (NoSpec ls))
+            Skip s    -> Skip (FairEachNext o (ys . (s :)) (NoSpec ls))
+            Stop      -> Skip (FairEachNext o ys (NoSpec ls))
 
-    step _ (FairUnfoldDrain ys []) =
+    step _ (FairEachDrain ys (NoSpec [])) =
         case ys [] of
             [] -> return Stop
-            xs -> return $ Skip (FairUnfoldDrain id xs)
+            xs -> return $ Skip (FairEachDrain id (NoSpec xs))
 
-    step _ (FairUnfoldDrain ys (st:ls)) = do
+    step _ (FairEachDrain ys (NoSpec (st:ls))) = do
         r <- istep st
         return $ case r of
-            Yield x s -> Yield x (FairUnfoldDrain (ys . (s :)) ls)
-            Skip s    -> Skip (FairUnfoldDrain (ys . (s :)) ls)
-            Stop      -> Skip (FairUnfoldDrain ys ls)
+            Yield x s -> Yield x (FairEachDrain (ys . (s :)) (NoSpec ls))
+            Skip s    -> Skip (FairEachDrain (ys . (s :)) (NoSpec ls))
+            Stop      -> Skip (FairEachDrain ys (NoSpec ls))
 
 -- | See 'fairConcatFor' for more details. This is similar except that this
 -- uses unfolds, therefore, it is much faster due to fusion.
@@ -1350,41 +1362,42 @@ fairUnfoldSched (Unfold istep inject) (Stream ostep ost) =
 fairUnfoldEach :: Monad m =>
     Unfold m a b -> Stream m a -> Stream m b
 fairUnfoldEach (Unfold istep inject) (Stream ostep ost) =
-    Stream step (FairUnfoldInit ost id)
+    Stream step (FairEachInit ost id)
 
     where
 
     {-# INLINE_LATE step #-}
-    step gst (FairUnfoldInit o ls) = do
+    step gst (FairEachInit o ls) = do
         r <- ostep (adaptState gst) o
         case r of
             Yield a o' -> do
                 i <- inject a
-                i `seq` return (Skip (FairUnfoldNext o' id (ls [i])))
-            Skip o' -> return $ Skip (FairUnfoldInit o' ls)
-            Stop -> return $ Skip (FairUnfoldDrain id (ls []))
+                let ls1 = NoSpec (ls [i])
+                i `seq` return (Skip (FairEachNext (NoSpec o') id ls1))
+            Skip o' -> return $ Skip (FairEachInit o' ls)
+            Stop -> return $ Skip (FairEachDrain id (NoSpec (ls [])))
 
-    step _ (FairUnfoldNext o ys []) =
-            return $ Skip (FairUnfoldInit o ys)
+    step _ (FairEachNext (NoSpec o) ys (NoSpec [])) =
+            return $ Skip (FairEachInit o ys)
 
-    step _ (FairUnfoldNext o ys (st:ls)) = do
+    step _ (FairEachNext o ys (NoSpec (st:ls))) = do
         r <- istep st
         return $ case r of
-            Yield x s -> Yield x (FairUnfoldNext o (ys . (s :)) ls)
-            Skip s    -> Skip (FairUnfoldNext o ys (s : ls))
-            Stop      -> Skip (FairUnfoldNext o ys ls)
+            Yield x s -> Yield x (FairEachNext o (ys . (s :)) (NoSpec ls))
+            Skip s    -> Skip (FairEachNext o ys (NoSpec (s : ls)))
+            Stop      -> Skip (FairEachNext o ys (NoSpec ls))
 
-    step _ (FairUnfoldDrain ys []) =
+    step _ (FairEachDrain ys (NoSpec [])) =
         case ys [] of
             [] -> return Stop
-            xs -> return $ Skip (FairUnfoldDrain id xs)
+            xs -> return $ Skip (FairEachDrain id (NoSpec xs))
 
-    step _ (FairUnfoldDrain ys (st:ls)) = do
+    step _ (FairEachDrain ys (NoSpec (st:ls))) = do
         r <- istep st
         return $ case r of
-            Yield x s -> Yield x (FairUnfoldDrain (ys . (s :)) ls)
-            Skip s    -> Skip (FairUnfoldDrain ys (s : ls))
-            Stop      -> Skip (FairUnfoldDrain ys ls)
+            Yield x s -> Yield x (FairEachDrain (ys . (s :)) (NoSpec ls))
+            Skip s    -> Skip (FairEachDrain ys (NoSpec (s : ls)))
+            Stop      -> Skip (FairEachDrain ys (NoSpec ls))
 
 -- | See 'fairSchedFor' for documentation.
 --

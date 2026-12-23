@@ -490,9 +490,9 @@ benchmark Data.Stream
       Stream.Type.UnfoldIterate
       Stream.Type.UnfoldIterateIdentity
       Stream.Type.Logic
-  -- The build of this benchmark uses about 500M.
+  -- The build of this benchmark uses about 560M with GHC 9.14.1.
   if flag(limit-build-mem)
-    ghc-options: +RTS -M600M -RTS
+    ghc-options: +RTS -M700M -RTS
 
 benchmark Data.Stream.Adaptive
   import: bench-options-threaded
