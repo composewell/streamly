@@ -22,6 +22,7 @@ import Streamly.Data.Stream (Stream)
 
 import qualified Streamly.Data.Array as A
 import qualified Streamly.Internal.Data.Array as Array
+import qualified Streamly.Internal.Data.Parser as Parser
 import qualified Streamly.Data.Stream as Stream
 import qualified Streamly.Internal.Data.Array.Stream as AS
 import qualified Streamly.Internal.Data.Stream as Stream
@@ -114,6 +115,32 @@ propDecodeEncodeIdArrays =
             let wrds = Array.chunksOf 8 $ SS.encodeUtf8' $ Stream.fromList list
             chrs <- Stream.toList $ IUS.decodeUtf8Chunks wrds
             assertEq chrs list
+
+parseCharsWith
+    :: Parser.Parser Word8 IO Char -> Stream IO Word8 -> IO [Char]
+parseCharsWith p = Stream.toList . Stream.catRights . Stream.parseMany p
+
+propParseCharUtf8EncodeId :: Property
+propParseCharUtf8EncodeId =
+    forAll genUnicode $ \list ->
+        monadicIO $ do
+            let wrds = SS.encodeUtf8' $ Stream.fromList list
+            chrs1 <- run $ parseCharsWith IUS.writeCharUtf8' wrds
+            assertEq chrs1 list
+            chrs2 <- run $ parseCharsWith
+                (IUS.parseCharUtf8With IUS.TransliterateCodingFailure) wrds
+            assertEq chrs2 list
+
+-- Random bytes, so that most multibyte sequences are invalid.
+propParseCharUtf8Lax :: Property
+propParseCharUtf8Lax =
+    forAll genWord8List $ \list ->
+        monadicIO $ do
+            let wrds = Stream.fromList list
+            chrs <- run $ parseCharsWith
+                (IUS.parseCharUtf8With IUS.TransliterateCodingFailure) wrds
+            expected <- run $ Stream.toList $ SS.decodeUtf8 wrds
+            assertEq chrs expected
 
 unicodeTestData :: [Char]
 unicodeTestData = "z\72150\83468;L$Wz| ?_i/J ."
@@ -217,6 +244,9 @@ main = H.hspec
         prop "decodeUtf8 . encodeUtf8' == id" propDecodeEncodeId
         prop "decodeUtf8Arrays . encodeUtf8' == id"
                 propDecodeEncodeIdArrays
+        prop "parseMany parseCharUtf8 . encodeUtf8' == id"
+                propParseCharUtf8EncodeId
+        prop "parseMany parseCharUtf8 == decodeUtf8" propParseCharUtf8Lax
         prop "Streamly.Data.String.lines == Prelude.lines" testLines
         prop "Arrays Streamly.Data.String.lines == Prelude.lines"
             testLinesArray

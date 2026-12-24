@@ -391,6 +391,17 @@ parseCharUtf8WithD cfm = ParserD.Parser (step' utf8d) initial extract
     {-# INLINE initial #-}
     initial = return $ ParserD.IPartial UTF8CharDecodeInit
 
+    -- The parser never backtracks before the current byte. In
+    -- TransliterateCodingFailure mode extract always succeeds, so SPartial
+    -- lets the driver drop the consumed bytes. In ErrorOnCodingFailure mode,
+    -- SContinue lets an enclosing alternative parser start again from the
+    -- first byte of the character after an error. In DropOnCodingFailure mode,
+    -- extract fails, which SPartial does not allow.
+    consume st =
+        case cfm of
+            TransliterateCodingFailure -> ParserD.SPartial 1 st
+            _ -> ParserD.SContinue 1 st
+
     handleError err souldBackTrack =
         case cfm of
             ErrorOnCodingFailure -> ParserD.SError err
@@ -420,7 +431,7 @@ parseCharUtf8WithD cfm = ParserD.Parser (step' utf8d) initial extract
                                     ++ "Invalid first UTF8 byte" ++ show x
                              in handleError msg False
                         0 -> error $ prefix ++ "unreachable state"
-                        _ -> ParserD.SContinue 1 (UTF8CharDecoding sv cp)
+                        _ -> consume (UTF8CharDecoding sv cp)
 
     step' table (UTF8CharDecoding statePtr codepointPtr) x = return $
         let (Tuple' sv cp) = decode1 table statePtr codepointPtr x
@@ -435,7 +446,7 @@ parseCharUtf8WithD cfm = ParserD.Parser (step' utf8d) initial extract
                         ++ "accumulated value"
                         ++ show codepointPtr
                  in handleError msg True
-            _ -> ParserD.SContinue 1 (UTF8CharDecoding sv cp)
+            _ -> consume (UTF8CharDecoding sv cp)
 
     {-# INLINE extract #-}
     extract UTF8CharDecodeInit =  error $ prefix ++ "Not enough input"
