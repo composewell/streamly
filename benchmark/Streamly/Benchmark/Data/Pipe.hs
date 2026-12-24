@@ -47,7 +47,8 @@ import qualified Streamly.Internal.Data.Stream as S
 
 {-# INLINE sourceUnfoldrM #-}
 sourceUnfoldrM :: Monad m => Int -> Int -> Stream m Int
-sourceUnfoldrM value n = Stream.unfoldrM step n
+-- The length is strict, so that GHC unboxes it before the loop.
+sourceUnfoldrM !value n = Stream.unfoldrM step n
     where
     step cnt =
         if cnt > n + value

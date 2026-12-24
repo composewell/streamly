@@ -124,7 +124,8 @@ inspect $ 'mergeByM `hasNoType` ''Fold.Step
 {-# INLINE sourceUnfoldrMUF #-}
 -- unfold input is (count, value)
 sourceUnfoldrMUF :: Monad m => Int -> UF.Unfold m (Int, Int) Int
-sourceUnfoldrMUF count = UF.unfoldrM step
+-- The length is strict, so that GHC unboxes it before the loop.
+sourceUnfoldrMUF !count = UF.unfoldrM step
     where
     step (cnt, start) =
         return $

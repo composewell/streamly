@@ -343,7 +343,8 @@ inspect $ 'concatMapPure `hasNoType` ''Fold.Step
 
 {-# INLINE sourceUnfoldrMUnfold #-}
 sourceUnfoldrMUnfold :: Monad m => Int -> Int -> Unfold m Int Int
-sourceUnfoldrMUnfold size start = UF.unfoldrM step
+-- The length is strict, so that GHC unboxes it before the loop.
+sourceUnfoldrMUnfold !size start = UF.unfoldrM step
 
     where
 

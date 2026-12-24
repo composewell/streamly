@@ -29,7 +29,8 @@ sourceIntFromTo value = withRandomIntIO $ \n ->
 
 {-# INLINE sourceUnfoldr #-}
 sourceUnfoldr :: Int -> IO (Arr Int)
-sourceUnfoldr value = withRandomIntIO $ \n ->
+-- The length is strict, so that GHC unboxes it before the loop.
+sourceUnfoldr !value = withRandomIntIO $ \n ->
     let step cnt =
             if cnt > n + value
             then Nothing

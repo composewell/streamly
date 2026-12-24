@@ -92,7 +92,8 @@ repeat count = Stream.take count . Stream.repeat
 
 {-# INLINE sourceUnfoldrM #-}
 sourceUnfoldrM :: Monad m => Int -> Int -> Stream m Int
-sourceUnfoldrM count start = Stream.unfoldrM step start
+-- The length is strict, so that GHC unboxes it before the loop.
+sourceUnfoldrM !count start = Stream.unfoldrM step start
 
     where
 
@@ -103,7 +104,8 @@ sourceUnfoldrM count start = Stream.unfoldrM step start
 
 {-# INLINE sourceUnfoldr #-}
 sourceUnfoldr :: Monad m => Int -> Int -> Stream m Int
-sourceUnfoldr count start = Stream.unfoldr step start
+-- The length is strict, so that GHC unboxes it before the loop.
+sourceUnfoldr !count start = Stream.unfoldr step start
 
     where
 
@@ -114,7 +116,8 @@ sourceUnfoldr count start = Stream.unfoldr step start
 
 {-# INLINE sourceUnfoldrAction #-}
 sourceUnfoldrAction :: (Monad m1, Monad m) => Int -> Int -> Stream m (m1 Int)
-sourceUnfoldrAction value n = Stream.unfoldr step n
+-- The length is strict, so that GHC unboxes it before the loop.
+sourceUnfoldrAction !value n = Stream.unfoldr step n
 
     where
 

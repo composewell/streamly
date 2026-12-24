@@ -382,7 +382,8 @@ filterAllInNested str = runStream $ do
 
 {-# INLINE sourceUnfoldrList #-}
 sourceUnfoldrList :: Int -> Int -> [Int]
-sourceUnfoldrList maxval n = List.unfoldr step n
+-- The length is strict, so that GHC unboxes it before the loop.
+sourceUnfoldrList !maxval n = List.unfoldr step n
     where
     step cnt =
         if cnt > n + maxval

@@ -48,7 +48,8 @@ import Test.Inspection
 {-# INLINE sourceUnfoldrState #-}
 sourceUnfoldrState :: Common.MonadAsync m =>
     Int -> Int -> Stream (StateT Int m) Int
-sourceUnfoldrState value n = Stream.unfoldrM step n
+-- The length is strict, so that GHC unboxes it before the loop.
+sourceUnfoldrState !value n = Stream.unfoldrM step n
     where
     step cnt =
         if cnt > n + value

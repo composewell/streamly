@@ -105,7 +105,8 @@ benchIdentitySink value name f = bench name $ nf (f . unfoldr value) 1
 
 {-# INLINE unfoldr #-}
 unfoldr :: Monad m => Int -> Int -> Stream m Int
-unfoldr streamLen n = Stream.unfoldr step n
+-- The length is strict, so that GHC unboxes it before the loop.
+unfoldr !streamLen n = Stream.unfoldr step n
     where
     step cnt =
         if cnt > n + streamLen
@@ -118,7 +119,8 @@ unfoldrD streamLen n = Stream.toStreamK $ unfoldr streamLen n
 
 {-# INLINE unfoldrMD #-}
 unfoldrMD :: Monad m => Int -> Int -> StreamK m Int
-unfoldrMD streamLen n = Stream.toStreamK (Stream.unfoldrM step n)
+-- The length is strict, so that GHC unboxes it before the loop.
+unfoldrMD !streamLen n = Stream.toStreamK (Stream.unfoldrM step n)
     where
     step cnt =
         if cnt > n + streamLen
@@ -128,7 +130,8 @@ unfoldrMD streamLen n = Stream.toStreamK (Stream.unfoldrM step n)
 {-
 {-# INLINE unfoldrK #-}
 unfoldrK :: Int -> Int -> StreamK m Int
-unfoldrK streamLen n = StreamK.unfoldr step n
+-- The length is strict, so that GHC unboxes it before the loop.
+unfoldrK !streamLen n = StreamK.unfoldr step n
     where
     step cnt =
         if cnt > n + streamLen
@@ -138,7 +141,8 @@ unfoldrK streamLen n = StreamK.unfoldr step n
 
 {-# INLINE unfoldrMK #-}
 unfoldrMK :: Monad m => Int -> Int -> StreamK m Int
-unfoldrMK streamLen n = StreamK.unfoldrMWith StreamK.consM step n
+-- The length is strict, so that GHC unboxes it before the loop.
+unfoldrMK !streamLen n = StreamK.unfoldrMWith StreamK.consM step n
     where
     step cnt =
         if cnt > n + streamLen

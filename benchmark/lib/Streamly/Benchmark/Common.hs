@@ -85,7 +85,8 @@ o_n_stack_prefix name = name ++ "/o-n-stack"
 
 {-# INLINE streamUnfoldrM #-}
 streamUnfoldrM :: Monad m => Int -> Int -> Stream m Int
-streamUnfoldrM value n = Stream.unfoldrM step n
+-- The length is strict, so that GHC unboxes it before the loop.
+streamUnfoldrM !value n = Stream.unfoldrM step n
     where
     step cnt =
         if cnt > n + value

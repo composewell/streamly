@@ -307,7 +307,8 @@ inspect $ 'fromTuple `hasNoType` ''Producer.TupleState
 
 {-# INLINE sourceUnfoldrM #-}
 sourceUnfoldrM :: Monad m => Int -> Int -> Unfold m Int Int
-sourceUnfoldrM size start = UF.unfoldrM step
+-- The length is strict, so that GHC unboxes it before the loop.
+sourceUnfoldrM !size start = UF.unfoldrM step
 
     where
 
@@ -329,7 +330,8 @@ inspect $ 'unfoldrM `hasNoType` ''SPEC
 
 {-# INLINE unfoldr #-}
 unfoldr :: Int -> Int -> IO ()
-unfoldr size start = drainGeneration (UF.unfoldr step) start
+-- The length is strict, so that GHC unboxes it before the loop.
+unfoldr !size start = drainGeneration (UF.unfoldr step) start
     where
     step i = if i < start + size then Just (i, i + 1) else Nothing
 

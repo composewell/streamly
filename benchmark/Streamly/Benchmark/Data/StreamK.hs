@@ -61,7 +61,8 @@ withDrain f = withRandomIntIO $ \n -> StreamK.drain (f n)
 
 {-# INLINE sourceUnfoldr #-}
 sourceUnfoldr :: Int -> Int -> StreamK m Int
-sourceUnfoldr streamLen n = StreamK.unfoldr step n
+-- The length is strict, so that GHC unboxes it before the loop.
+sourceUnfoldr !streamLen n = StreamK.unfoldr step n
     where
     step cnt =
         if cnt > n + streamLen
@@ -74,7 +75,8 @@ unfoldr streamLen = withDrain (sourceUnfoldr streamLen)
 
 {-# INLINE sourceUnfoldrM #-}
 sourceUnfoldrM :: Monad m => Int -> Int -> StreamK m Int
-sourceUnfoldrM streamLen n = StreamK.unfoldrMWith StreamK.consM step n
+-- The length is strict, so that GHC unboxes it before the loop.
+sourceUnfoldrM !streamLen n = StreamK.unfoldrMWith StreamK.consM step n
     where
     step cnt =
         if cnt > n + streamLen
@@ -802,7 +804,8 @@ filterAllInConcatFor streamLen = withDrain $ \n ->
 
 {-# INLINE unfoldrList #-}
 unfoldrList :: Int -> Int -> [Int]
-unfoldrList maxval n = List.unfoldr step n
+-- The length is strict, so that GHC unboxes it before the loop.
+unfoldrList !maxval n = List.unfoldr step n
     where
     step cnt =
         if cnt > n + maxval

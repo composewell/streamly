@@ -57,7 +57,10 @@ benchIO name = bench name . nfIO
 
 {-# INLINE withStream #-}
 withStream :: Int -> (Stream IO Int -> IO b) -> IO b
-withStream value f = randomRIO (1,1) >>= f . streamUnfoldrM value
+-- Strict, so that GHC unboxes value before the loop of the benchmark.
+-- Otherwise, GHC can place the loop above the case that unboxes value, and
+-- the loop then unboxes value for every element.
+withStream !value f = randomRIO (1,1) >>= f . streamUnfoldrM value
 
 {-# INLINE splitAp2 #-}
 splitAp2 :: Int -> IO (Either ParseError ((), ()))
