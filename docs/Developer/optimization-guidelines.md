@@ -71,6 +71,28 @@ using mutable state in a fold accumulator if the state is large. A
 large immutable structure as an accumulator may cause optimization
 issues. See the `WordCount` example for an example of this case.
 
+Make the free variables of a loop strict, for example the length of a stream
+or a value used by a predicate in the loop. If such a variable is lazy, GHC
+unboxes it with a `case` at the start of the code that uses it. When GHC
+places the loop above that `case`, the loop unboxes the variable for every
+element. Where GHC places the loop depends on other parts of the code. So a
+change elsewhere, for example in a parser driver, can make the loop slower,
+even if it does not change the code of the loop itself. A bang pattern on the
+argument evaluates it before the loop, and the loop then uses the unboxed
+value:
+
+```
+sumBelow :: Int -> IO Int
+sumBelow !n =
+    Stream.fold Fold.sum $ Stream.takeWhile (< n) $ Stream.enumerateFrom 0
+```
+
+Benchmarks need this for the size of the input too, otherwise the time of a
+benchmark depends on where GHC places the loop. For example, a change in the
+parser driver made the `parseMany (takeFramedBy_ 16)` benchmark about 35%
+slower, because the length of the stream was lazy. That change did not change
+the code of the loop.
+
 ## Writing streamly combinators
 
 To enable stream fusion in a direct style stream all the operations that
