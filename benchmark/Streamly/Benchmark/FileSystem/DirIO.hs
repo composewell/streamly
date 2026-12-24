@@ -40,53 +40,57 @@ main = do
     let bigTree = "benchmark-tmp/dir-structure-big"
     void $ createDirStucture bigTree 5 5 5
 
+    -- Use nfAppIO so that the stream depends on the argument bigTree. With
+    -- nfIO the stream is a closed expression, and GHC may float it to a
+    -- top-level constant that does not fuse with the fold.
     defaultMain
         [ bgroup (o_1_space_prefix moduleName)
 #if !defined(mingw32_HOST_OS) && !defined(__MINGW32__)
-           $ bench "listDirByteChunked (big)" (nfIO $
-               Stream.fold Fold.drain $ listDirByteChunked bigTree) :
+           $ bench "listDirByteChunked (big)" (nfAppIO
+               (Stream.fold Fold.drain . listDirByteChunked) bigTree) :
 #endif
-            [ bench "listDirUnfoldDfs (big)" $ nfIO $
-                  Stream.fold Fold.drain $ listDirUnfoldDfs id bigTree
-            , bench "listDirUnfoldBfs (big)" $ nfIO $
-                  Stream.fold Fold.drain $ listDirUnfoldBfs id bigTree
-            , bench "listDirUnfoldWideDfsRev (big)" $ nfIO $
-                  Stream.fold Fold.drain $ listDirUnfoldWideDfsRev id bigTree
-            , bench "listDirUnfoldWideDfs (big)" $ nfIO $
-                  Stream.fold Fold.drain $ listDirUnfoldWideDfs id bigTree
-            , bench "listDirConcatDfs (big)" $ nfIO $
-                  Stream.fold Fold.drain $ listDirConcatDfs id bigTree
-            , bench "listDirConcatBfs (big)" $ nfIO $
-                  Stream.fold Fold.drain $ listDirConcatBfs id bigTree
-            , bench "listDirConcatWideDfsRev (big)" $ nfIO $
-                  Stream.fold Fold.drain $ listDirConcatWideDfsRev id bigTree
-            , bench "listDirConcatWideDfs (big)" $ nfIO $
-                  Stream.fold Fold.drain $ listDirConcatWideDfs id bigTree
-            , bench "listDirAppend (big)" $ nfIO $
-                  Stream.fold Fold.drain $ listDirAppend id bigTree
-            , bench "listDirInterleave (big)" $ nfIO $
-                  Stream.fold Fold.drain $ listDirInterleave id bigTree
-            , bench "listDirPar (big)" $ nfIO $
-                  Stream.fold Fold.drain $ listDirPar id bigTree
-            , bench "listDirParInterleaved (big)" $ nfIO $
-                  Stream.fold Fold.drain $ listDirParInterleaved id bigTree
-            , bench "listDirParOrdered (big)" $ nfIO $
-                  Stream.fold Fold.drain $ listDirParOrdered id bigTree
-            , bench "listDirChunkDfs (big)" $ nfIO $
-                  Stream.fold Fold.drain $ listDirChunkDfs id bigTree
-            , bench "listDirChunkBfs (big)" $ nfIO $
-                  Stream.fold Fold.drain $ listDirChunkBfs id bigTree
-            , bench "listDirChunkWideDfsRev (big)" $ nfIO $
-                  Stream.fold Fold.drain $ listDirChunkWideDfsRev id bigTree
-            , bench "listDirChunkAppend (big)" $ nfIO $
-                  Stream.fold Fold.drain $ listDirChunkAppend id bigTree
-            , bench "listDirChunkInterleave (big)" $ nfIO $
-                  Stream.fold Fold.drain $ listDirChunkInterleave id bigTree
-            , bench "listDirChunkPar (big)" $ nfIO $
-                  Stream.fold Fold.drain $ listDirChunkPar id bigTree
-            , bench "listDirChunkParInterleaved (big)" $ nfIO $
-                  Stream.fold Fold.drain $ listDirChunkParInterleaved id bigTree
-            , bench "listDirChunkParOrdered (big)" $ nfIO $
-                  Stream.fold Fold.drain $ listDirChunkParOrdered id bigTree
+            [ bench "listDirUnfoldDfs (big)" $ nfAppIO
+                  (Stream.fold Fold.drain . listDirUnfoldDfs id) bigTree
+            , bench "listDirUnfoldBfs (big)" $ nfAppIO
+                  (Stream.fold Fold.drain . listDirUnfoldBfs id) bigTree
+            , bench "listDirUnfoldWideDfsRev (big)" $ nfAppIO
+                  (Stream.fold Fold.drain . listDirUnfoldWideDfsRev id) bigTree
+            , bench "listDirUnfoldWideDfs (big)" $ nfAppIO
+                  (Stream.fold Fold.drain . listDirUnfoldWideDfs id) bigTree
+            , bench "listDirConcatDfs (big)" $ nfAppIO
+                  (Stream.fold Fold.drain . listDirConcatDfs id) bigTree
+            , bench "listDirConcatBfs (big)" $ nfAppIO
+                  (Stream.fold Fold.drain . listDirConcatBfs id) bigTree
+            , bench "listDirConcatWideDfsRev (big)" $ nfAppIO
+                  (Stream.fold Fold.drain . listDirConcatWideDfsRev id) bigTree
+            , bench "listDirConcatWideDfs (big)" $ nfAppIO
+                  (Stream.fold Fold.drain . listDirConcatWideDfs id) bigTree
+            , bench "listDirAppend (big)" $ nfAppIO
+                  (Stream.fold Fold.drain . listDirAppend id) bigTree
+            , bench "listDirInterleave (big)" $ nfAppIO
+                  (Stream.fold Fold.drain . listDirInterleave id) bigTree
+            , bench "listDirPar (big)" $ nfAppIO
+                  (Stream.fold Fold.drain . listDirPar id) bigTree
+            , bench "listDirParInterleaved (big)" $ nfAppIO
+                  (Stream.fold Fold.drain . listDirParInterleaved id) bigTree
+            , bench "listDirParOrdered (big)" $ nfAppIO
+                  (Stream.fold Fold.drain . listDirParOrdered id) bigTree
+            , bench "listDirChunkDfs (big)" $ nfAppIO
+                  (Stream.fold Fold.drain . listDirChunkDfs id) bigTree
+            , bench "listDirChunkBfs (big)" $ nfAppIO
+                  (Stream.fold Fold.drain . listDirChunkBfs id) bigTree
+            , bench "listDirChunkWideDfsRev (big)" $ nfAppIO
+                  (Stream.fold Fold.drain . listDirChunkWideDfsRev id) bigTree
+            , bench "listDirChunkAppend (big)" $ nfAppIO
+                  (Stream.fold Fold.drain . listDirChunkAppend id) bigTree
+            , bench "listDirChunkInterleave (big)" $ nfAppIO
+                  (Stream.fold Fold.drain . listDirChunkInterleave id) bigTree
+            , bench "listDirChunkPar (big)" $ nfAppIO
+                  (Stream.fold Fold.drain . listDirChunkPar id) bigTree
+            , bench "listDirChunkParInterleaved (big)" $ nfAppIO
+                  (Stream.fold Fold.drain . listDirChunkParInterleaved id)
+                  bigTree
+            , bench "listDirChunkParOrdered (big)" $ nfAppIO
+                  (Stream.fold Fold.drain . listDirChunkParOrdered id) bigTree
             ]
         ]
