@@ -146,6 +146,7 @@ import Data.Void (Void)
 #ifdef FUSE_ANNOTATIONS
 import Fusion.Plugin.Types (Fuse(..))
 #endif
+import Streamly.Internal.Data.NoSpec (NoSpec(..))
 import Streamly.Internal.Data.Stream.Step (Step(..))
 
 import qualified Streamly.Internal.Data.Producer as Producer
@@ -1119,7 +1120,7 @@ unfoldEachInterleave (Unfold istep iinject) (Unfold ostep oinject) =
 
     inject x = do
         ost <- oinject x
-        return (Producer.InterleaveOuter ost [])
+        return (Producer.InterleaveOuter ost (NoSpec []))
 
     {- HLINT ignore "Eta reduce" -}
     {-# INLINE_LATE step #-}

@@ -61,6 +61,15 @@ inspect $ 'interleave2 `hasNoType` ''S.Step
 inspect $ 'interleave2 `hasNoType` ''Fold.Step
 #endif
 
+{-# NOINLINE interleave3 #-}
+interleave3 :: Int -> IO ()
+interleave3 count = withRandomIntIO $ \n ->
+    drain $
+        S.interleave3
+            (sourceUnfoldrM count n)
+            (sourceUnfoldrM count (n + 1))
+            (sourceUnfoldrM count (n + 2))
+
 {-# NOINLINE roundRobin2 #-}
 roundRobin2 :: Int -> IO ()
 roundRobin2 count = withRandomIntIO $ \n ->
@@ -185,6 +194,7 @@ benchmarks :: Int -> [(SpaceComplexity, Benchmark)]
 benchmarks size =
     -- multi-stream
       [ (SpaceO_1, benchIO "interleave" $ interleave2 (size `div` 2))
+      , (SpaceO_1, benchIO "interleave3" $ interleave3 (size `div` 3))
       , (SpaceO_1, benchIO "roundRobin" $ roundRobin2 (size `div` 2))
       , (SpaceO_1, benchIO "mergeBy compare" $ mergeBy (size `div` 2))
       , (SpaceO_1, benchIO "mergeByM compare" $ mergeByM (size `div` 2))

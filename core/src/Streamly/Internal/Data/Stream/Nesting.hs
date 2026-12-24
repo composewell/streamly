@@ -53,6 +53,7 @@ module Streamly.Internal.Data.Stream.Nesting
     -- robin merge function.
     , InterleaveState(..)
     , interleave
+    , interleave3
     , interleaveEndBy'
     , interleaveSepBy'
     , interleaveBeginBy
@@ -386,6 +387,36 @@ data InterleaveState s1 s2 = InterleaveFirst s1 s2 | InterleaveSecond s1 s2
 -- >>> f "ab" "..."
 -- "a.b.."
 --
+-- To interleave three streams use 'interleave3'. To interleave four streams
+-- in the order 1, 2, 3, 4, interleave the first with the third, the second
+-- with the fourth, and then the two results:
+--
+-- >>> interleave4 a b c d = Stream.interleave (Stream.interleave a c) (Stream.interleave b d)
+-- >>> g w x y z = Stream.toList $ interleave4 (Stream.fromList w) (Stream.fromList x) (Stream.fromList y) (Stream.fromList z)
+-- >>> g "aaa" "bbb" "ccc" "ddd"
+-- "abcdabcdabcd"
+--
+-- However, if the streams have different lengths, this does not take one
+-- element from each stream in turn after one of them ends. In the following
+-- example, after the first stream ends, the third stream yields two elements
+-- for each element of the second and the fourth. 'bfsUnfoldEach' takes the
+-- elements in turn for any number of streams, but it is slower.
+--
+-- >>> g "a" "bbb" "ccc" "ddd"
+-- "abcdcbcdbd"
+--
+-- When interleaving more than two streams, nest the 'interleave' calls evenly,
+-- as in @interleave4@ above. A program that nests them only on one side, as in
+-- @interleave a (interleave b (interleave c d))@, can be many times slower
+-- than a program that nests them evenly.
+--
+-- The compile time grows several times with each additional stream, even when
+-- the calls are nested evenly. For a reasonable compile time, interleave a
+-- total of up to about six streams if their states are simple, for example
+-- streams made by a simple 'unfoldrM', and up to about four streams if they
+-- are enumerations. For more streams use 'bfsUnfoldEach', which is slower but
+-- compiles quickly.
+--
 {-# INLINE_NORMAL interleave #-}
 interleave :: Monad m => Stream m a -> Stream m a -> Stream m a
 interleave (Stream step1 state1) (Stream step2 state2) =
@@ -396,6 +427,91 @@ interleave (Stream step1 state1) (Stream step2 state2) =
     {- HLINT ignore "Eta reduce" -}
     {-# INLINE_LATE step #-}
     step gst st = Producer.interleave (step1 gst) (step2 gst) st
+
+-- The first three constructors are used while all three streams are open, and
+-- the others after one of them ends.
+ANN_TYPE(Interleave3State,Fuse)
+data Interleave3State s1 s2 s3 =
+      Interleave3First s1 s2 s3
+    | Interleave3Second s1 s2 s3
+    | Interleave3Third s1 s2 s3
+    | Interleave3Only12 (Producer.InterleaveState s1 s2)
+    | Interleave3Only13 (Producer.InterleaveState s1 s3)
+    | Interleave3Only23 (Producer.InterleaveState s2 s3)
+
+-- | Like 'interleave' but interleaves three streams, yielding one element from
+-- each stream in turn, starting from the first stream. When one stream is
+-- exhausted, the other two are interleaved.
+--
+-- >>> f x y z = Stream.toList $ Stream.interleave3 (Stream.fromList x) (Stream.fromList y) (Stream.fromList z)
+-- >>> f "aaa" "bbb" "ccc"
+-- "abcabcabc"
+-- >>> f "a" "bbb" "ccc"
+-- "abcbcbc"
+--
+-- Two uses of 'interleave' do not give this order, because the first stream
+-- gets every second turn:
+--
+-- >>> g x y z = Stream.toList $ Stream.interleave (Stream.fromList x) (Stream.interleave (Stream.fromList y) (Stream.fromList z))
+-- >>> g "aaa" "bbb" "ccc"
+-- "abacabcbc"
+--
+-- Use this for a total of up to about four streams, including the streams that
+-- are interleaved inside the arguments. The compile time grows several times
+-- with each additional stream. For example, when each argument is itself an
+-- 'interleave' of two enumerations, the program may not compile in a
+-- reasonable time. In that case use 'bfsUnfoldEach', which gives the same
+-- order. It is slower, but it compiles quickly.
+--
+{-# INLINE_NORMAL interleave3 #-}
+interleave3 :: Monad m =>
+    Stream m a -> Stream m a -> Stream m a -> Stream m a
+interleave3
+    (Stream step1 state1) (Stream step2 state2) (Stream step3 state3) =
+    Stream step (Interleave3First state1 state2 state3)
+
+    where
+
+    {-# INLINE wrap #-}
+    wrap f r =
+        case r of
+            Yield a s -> Yield a (f s)
+            Skip s -> Skip (f s)
+            Stop -> Stop
+
+    {-# INLINE_LATE step #-}
+    step gst (Interleave3First s1 s2 s3) = do
+        r <- step1 gst s1
+        return $ case r of
+            Yield a s -> Yield a (Interleave3Second s s2 s3)
+            Skip s -> Skip (Interleave3First s s2 s3)
+            Stop -> Skip (Interleave3Only23 (Producer.InterleaveFirst s2 s3))
+
+    step gst (Interleave3Second s1 s2 s3) = do
+        r <- step2 gst s2
+        return $ case r of
+            Yield a s -> Yield a (Interleave3Third s1 s s3)
+            Skip s -> Skip (Interleave3Second s1 s s3)
+            Stop -> Skip (Interleave3Only13 (Producer.InterleaveSecond s1 s3))
+
+    step gst (Interleave3Third s1 s2 s3) = do
+        r <- step3 gst s3
+        return $ case r of
+            Yield a s -> Yield a (Interleave3First s1 s2 s)
+            Skip s -> Skip (Interleave3Third s1 s2 s)
+            Stop -> Skip (Interleave3Only12 (Producer.InterleaveFirst s1 s2))
+
+    step gst (Interleave3Only12 st) =
+        wrap Interleave3Only12
+            <$> Producer.interleave (step1 gst) (step2 gst) st
+
+    step gst (Interleave3Only13 st) =
+        wrap Interleave3Only13
+            <$> Producer.interleave (step1 gst) (step3 gst) st
+
+    step gst (Interleave3Only23 st) =
+        wrap Interleave3Only23
+            <$> Producer.interleave (step2 gst) (step3 gst) st
 
 -- XXX Check the performance of the implementation, we can write a custom one.
 
@@ -1060,6 +1176,17 @@ unfoldEachFoldBy :: -- Monad m =>
     Fold m b c -> Unfold m a b -> Stream m a -> Stream m c
 unfoldEachFoldBy = undefined
 
+-- Constructors for one, two and three inner streams make 'bfsUnfoldEach' and
+-- 'unfoldSched' about 10 times faster for two or three streams. However, the
+-- loop is copied for each constructor, the states of the inner streams and
+-- nested uses multiply the copies, and a single use with an interleave of two
+-- enumerations as the inner stream exceeded the heap limit of the build. Use
+-- 'interleave' or 'interleave3' for two or three streams. If those cases
+-- matter more than nested uses, add a loop specialized for them and keep this
+-- one for the rest.
+--
+-- A custom interleave4 was as fast as 'interleave' of two 'interleave', but
+-- took about 5 times as long to compile.
 data BfsUnfoldEachState o i =
       BfsUnfoldEachOuter o ([i] -> [i])
     | BfsUnfoldEachInner [i] ([i] -> [i])
@@ -1088,6 +1215,11 @@ data BfsUnfoldEachState o i =
 -- >>> lists = Stream.fromList [[1,4,7],[2,5,8],[3,6,9]]
 -- >>> Stream.toList $ Stream.bfsUnfoldEach Unfold.fromList lists
 -- [1,2,3,4,5,6,7,8,9]
+--
+-- To interleave exactly two or three streams use 'interleave' or
+-- 'interleave3'. The order of the elements is the same, and they are several
+-- times faster because they do not allocate. For four streams see the
+-- documentation of 'interleave'.
 --
 -- CAUTION! Do not use on infinite streams.
 --
@@ -1130,13 +1262,16 @@ bfsUnfoldEach (Unfold istep inject) (Stream ostep ost) =
 -- >>> Stream.toList $ Stream.altBfsUnfoldEach Unfold.fromList lists
 -- [1,2,3,6,5,4,7,8,9]
 --
+-- If the exact order does not matter, 'interleave' and 'interleave3' are
+-- several times faster for exactly two or three streams.
+--
 -- CAUTION! Do not use on infinite streams.
 --
 {-# INLINE_NORMAL altBfsUnfoldEach #-}
 altBfsUnfoldEach, unfoldInterleave :: Monad m =>
     Unfold m a b -> Stream m a -> Stream m b
 altBfsUnfoldEach (Unfold istep inject) (Stream ostep ost) =
-    Stream step (Producer.InterleaveOuter ost [])
+    Stream step (Producer.InterleaveOuter ost (NoSpec []))
 
     where
 
@@ -1286,11 +1421,11 @@ schedFor = flip schedMap
 -- Like FairUnfoldState, but the stored states are in NoSpec. The step function
 -- of the inner streams is inlined in the loop, and without NoSpec SpecConstr
 -- copies it for each shape of the stored states. FairUnfoldState does not use
--- NoSpec because it makes the fairConcat combinators slower.
-data FairUnfoldEachState o i =
-      FairEachInit o ([i] -> [i])
-    | FairEachNext (NoSpec o) ([i] -> [i]) (NoSpec [i])
-    | FairEachDrain ([i] -> [i]) (NoSpec [i])
+-- NoSpec because it makes the fairConcat combinators about 15% slower.
+data FairUnfoldSchedState o i =
+      FairSchedInit o ([i] -> [i])
+    | FairSchedNext (NoSpec o) ([i] -> [i]) (NoSpec [i])
+    | FairSchedDrain ([i] -> [i]) (NoSpec [i])
 
 -- | Similar to 'fairUnfoldEach' but scheduling is independent of the output.
 --
@@ -1309,43 +1444,75 @@ data FairUnfoldEachState o i =
 fairUnfoldSched :: Monad m =>
     Unfold m a b -> Stream m a -> Stream m b
 fairUnfoldSched (Unfold istep inject) (Stream ostep ost) =
-    Stream step (FairEachInit ost id)
+    Stream step (FairSchedInit ost id)
 
     where
 
     {-# INLINE_LATE step #-}
-    step gst (FairEachInit o ls) = do
+    step gst (FairSchedInit o ls) = do
         r <- ostep (adaptState gst) o
         case r of
             Yield a o' -> do
                 i <- inject a
                 let ls1 = NoSpec (ls [i])
-                i `seq` return (Skip (FairEachNext (NoSpec o') id ls1))
+                i `seq` return (Skip (FairSchedNext (NoSpec o') id ls1))
             Skip o' ->
-                return $ Skip (FairEachNext (NoSpec o') id (NoSpec (ls [])))
-            Stop -> return $ Skip (FairEachDrain id (NoSpec (ls [])))
+                return $ Skip (FairSchedNext (NoSpec o') id (NoSpec (ls [])))
+            Stop -> return $ Skip (FairSchedDrain id (NoSpec (ls [])))
 
-    step _ (FairEachNext (NoSpec o) ys (NoSpec [])) =
-            return $ Skip (FairEachInit o ys)
+    step _ (FairSchedNext (NoSpec o) ys (NoSpec [])) =
+            return $ Skip (FairSchedInit o ys)
 
-    step _ (FairEachNext o ys (NoSpec (st:ls))) = do
+    step _ (FairSchedNext o ys (NoSpec (st:ls))) = do
         r <- istep st
         return $ case r of
-            Yield x s -> Yield x (FairEachNext o (ys . (s :)) (NoSpec ls))
-            Skip s    -> Skip (FairEachNext o (ys . (s :)) (NoSpec ls))
-            Stop      -> Skip (FairEachNext o ys (NoSpec ls))
+            Yield x s -> Yield x (FairSchedNext o (ys . (s :)) (NoSpec ls))
+            Skip s    -> Skip (FairSchedNext o (ys . (s :)) (NoSpec ls))
+            Stop      -> Skip (FairSchedNext o ys (NoSpec ls))
 
-    step _ (FairEachDrain ys (NoSpec [])) =
+    step _ (FairSchedDrain ys (NoSpec [])) =
         case ys [] of
             [] -> return Stop
-            xs -> return $ Skip (FairEachDrain id (NoSpec xs))
+            xs -> return $ Skip (FairSchedDrain id (NoSpec xs))
 
-    step _ (FairEachDrain ys (NoSpec (st:ls))) = do
+    step _ (FairSchedDrain ys (NoSpec (st:ls))) = do
         r <- istep st
         return $ case r of
-            Yield x s -> Yield x (FairEachDrain (ys . (s :)) (NoSpec ls))
-            Skip s    -> Skip (FairEachDrain (ys . (s :)) (NoSpec ls))
-            Stop      -> Skip (FairEachDrain ys (NoSpec ls))
+            Yield x s -> Yield x (FairSchedDrain (ys . (s :)) (NoSpec ls))
+            Skip s    -> Skip (FairSchedDrain (ys . (s :)) (NoSpec ls))
+            Stop      -> Skip (FairSchedDrain ys (NoSpec ls))
+
+-- Like FairUnfoldSchedState, but when an inner stream skips, FairEachRun and
+-- FairEachDrainRun keep it in a field of its own until it yields. SpecConstr
+-- unboxes that field. With the stream put back in the list on every skip, a
+-- fold over inner streams that keep 1 element in 16 takes about 5 times as
+-- long.
+--
+-- Do not keep the running stream in that field when it has not skipped. That
+-- was tried. Two nested uses that solve equations, in which the inner streams
+-- do not skip, became about 10% slower.
+--
+-- Do not add a Fuse annotation. With it, the inner stream in the equation
+-- benchmarks returns its Yield through a join point and allocates it on every
+-- element, and fairUnfoldEach allocates more.
+--
+-- XXX Find out why. Fuse should not make the generated code worse.
+data FairUnfoldEachState o i =
+      FairEachInit o ([i] -> [i])
+    | FairEachNext (NoSpec o) ([i] -> [i]) (NoSpec [i])
+    | FairEachRun (NoSpec o) i ([i] -> [i]) (NoSpec [i])
+    | FairEachDrain ([i] -> [i]) (NoSpec [i])
+    | FairEachDrainRun i ([i] -> [i]) (NoSpec [i])
+
+-- Add an element at the end of a difference list.
+--
+-- This is NOINLINE so that the element is an argument of a function call and
+-- not a free variable of a closure. In the latter case GHC allocates the boxed
+-- stream state before it checks whether the stream yields or skips, so it is
+-- allocated on every skip.
+{-# NOINLINE fairEachSnoc #-}
+fairEachSnoc :: ([i] -> [i]) -> i -> [i] -> [i]
+fairEachSnoc ys s xs = ys (s : xs)
 
 -- | See 'fairConcatFor' for more details. This is similar except that this
 -- uses unfolds, therefore, it is much faster due to fusion.
@@ -1357,6 +1524,9 @@ fairUnfoldSched (Unfold istep inject) (Stream ostep ost) =
 --
 -- >>> Stream.toList $ Stream.fairUnfoldEach innerLoop outerLoop
 -- [(1,4),(1,5),(2,4),(1,6),(2,5),(3,4),(2,6),(3,5),(3,6)]
+--
+-- If the exact order does not matter, 'interleave' and 'interleave3' are
+-- several times faster for exactly two or three streams.
 --
 {-# INLINE_NORMAL fairUnfoldEach #-}
 fairUnfoldEach :: Monad m =>
@@ -1383,9 +1553,17 @@ fairUnfoldEach (Unfold istep inject) (Stream ostep ost) =
     step _ (FairEachNext o ys (NoSpec (st:ls))) = do
         r <- istep st
         return $ case r of
-            Yield x s -> Yield x (FairEachNext o (ys . (s :)) (NoSpec ls))
-            Skip s    -> Skip (FairEachNext o ys (NoSpec (s : ls)))
+            Yield x s ->
+                Yield x (FairEachNext o (fairEachSnoc ys s) (NoSpec ls))
+            Skip s    -> Skip (FairEachRun o s ys (NoSpec ls))
             Stop      -> Skip (FairEachNext o ys (NoSpec ls))
+
+    step _ (FairEachRun o st ys ls) = do
+        r <- istep st
+        return $ case r of
+            Yield x s -> Yield x (FairEachNext o (fairEachSnoc ys s) ls)
+            Skip s    -> Skip (FairEachRun o s ys ls)
+            Stop      -> Skip (FairEachNext o ys ls)
 
     step _ (FairEachDrain ys (NoSpec [])) =
         case ys [] of
@@ -1396,8 +1574,15 @@ fairUnfoldEach (Unfold istep inject) (Stream ostep ost) =
         r <- istep st
         return $ case r of
             Yield x s -> Yield x (FairEachDrain (ys . (s :)) (NoSpec ls))
-            Skip s    -> Skip (FairEachDrain ys (NoSpec (s : ls)))
+            Skip s    -> Skip (FairEachDrainRun s ys (NoSpec ls))
             Stop      -> Skip (FairEachDrain ys (NoSpec ls))
+
+    step _ (FairEachDrainRun st ys ls) = do
+        r <- istep st
+        return $ case r of
+            Yield x s -> Yield x (FairEachDrain (fairEachSnoc ys s) ls)
+            Skip s    -> Skip (FairEachDrainRun s ys ls)
+            Stop      -> Skip (FairEachDrain ys ls)
 
 -- | See 'fairSchedFor' for documentation.
 --

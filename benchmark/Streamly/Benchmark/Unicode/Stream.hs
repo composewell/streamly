@@ -24,10 +24,12 @@
 {-# OPTIONS_GHC -fplugin Test.Inspection.Plugin #-}
 #endif
 
+import Control.Monad (unless)
 import Streamly.Data.Stream (Stream)
 import Streamly.Data.Fold (Fold)
 import Prelude hiding (last, length)
-import System.IO (Handle)
+import System.Directory (doesFileExist)
+import System.IO (Handle, IOMode(..), hPutStrLn, stderr, withFile)
 -- import Streamly.Internal.System.IO (arrayPayloadSize)
 
 import qualified Streamly.Data.Array as Array
@@ -227,8 +229,8 @@ inspect $ 'copyStreamLatin1 `hasNoType` ''Strict.Tuple3' -- Handle.write/chunksO
 #endif
 
 -- | Copy file
-_copyStreamUtf8' :: Handle -> Handle -> IO ()
-_copyStreamUtf8' inh outh =
+copyStreamUtf8' :: Handle -> Handle -> IO ()
+copyStreamUtf8' inh outh =
    Stream.fold (Handle.write outh)
      $ Unicode.encodeUtf8'
      $ Unicode.decodeUtf8'
@@ -250,7 +252,7 @@ copyStreamUtf16 inh outh =
  -}
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses '_copyStreamUtf8'
+inspect $ hasNoTypeClasses 'copyStreamUtf8'
 -- inspect $ '_copyStreamUtf8 `hasNoType` ''Step
 -- inspect $ '_copyStreamUtf8 `hasNoType` ''Array.FlattenState
 -- inspect $ '_copyStreamUtf8 `hasNoType` ''D.UnfoldEachState
@@ -272,18 +274,18 @@ inspect $ hasNoTypeClasses 'copyStreamUtf8
 -- inspect $ 'copyStreamUtf8Lax `hasNoType` ''D.UnfoldEachState
 #endif
 
-{-# NOINLINE _copyStreamUtf8'Fold #-}
-_copyStreamUtf8'Fold :: Handle -> Handle -> IO ()
-_copyStreamUtf8'Fold inh outh =
+{-# NOINLINE copyStreamUtf8'Fold #-}
+copyStreamUtf8'Fold :: Handle -> Handle -> IO ()
+copyStreamUtf8'Fold inh outh =
    Stream.fold (Handle.write outh)
      $ Unicode.encodeUtf8
      $ Stream.catRights
      $ Stream.parseMany Unicode.writeCharUtf8'
      $ Stream.unfold Handle.reader inh
 
-{-# NOINLINE _copyStreamUtf8Parser #-}
-_copyStreamUtf8Parser :: Handle -> Handle -> IO ()
-_copyStreamUtf8Parser inh outh =
+{-# NOINLINE copyStreamUtf8Parser #-}
+copyStreamUtf8Parser :: Handle -> Handle -> IO ()
+copyStreamUtf8Parser inh outh =
    Stream.fold (Handle.write outh)
      $ Unicode.encodeUtf8
      $ Stream.catRights $ Stream.parseMany
@@ -348,6 +350,50 @@ inspect $ hasNoTypeClasses 'toChunksDecodeUtf8Arrays
 -- inspect $ 'toChunksDecodeUtf8Arrays `hasNoType` ''Step
 #endif
 
+-------------------------------------------------------------------------------
+-- Valid UTF-8 input
+-------------------------------------------------------------------------------
+
+-- The input file of mkBench is random bytes, so most multibyte sequences in
+-- it are invalid. These benchmarks use text in several scripts, with
+-- characters of one to four bytes in UTF-8.
+utf8Sample :: String
+utf8Sample = unlines
+    [ "The quick brown fox jumps over the lazy dog, 0123456789."
+    , "Café, naïve, façade, Ångström, Straße, Øresund, Kraków."
+    , "Ελληνικά γράμματα, русский текст, עברית, العربية."
+    , "日本語の文章、中文文本、한국어 텍스트。"
+    , "हिन्दी पाठ, தமிழ் உரை, ภาษาไทย."
+    , "Emoji: 😀 🎉 🚀 👍 🌍."
+    ]
+
+utf8InFile :: String
+utf8InFile = scratchDir ++ "in-utf8-10MB.txt"
+
+-- The output file of mkBench is kept open for writing, so it cannot be opened
+-- again.
+utf8OutFile :: String
+utf8OutFile = scratchDir ++ "out-utf8.txt"
+
+createUtf8InFile :: IO ()
+createUtf8InFile = do
+    exists <- doesFileExist utf8InFile
+    unless exists $ do
+        hPutStrLn stderr $ "creating input file " ++ utf8InFile
+        let sample = Stream.fromList utf8Sample :: Stream IO Char
+        len <- Stream.fold Fold.length $ Unicode.encodeUtf8' sample
+        withFile utf8InFile WriteMode $ \h ->
+            Stream.fold (Handle.write h)
+                $ Unicode.encodeUtf8'
+                $ Stream.unfoldEach Unfold.fromList
+                $ Stream.replicate (10 * 1024 * 1024 `div` len) utf8Sample
+
+mkBenchUtf8 :: String -> (Handle -> Handle -> IO ()) -> Benchmark
+mkBenchUtf8 name action =
+    bench name $ nfIO $
+        withFile utf8InFile ReadMode $ \inh ->
+            withFile utf8OutFile WriteMode $ \outh -> action inh outh
+
 allBenchmarks :: BenchEnv -> [Benchmark]
 allBenchmarks env =
     [ bgroup (o_1_space_prefix moduleName)
@@ -392,17 +438,24 @@ allBenchmarks env =
             copyStreamLatin1' inh outh
         , mkBench "Unicode.encodeLatin1 . Unicode.decodeLatin1 (copy)" env $ \inh outh ->
             copyStreamLatin1 inh outh
-#ifdef INCLUDE_STRICT_UTF8
-        -- Requires valid unicode input
-        , mkBench "Unicode.encodeUtf8' . Unicode.decodeUtf8' (copy)" env $ \inh outh ->
-            _copyStreamUtf8' inh outh
-        , mkBench "Unicode.encodeUtf8 . Stream.parseMany Unicode.writeCharUtf8' (copy)" env $ \inh outh ->
-            _copyStreamUtf8'Fold inh outh
-#endif
-        , mkBenchSmall "Unicode.encodeUtf8 . Stream.parseMany Unicode.parseCharUtf8 (copy)" env
-              $ \inh outh -> _copyStreamUtf8Parser inh outh
         , mkBenchSmall "Unicode.encodeUtf8 . Unicode.decodeUtf8 (copy)" env $ \inh outh ->
             copyStreamUtf8 inh outh
+
+        -- valid UTF-8 input
+        , mkBenchUtf8
+            "Unicode.encodeUtf8' . Unicode.decodeUtf8' (copy, valid UTF-8)"
+            copyStreamUtf8'
+        , mkBenchUtf8
+            "Unicode.encodeUtf8 . Unicode.decodeUtf8 (copy, valid UTF-8)"
+            copyStreamUtf8
+        , mkBenchUtf8
+            ("Unicode.encodeUtf8 . Stream.parseMany Unicode.writeCharUtf8'"
+                ++ " (copy, valid UTF-8)")
+            copyStreamUtf8'Fold
+        , mkBenchUtf8
+            ("Unicode.encodeUtf8 . Stream.parseMany Unicode.parseCharUtf8"
+                ++ " (copy, valid UTF-8)")
+            copyStreamUtf8Parser
         {-
         , mkBenchSmall "Unicode.encodeUtf16le' . Unicode.decodeUtf16le (copy)" env $ \inh outh ->
             copyStreamUtf16 inh outh
@@ -414,6 +467,7 @@ main :: IO ()
 main = do
 #ifndef FUSION_CHECK
     env <- mkHandleBenchEnv
+    createUtf8InFile
     defaultMain (allBenchmarks env)
 #else
     -- Enable FUSION_CHECK macro at the beginning of the file

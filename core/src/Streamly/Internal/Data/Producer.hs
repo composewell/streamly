@@ -386,16 +386,28 @@ unfoldEach _ _ step2 (ConcatInner ost ist) = do
         Stop      -> Skip (ConcatOuter ost)
 
 -- | State of an 'unfoldEachInterleave' producer. @o@ is the outer producer's
--- state and @i@ an inner producer's state. The @[i]@ lists hold the live inner
--- producers; we step one inner producer per round and shuttle the survivors
--- between the two lists, reversing the traversal direction at each end (a
--- boustrophedon walk) so that no per-round reversal or difference-list closure
--- is needed.
+-- state and @i@ an inner producer's state. The inner producer that runs next
+-- is a separate field, and the lists hold the other live inner producers. In
+-- 'InterleaveDrain', the first list has the producers that are yet to run in
+-- this round and the second list has those that have run. The next round
+-- starts from the head of the second list, so the traversal direction is
+-- reversed in each round (a boustrophedon walk) and no per-round reversal or
+-- difference-list closure is needed.
 data InterleaveEachState o i =
-      InterleaveOuter o [i]
-    | InterleaveInner o [i]
-    | InterleaveInnerL [i] [i]
-    | InterleaveInnerR [i] [i]
+      -- Without NoSpec, SpecConstr copies the loop for each known length of
+      -- the two lists, and a simple fold can take minutes and too much memory
+      -- to compile.
+      --
+      -- A list type with constructors for zero, one and two elements makes
+      -- two or three producers more than 10 times faster. However, the loop
+      -- is copied for each pair of constructors, nested uses multiply the
+      -- copies, and do not compile in a reasonable time. Use 'interleave' or
+      -- 'interleave3' for two or three streams. If those cases matter more
+      -- than nested uses, add a loop specialized for them and keep this one
+      -- for the rest.
+      InterleaveOuter o (NoSpec [i])
+    | InterleaveInner o i (NoSpec [i])
+    | InterleaveDrain i (NoSpec [i]) (NoSpec [i])
 
 -- | Run the inner producer for every element of the outer producer, like
 -- 'unfoldEach', but interleave the inner producers breadth-first instead of
@@ -417,37 +429,38 @@ unfoldEachInterleave inject2 step1 _ (InterleaveOuter o ls) = do
     case r of
         Yield a o1 -> do
             i <- inject2 a
-            i `seq` return (Skip (InterleaveInner o1 (i : ls)))
+            i `seq` return (Skip (InterleaveInner o1 i ls))
         Skip o1 -> return $ Skip (InterleaveOuter o1 ls)
-        Stop -> return $ Skip (InterleaveInnerL ls [])
+        Stop ->
+            return $ case ls of
+                NoSpec [] -> Stop
+                NoSpec (i : is) ->
+                    Skip (InterleaveDrain i (NoSpec is) (NoSpec []))
 
-unfoldEachInterleave _ _ _ (InterleaveInner _ []) = undefined
-unfoldEachInterleave _ _ step2 (InterleaveInner o (st:ls)) = do
+unfoldEachInterleave _ _ step2 (InterleaveInner o st (NoSpec ls)) = do
     r <- step2 st
     return $ case r of
-        Yield x s -> Yield x (InterleaveOuter o (s:ls))
-        Skip s    -> Skip (InterleaveInner o (s:ls))
-        Stop      -> Skip (InterleaveOuter o ls)
+        Yield x s -> Yield x (InterleaveOuter o (NoSpec (s : ls)))
+        Skip s    -> Skip (InterleaveInner o s (NoSpec ls))
+        Stop      -> Skip (InterleaveOuter o (NoSpec ls))
 
-unfoldEachInterleave _ _ _ (InterleaveInnerL [] []) = return Stop
-unfoldEachInterleave _ _ _ (InterleaveInnerL [] rs) =
-    return $ Skip (InterleaveInnerR [] rs)
-unfoldEachInterleave _ _ step2 (InterleaveInnerL (st:ls) rs) = do
+unfoldEachInterleave
+    _ _ step2 (InterleaveDrain st (NoSpec ls) (NoSpec rs)) = do
     r <- step2 st
     return $ case r of
-        Yield x s -> Yield x (InterleaveInnerL ls (s:rs))
-        Skip s    -> Skip (InterleaveInnerL (s:ls) rs)
-        Stop      -> Skip (InterleaveInnerL ls rs)
-
-unfoldEachInterleave _ _ _ (InterleaveInnerR [] []) = return Stop
-unfoldEachInterleave _ _ _ (InterleaveInnerR ls []) =
-    return $ Skip (InterleaveInnerL ls [])
-unfoldEachInterleave _ _ step2 (InterleaveInnerR ls (st:rs)) = do
-    r <- step2 st
-    return $ case r of
-        Yield x s -> Yield x (InterleaveInnerR (s:ls) rs)
-        Skip s    -> Skip (InterleaveInnerR ls (s:rs))
-        Stop      -> Skip (InterleaveInnerR ls rs)
+        Yield x s ->
+            Yield x $ case ls of
+                i : is -> InterleaveDrain i (NoSpec is) (NoSpec (s : rs))
+                [] -> InterleaveDrain s (NoSpec rs) (NoSpec [])
+        Skip s -> Skip (InterleaveDrain s (NoSpec ls) (NoSpec rs))
+        Stop ->
+            case ls of
+                i : is -> Skip (InterleaveDrain i (NoSpec is) (NoSpec rs))
+                [] ->
+                    case rs of
+                        i : is ->
+                            Skip (InterleaveDrain i (NoSpec is) (NoSpec []))
+                        [] -> Stop
 
 -- | State of an 'interleave' producer. @s1@ and @s2@ are the states of the two
 -- producers being interleaved. We alternate stepping the first and the second

@@ -144,6 +144,17 @@ parseManyGroupsRollingEitherAlt cmp value =
         -- Make the input unsorted.
         . fmap (\x -> if even x then x + 2 else x)
 
+-- The parser backtracks 4 elements in every parse, so the backtrack buffer of
+-- parseMany holds several elements. The other parseMany benchmarks backtrack
+-- at most one element in a parse.
+{-# INLINE parseManyLookAhead #-}
+parseManyLookAhead :: Int -> IO ()
+parseManyLookAhead value =
+    withStream value $
+          Stream.fold Fold.drain
+        . Stream.parseMany
+            (PR.lookAhead (PR.takeEQ 4 Fold.drain) *> PR.takeEQ 4 Fold.sum)
+
 {-# INLINE concatSequence #-}
 concatSequence :: Int -> IO (Either ParseError ())
 concatSequence value =
@@ -191,6 +202,8 @@ benchmarks value =
     -- requires -fspec-constr-recursive=10
     , (SpaceO_1, benchIO "parseMany groupRollingByEither (Alternating)"
         parseManyGroupsRollingEitherAlt1)
+    , (SpaceO_1, benchIO "parseMany (lookAhead (takeEQ 4) *> takeEQ 4)"
+          $ parseManyLookAhead value)
     , (SpaceO_1, benchIO "concatSequence" $ concatSequence value)
 
     -- parseIterate

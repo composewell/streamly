@@ -22,6 +22,18 @@ import GHC.Exts (SpecConstrAnnotation(..))
 -- GHC does not accept {-# ANN type [] NoSpecConstr #-}, and an annotation on a
 -- type applies to all its uses. This newtype disables SpecConstr on one field
 -- of a state.
+--
+-- Do not wrap NoSpec in another newtype. The two newtypes become one cast in
+-- Core, and SpecConstr looks for the annotation only on the type of the cast,
+-- which is then the outer newtype, so NoSpec has no effect.
+--
+-- A type with constructors for the first few elements of a list, and NoSpec
+-- for the rest, specializes the loop for short lists. It makes loops over two
+-- or three streams about 10 times faster, but the states of the inner stream
+-- and nested uses multiply the copies of the loop. Prefer combinators made for
+-- a few streams, such as 'interleave'. Otherwise, check the compile time with
+-- an interleave of two enumerations as the inner stream and with two and three
+-- nested uses. See InterleaveEachState in Streamly.Internal.Data.Producer.
 
 ANN_TYPE(NoSpec,NoSpecConstr)
 -- | A field of the state of a loop on which SpecConstr does not specialize

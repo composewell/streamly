@@ -134,6 +134,31 @@ backtrackGeneric count buf inp
             ++ show y
             ++ "] elements beyond backtrack buffer"
 
+-- The backtracking buffer of parseMany and parseIterate, newest element first.
+-- The newest element is outside the list, so that SpecConstr specializes the
+-- loop for an empty and a non-empty buffer and keeps the newest element out of
+-- the heap. Without the empty case, the loop is much slower when the parser
+-- does not backtrack. The rest of the buffer is in NoSpec, otherwise
+-- SpecConstr copies the loop for each known length of the buffer.
+--
+-- When a parser backtracks over several elements, this is slower than a plain
+-- list in NoSpec, because the newest element is put back in front of the list.
+data BackBuf a = BufNil | BufCons a (NoSpec [a])
+
+{-# INLINE bufToList #-}
+bufToList :: BackBuf a -> [a]
+bufToList BufNil = []
+bufToList (BufCons x (NoSpec xs)) = x : xs
+
+{-# INLINE bufPush #-}
+bufPush :: a -> BackBuf a -> BackBuf a
+bufPush x b = BufCons x (NoSpec (bufToList b))
+
+{-# INLINE bufFromList #-}
+bufFromList :: [a] -> BackBuf a
+bufFromList [] = BufNil
+bufFromList (x:xs) = BufCons x (NoSpec xs)
+
 #include "ParserDrivers.h"
 #define PARSER_WITH_POS
 #include "ParserDrivers.h"

@@ -155,10 +155,13 @@ a unicode text file manually.
 
 ## Running benchmarks on valid UTF8 input
 
-To run the unicode benchmarks on valid utf8 input, you can do the following,
+The `Unicode.Stream` benchmarks whose names contain "valid UTF-8" read a file
+of valid UTF-8 text, which the benchmark creates in `benchmark-tmp/`. The other
+unicode benchmarks read random bytes. To run them on valid utf8 input, specify
+the input file:
 
 ```
-$ Benchmark_FileSystem_Handle_InputFile=<valid-unicode-filepath> ./bench-runner --benchmarks Unicode.Stream --cabal-build-options "-f include-strict-utf8"
+$ Benchmark_FileSystem_Handle_InputFile=<valid-unicode-filepath> ./bench-runner --benchmarks Unicode.Stream
 ```
 
 ## Benchmarking notes
