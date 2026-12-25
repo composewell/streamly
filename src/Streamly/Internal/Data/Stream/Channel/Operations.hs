@@ -56,6 +56,7 @@ import Prelude hiding (map, concat, concatMap)
 import Control.Exception (Exception)
 import Control.Monad.Trans.Control (MonadBaseControl)
 import Data.Typeable (Typeable)
+import GHC.Base (IP)
 import Test.Inspection (inspect, hasNoTypeClassesExcept)
 #endif
 
@@ -208,6 +209,7 @@ inspect $ hasNoTypeClassesExcept 'fromChannelRaw
     , ''Applicative
     , ''MonadThrow
     , ''Exception
+    , ''IP
     , ''MonadIO
     , ''MonadBaseControl
     , ''Typeable
