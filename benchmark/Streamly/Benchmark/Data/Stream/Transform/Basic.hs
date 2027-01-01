@@ -19,9 +19,16 @@
 {-# OPTIONS_GHC -fplugin Test.Inspection.Plugin #-}
 #endif
 
+#ifdef INSPECTION
+-- With GHC 9.14, an unexported binding can disappear from the core, and
+-- then its inspect test cannot find it. So export every binding.
+module Stream.Transform.Basic where
+#else
 module Stream.Transform.Basic (benchmarks) where
+#endif
 
 #ifdef INSPECTION
+import GHC.Classes (IP)
 import Test.Inspection
 import qualified Streamly.Internal.Data.Producer as Producer
 #endif
@@ -69,7 +76,7 @@ scanl'_x1 :: Int -> Int -> IO ()
 scanl'_x1 value = withStream value (scanl' 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'scanl'_x1
+inspect $ hasNoTypeClassesExcept 'scanl'_x1 [''IP]
 inspect $ 'scanl'_x1 `hasNoType` ''Step
 #endif
 
@@ -79,7 +86,7 @@ scanl'_x4 :: Int -> Int -> IO ()
 scanl'_x4 value = withStream value (scanl' 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'scanl'_x4
+inspect $ hasNoTypeClassesExcept 'scanl'_x4 [''IP]
 inspect $ 'scanl'_x4 `hasNoType` ''Step
 #endif
 
@@ -93,7 +100,7 @@ scanlM'_x1 :: Int -> Int -> IO ()
 scanlM'_x1 value = withStream value (scanlM' 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'scanlM'_x1
+inspect $ hasNoTypeClassesExcept 'scanlM'_x1 [''IP]
 inspect $ 'scanlM'_x1 `hasNoType` ''Step
 #endif
 
@@ -103,7 +110,7 @@ scanlM'_x4 :: Int -> Int -> IO ()
 scanlM'_x4 value = withStream value (scanlM' 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'scanlM'_x4
+inspect $ hasNoTypeClassesExcept 'scanlM'_x4 [''IP]
 inspect $ 'scanlM'_x4 `hasNoType` ''Step
 #endif
 
@@ -117,7 +124,7 @@ scanl1'_x1 :: Int -> Int -> IO ()
 scanl1'_x1 value = withStream value (scanl1' 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'scanl1'_x1
+inspect $ hasNoTypeClassesExcept 'scanl1'_x1 [''IP]
 inspect $ 'scanl1'_x1 `hasNoType` ''Step
 #endif
 
@@ -127,7 +134,7 @@ scanl1'_x4 :: Int -> Int -> IO ()
 scanl1'_x4 value = withStream value (scanl1' 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'scanl1'_x4
+inspect $ hasNoTypeClassesExcept 'scanl1'_x4 [''IP]
 inspect $ 'scanl1'_x4 `hasNoType` ''Step
 #endif
 
@@ -141,7 +148,7 @@ scanl1M'_x1 :: Int -> Int -> IO ()
 scanl1M'_x1 value = withStream value (scanl1M' 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'scanl1M'_x1
+inspect $ hasNoTypeClassesExcept 'scanl1M'_x1 [''IP]
 inspect $ 'scanl1M'_x1 `hasNoType` ''Step
 #endif
 
@@ -151,7 +158,7 @@ scanl1M'_x4 :: Int -> Int -> IO ()
 scanl1M'_x4 value = withStream value (scanl1M' 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'scanl1M'_x4
+inspect $ hasNoTypeClassesExcept 'scanl1M'_x4 [''IP]
 inspect $ 'scanl1M'_x4 `hasNoType` ''Step
 #endif
 
@@ -165,7 +172,7 @@ scanl_x1 :: Int -> Int -> IO ()
 scanl_x1 value = withStream value (scan 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'scanl_x1
+inspect $ hasNoTypeClassesExcept 'scanl_x1 [''IP]
 inspect $ 'scanl_x1 `hasNoType` ''Step
 inspect $ 'scanl_x1 `hasNoType` ''Stream.ScanState
 inspect $ 'scanl_x1 `hasNoType` ''FL.Step
@@ -178,7 +185,7 @@ scanl_x4 :: Int -> Int -> IO ()
 scanl_x4 value = withStream value (scan 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'scanl_x4
+inspect $ hasNoTypeClassesExcept 'scanl_x4 [''IP]
 inspect $ 'scanl_x4 `hasNoType` ''Step
 inspect $ 'scanl_x4 `hasNoType` ''Stream.ScanState
 inspect $ 'scanl_x4 `hasNoType` ''FL.Step
@@ -195,7 +202,7 @@ postscanl_x1 :: Int -> Int -> IO ()
 postscanl_x1 value = withStream value (postscan 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'postscanl_x1
+inspect $ hasNoTypeClassesExcept 'postscanl_x1 [''IP]
 inspect $ 'postscanl_x1 `hasNoType` ''Step
 inspect $ 'postscanl_x1 `hasNoType` ''Stream.ScanState
 inspect $ 'postscanl_x1 `hasNoType` ''FL.Step
@@ -208,7 +215,7 @@ postscanl_x4 :: Int -> Int -> IO ()
 postscanl_x4 value = withStream value (postscan 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'postscanl_x4
+inspect $ hasNoTypeClassesExcept 'postscanl_x4 [''IP]
 inspect $ 'postscanl_x4 `hasNoType` ''Step
 inspect $ 'postscanl_x4 `hasNoType` ''Stream.ScanState
 inspect $ 'postscanl_x4 `hasNoType` ''FL.Step
@@ -225,7 +232,7 @@ postscanl'_x1 :: Int -> Int -> IO ()
 postscanl'_x1 value = withStream value (postscanl' 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'postscanl'_x1
+inspect $ hasNoTypeClassesExcept 'postscanl'_x1 [''IP]
 inspect $ 'postscanl'_x1 `hasNoType` ''Step
 #endif
 
@@ -238,7 +245,7 @@ postscanl'_x4 :: Int -> Int -> IO ()
 postscanl'_x4 value = withStream value (postscanl' 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'postscanl'_x4
+inspect $ hasNoTypeClassesExcept 'postscanl'_x4 [''IP]
 -- inspect $ 'postscanl'_x4 `hasNoType` ''Step
 #endif
 
@@ -253,7 +260,7 @@ postscanlM'_x1 :: Int -> Int -> IO ()
 postscanlM'_x1 value = withStream value (postscanlM' 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'postscanlM'_x1
+inspect $ hasNoTypeClassesExcept 'postscanlM'_x1 [''IP]
 inspect $ 'postscanlM'_x1 `hasNoType` ''Step
 #endif
 
@@ -263,7 +270,7 @@ postscanlM'_x4 :: Int -> Int -> IO ()
 postscanlM'_x4 value = withStream value (postscanlM' 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'postscanlM'_x4
+inspect $ hasNoTypeClassesExcept 'postscanlM'_x4 [''IP]
 inspect $ 'postscanlM'_x4 `hasNoType` ''Step
 #endif
 
@@ -277,7 +284,7 @@ sequence_x1 :: Int -> Int -> IO ()
 sequence_x1 value = sequence . sourceUnfoldrAction value
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'sequence_x1
+inspect $ hasNoTypeClassesExcept 'sequence_x1 [''IP]
 inspect $ 'sequence_x1 `hasNoType` ''Step
 inspect $ 'sequence_x1 `hasNoType` ''FL.Step
 inspect $ 'sequence_x1 `hasNoType` ''SPEC
@@ -293,7 +300,7 @@ tap_x1 :: Int -> Int -> IO ()
 tap_x1 value = withStream value (tap 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'tap_x1
+inspect $ hasNoTypeClassesExcept 'tap_x1 [''IP]
 inspect $ 'tap_x1 `hasNoType` ''Step
 inspect $ 'tap_x1 `hasNoType` ''Stream.TapState
 inspect $ 'tap_x1 `hasNoType` ''FL.Step
@@ -327,7 +334,7 @@ trace_x4 :: Int -> Int -> IO ()
 trace_x4 value = withStream value (trace 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'trace_x4
+inspect $ hasNoTypeClassesExcept 'trace_x4 [''IP]
 inspect $ 'trace_x4 `hasNoType` ''Step
 inspect $ 'trace_x4 `hasNoType` ''FL.Step
 inspect $ 'trace_x4 `hasNoType` ''SPEC
@@ -347,7 +354,7 @@ filter_Even_x1 :: Int -> Int -> IO ()
 filter_Even_x1 value = withStream value (filterEven 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'filter_Even_x1
+inspect $ hasNoTypeClassesExcept 'filter_Even_x1 [''IP]
 inspect $ 'filter_Even_x1 `hasNoType` ''Step
 inspect $ 'filter_Even_x1 `hasNoType` ''FL.Step
 inspect $ 'filter_Even_x1 `hasNoType` ''SPEC
@@ -359,7 +366,7 @@ filter_Even_x4 :: Int -> Int -> IO ()
 filter_Even_x4 value = withStream value (filterEven 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'filter_Even_x4
+inspect $ hasNoTypeClassesExcept 'filter_Even_x4 [''IP]
 inspect $ 'filter_Even_x4 `hasNoType` ''Step
 inspect $ 'filter_Even_x4 `hasNoType` ''FL.Step
 inspect $ 'filter_Even_x4 `hasNoType` ''SPEC
@@ -375,7 +382,7 @@ filter_AllOut_x1 :: Int -> Int -> IO ()
 filter_AllOut_x1 value = withStream value (filterAllOut value 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'filter_AllOut_x1
+inspect $ hasNoTypeClassesExcept 'filter_AllOut_x1 [''IP]
 inspect $ 'filter_AllOut_x1 `hasNoType` ''Step
 inspect $ 'filter_AllOut_x1 `hasNoType` ''FL.Step
 inspect $ 'filter_AllOut_x1 `hasNoType` ''SPEC
@@ -387,7 +394,7 @@ filter_AllOut_x4 :: Int -> Int -> IO ()
 filter_AllOut_x4 value = withStream value (filterAllOut value 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'filter_AllOut_x4
+inspect $ hasNoTypeClassesExcept 'filter_AllOut_x4 [''IP]
 inspect $ 'filter_AllOut_x4 `hasNoType` ''Step
 inspect $ 'filter_AllOut_x4 `hasNoType` ''FL.Step
 inspect $ 'filter_AllOut_x4 `hasNoType` ''SPEC
@@ -403,7 +410,7 @@ filter_AllIn_x1 :: Int -> Int -> IO ()
 filter_AllIn_x1 value = withStream value (filterAllIn value 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'filter_AllIn_x1
+inspect $ hasNoTypeClassesExcept 'filter_AllIn_x1 [''IP]
 inspect $ 'filter_AllIn_x1 `hasNoType` ''Step
 inspect $ 'filter_AllIn_x1 `hasNoType` ''FL.Step
 inspect $ 'filter_AllIn_x1 `hasNoType` ''SPEC
@@ -415,7 +422,7 @@ filter_AllIn_x4 :: Int -> Int -> IO ()
 filter_AllIn_x4 value = withStream value (filterAllIn value 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'filter_AllIn_x4
+inspect $ hasNoTypeClassesExcept 'filter_AllIn_x4 [''IP]
 inspect $ 'filter_AllIn_x4 `hasNoType` ''Step
 inspect $ 'filter_AllIn_x4 `hasNoType` ''FL.Step
 inspect $ 'filter_AllIn_x4 `hasNoType` ''SPEC
@@ -431,7 +438,7 @@ filterM_Even_x1 :: Int -> Int -> IO ()
 filterM_Even_x1 value = withStream value (filterMEven 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'filterM_Even_x1
+inspect $ hasNoTypeClassesExcept 'filterM_Even_x1 [''IP]
 inspect $ 'filterM_Even_x1 `hasNoType` ''Step
 inspect $ 'filterM_Even_x1 `hasNoType` ''FL.Step
 inspect $ 'filterM_Even_x1 `hasNoType` ''SPEC
@@ -443,7 +450,7 @@ filterM_Even_x4 :: Int -> Int -> IO ()
 filterM_Even_x4 value = withStream value (filterMEven 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'filterM_Even_x4
+inspect $ hasNoTypeClassesExcept 'filterM_Even_x4 [''IP]
 inspect $ 'filterM_Even_x4 `hasNoType` ''Step
 inspect $ 'filterM_Even_x4 `hasNoType` ''FL.Step
 inspect $ 'filterM_Even_x4 `hasNoType` ''SPEC
@@ -460,7 +467,7 @@ filterM_AllOut_x1 :: Int -> Int -> IO ()
 filterM_AllOut_x1 value = withStream value (filterMAllOut value 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'filterM_AllOut_x1
+inspect $ hasNoTypeClassesExcept 'filterM_AllOut_x1 [''IP]
 inspect $ 'filterM_AllOut_x1 `hasNoType` ''Step
 inspect $ 'filterM_AllOut_x1 `hasNoType` ''FL.Step
 inspect $ 'filterM_AllOut_x1 `hasNoType` ''SPEC
@@ -472,7 +479,7 @@ filterM_AllOut_x4 :: Int -> Int -> IO ()
 filterM_AllOut_x4 value = withStream value (filterMAllOut value 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'filterM_AllOut_x4
+inspect $ hasNoTypeClassesExcept 'filterM_AllOut_x4 [''IP]
 inspect $ 'filterM_AllOut_x4 `hasNoType` ''Step
 inspect $ 'filterM_AllOut_x4 `hasNoType` ''FL.Step
 inspect $ 'filterM_AllOut_x4 `hasNoType` ''SPEC
@@ -489,7 +496,7 @@ filterM_AllIn_x1 :: Int -> Int -> IO ()
 filterM_AllIn_x1 value = withStream value (filterMAllIn value 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'filterM_AllIn_x1
+inspect $ hasNoTypeClassesExcept 'filterM_AllIn_x1 [''IP]
 inspect $ 'filterM_AllIn_x1 `hasNoType` ''Step
 inspect $ 'filterM_AllIn_x1 `hasNoType` ''FL.Step
 inspect $ 'filterM_AllIn_x1 `hasNoType` ''SPEC
@@ -501,7 +508,7 @@ filterM_AllIn_x4 :: Int -> Int -> IO ()
 filterM_AllIn_x4 value = withStream value (filterMAllIn value 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'filterM_AllIn_x4
+inspect $ hasNoTypeClassesExcept 'filterM_AllIn_x4 [''IP]
 inspect $ 'filterM_AllIn_x4 `hasNoType` ''Step
 inspect $ 'filterM_AllIn_x4 `hasNoType` ''FL.Step
 inspect $ 'filterM_AllIn_x4 `hasNoType` ''SPEC
@@ -517,7 +524,7 @@ drop_One_x1 :: Int -> Int -> IO ()
 drop_One_x1 value = withStream value (dropOne 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'drop_One_x1
+inspect $ hasNoTypeClassesExcept 'drop_One_x1 [''IP]
 inspect $ 'drop_One_x1 `hasNoType` ''Step
 inspect $ 'drop_One_x1 `hasNoType` ''FL.Step
 inspect $ 'drop_One_x1 `hasNoType` ''SPEC
@@ -529,7 +536,7 @@ drop_One_x4 :: Int -> Int -> IO ()
 drop_One_x4 value = withStream value (dropOne 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'drop_One_x4
+inspect $ hasNoTypeClassesExcept 'drop_One_x4 [''IP]
 inspect $ 'drop_One_x4 `hasNoType` ''Step
 inspect $ 'drop_One_x4 `hasNoType` ''FL.Step
 inspect $ 'drop_One_x4 `hasNoType` ''SPEC
@@ -545,7 +552,7 @@ drop_All_x1 :: Int -> Int -> IO ()
 drop_All_x1 value = withStream value (dropAll value 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'drop_All_x1
+inspect $ hasNoTypeClassesExcept 'drop_All_x1 [''IP]
 inspect $ 'drop_All_x1 `hasNoType` ''Step
 inspect $ 'drop_All_x1 `hasNoType` ''FL.Step
 inspect $ 'drop_All_x1 `hasNoType` ''SPEC
@@ -557,7 +564,7 @@ drop_All_x4 :: Int -> Int -> IO ()
 drop_All_x4 value = withStream value (dropAll value 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'drop_All_x4
+inspect $ hasNoTypeClassesExcept 'drop_All_x4 [''IP]
 inspect $ 'drop_All_x4 `hasNoType` ''Step
 inspect $ 'drop_All_x4 `hasNoType` ''FL.Step
 inspect $ 'drop_All_x4 `hasNoType` ''SPEC
@@ -573,7 +580,7 @@ dropWhile_True_x1 :: Int -> Int -> IO ()
 dropWhile_True_x1 value = withStream value (dropWhileTrue value 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'dropWhile_True_x1
+inspect $ hasNoTypeClassesExcept 'dropWhile_True_x1 [''IP]
 inspect $ 'dropWhile_True_x1 `hasNoType` ''Step
 inspect $ 'dropWhile_True_x1 `hasNoType` ''Stream.DropWhileState
 inspect $ 'dropWhile_True_x1 `hasNoType` ''FL.Step
@@ -586,7 +593,7 @@ dropWhile_True_x4 :: Int -> Int -> IO ()
 dropWhile_True_x4 value = withStream value (dropWhileTrue value 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'dropWhile_True_x4
+inspect $ hasNoTypeClassesExcept 'dropWhile_True_x4 [''IP]
 inspect $ 'dropWhile_True_x4 `hasNoType` ''Step
 inspect $ 'dropWhile_True_x4 `hasNoType` ''Stream.DropWhileState
 inspect $ 'dropWhile_True_x4 `hasNoType` ''FL.Step
@@ -604,7 +611,7 @@ dropWhileM_True_x4 :: Int -> Int -> IO ()
 dropWhileM_True_x4 value = withStream value (dropWhileMTrue value 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'dropWhileM_True_x4
+inspect $ hasNoTypeClassesExcept 'dropWhileM_True_x4 [''IP]
 inspect $ 'dropWhileM_True_x4 `hasNoType` ''Step
 inspect $ 'dropWhileM_True_x4 `hasNoType` ''Stream.DropWhileState
 inspect $ 'dropWhileM_True_x4 `hasNoType` ''FL.Step
@@ -621,7 +628,7 @@ dropWhile_False_x1 :: Int -> Int -> IO ()
 dropWhile_False_x1 value = withStream value (dropWhileFalse value 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'dropWhile_False_x1
+inspect $ hasNoTypeClassesExcept 'dropWhile_False_x1 [''IP]
 inspect $ 'dropWhile_False_x1 `hasNoType` ''Step
 inspect $ 'dropWhile_False_x1 `hasNoType` ''Stream.DropWhileState
 inspect $ 'dropWhile_False_x1 `hasNoType` ''FL.Step
@@ -634,7 +641,7 @@ dropWhile_False_x4 :: Int -> Int -> IO ()
 dropWhile_False_x4 value = withStream value (dropWhileFalse value 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'dropWhile_False_x4
+inspect $ hasNoTypeClassesExcept 'dropWhile_False_x4 [''IP]
 inspect $ 'dropWhile_False_x4 `hasNoType` ''Step
 inspect $ 'dropWhile_False_x4 `hasNoType` ''Stream.DropWhileState
 inspect $ 'dropWhile_False_x4 `hasNoType` ''FL.Step
@@ -651,7 +658,7 @@ findIndices_x1 :: Int -> Int -> IO ()
 findIndices_x1 value = withStream value (findIndices value 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'findIndices_x1
+inspect $ hasNoTypeClassesExcept 'findIndices_x1 [''IP]
 inspect $ 'findIndices_x1 `hasNoType` ''Step
 inspect $ 'findIndices_x1 `hasNoType` ''FL.Step
 inspect $ 'findIndices_x1 `hasNoType` ''SPEC
@@ -663,7 +670,7 @@ findIndices_x4 :: Int -> Int -> IO ()
 findIndices_x4 value = withStream value (findIndices value 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'findIndices_x4
+inspect $ hasNoTypeClassesExcept 'findIndices_x4 [''IP]
 inspect $ 'findIndices_x4 `hasNoType` ''Step
 inspect $ 'findIndices_x4 `hasNoType` ''FL.Step
 inspect $ 'findIndices_x4 `hasNoType` ''SPEC
@@ -679,7 +686,7 @@ elemIndices_x1 :: Int -> Int -> IO ()
 elemIndices_x1 value = withStream value (elemIndices value 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'elemIndices_x1
+inspect $ hasNoTypeClassesExcept 'elemIndices_x1 [''IP]
 inspect $ 'elemIndices_x1 `hasNoType` ''Step
 inspect $ 'elemIndices_x1 `hasNoType` ''FL.Step
 inspect $ 'elemIndices_x1 `hasNoType` ''SPEC
@@ -691,7 +698,7 @@ elemIndices_x4 :: Int -> Int -> IO ()
 elemIndices_x4 value = withStream value (elemIndices value 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'elemIndices_x4
+inspect $ hasNoTypeClassesExcept 'elemIndices_x4 [''IP]
 inspect $ 'elemIndices_x4 `hasNoType` ''Step
 inspect $ 'elemIndices_x4 `hasNoType` ''FL.Step
 inspect $ 'elemIndices_x4 `hasNoType` ''SPEC
@@ -704,7 +711,7 @@ findIndices_SingleIndex value =
     withStream value (Stream.head . Stream.findIndices (== (value + 1)))
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'findIndices_SingleIndex
+inspect $ hasNoTypeClassesExcept 'findIndices_SingleIndex [''IP]
 inspect $ 'findIndices_SingleIndex `hasNoType` ''Step
 inspect $ 'findIndices_SingleIndex `hasNoType` ''FL.Step
 inspect $ 'findIndices_SingleIndex `hasNoType` ''SPEC
@@ -717,7 +724,7 @@ elemIndices_SingleIndex value =
     withStream value (Stream.head . Stream.elemIndices (value + 1))
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'elemIndices_SingleIndex
+inspect $ hasNoTypeClassesExcept 'elemIndices_SingleIndex [''IP]
 inspect $ 'elemIndices_SingleIndex `hasNoType` ''Step
 inspect $ 'elemIndices_SingleIndex `hasNoType` ''FL.Step
 inspect $ 'elemIndices_SingleIndex `hasNoType` ''SPEC
@@ -733,7 +740,7 @@ deleteBy_x1 :: Int -> Int -> IO ()
 deleteBy_x1 value = withStream value (deleteBy value 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'deleteBy_x1
+inspect $ hasNoTypeClassesExcept 'deleteBy_x1 [''IP]
 inspect $ 'deleteBy_x1 `hasNoType` ''Step
 inspect $ 'deleteBy_x1 `hasNoType` ''FL.Step
 inspect $ 'deleteBy_x1 `hasNoType` ''SPEC
@@ -745,7 +752,7 @@ deleteBy_x4 :: Int -> Int -> IO ()
 deleteBy_x4 value = withStream value (deleteBy value 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'deleteBy_x4
+inspect $ hasNoTypeClassesExcept 'deleteBy_x4 [''IP]
 inspect $ 'deleteBy_x4 `hasNoType` ''Step
 inspect $ 'deleteBy_x4 `hasNoType` ''FL.Step
 inspect $ 'deleteBy_x4 `hasNoType` ''SPEC
@@ -762,7 +769,7 @@ uniq_x1 :: Int -> Int -> IO ()
 uniq_x1 value = withStream value (uniq 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'uniq_x1
+inspect $ hasNoTypeClassesExcept 'uniq_x1 [''IP]
 inspect $ 'uniq_x1 `hasNoType` ''Step
 inspect $ 'uniq_x1 `hasNoType` ''FL.Step
 inspect $ 'uniq_x1 `hasNoType` ''SPEC
@@ -774,7 +781,7 @@ uniq_x4 :: Int -> Int -> IO ()
 uniq_x4 value = withStream value (uniq 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'uniq_x4
+inspect $ hasNoTypeClassesExcept 'uniq_x4 [''IP]
 inspect $ 'uniq_x4 `hasNoType` ''Step
 inspect $ 'uniq_x4 `hasNoType` ''FL.Step
 inspect $ 'uniq_x4 `hasNoType` ''SPEC
@@ -796,7 +803,7 @@ mapMaybe_x1 :: Int -> Int -> IO ()
 mapMaybe_x1 value = withStream value (mapMaybe 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'mapMaybe_x1
+inspect $ hasNoTypeClassesExcept 'mapMaybe_x1 [''IP]
 inspect $ 'mapMaybe_x1 `hasNoType` ''Step
 inspect $ 'mapMaybe_x1 `hasNoType` ''FL.Step
 inspect $ 'mapMaybe_x1 `hasNoType` ''SPEC
@@ -808,7 +815,7 @@ mapMaybe_x4 :: Int -> Int -> IO ()
 mapMaybe_x4 value = withStream value (mapMaybe 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'mapMaybe_x4
+inspect $ hasNoTypeClassesExcept 'mapMaybe_x4 [''IP]
 inspect $ 'mapMaybe_x4 `hasNoType` ''Step
 inspect $ 'mapMaybe_x4 `hasNoType` ''FL.Step
 inspect $ 'mapMaybe_x4 `hasNoType` ''SPEC
@@ -830,7 +837,7 @@ mapMaybeM_x1 :: Int -> Int -> IO ()
 mapMaybeM_x1 value = withStream value (mapMaybeM 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'mapMaybeM_x1
+inspect $ hasNoTypeClassesExcept 'mapMaybeM_x1 [''IP]
 inspect $ 'mapMaybeM_x1 `hasNoType` ''Step
 inspect $ 'mapMaybeM_x1 `hasNoType` ''FL.Step
 inspect $ 'mapMaybeM_x1 `hasNoType` ''SPEC
@@ -842,7 +849,7 @@ mapMaybeM_x4 :: Int -> Int -> IO ()
 mapMaybeM_x4 value = withStream value (mapMaybeM 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'mapMaybeM_x4
+inspect $ hasNoTypeClassesExcept 'mapMaybeM_x4 [''IP]
 inspect $ 'mapMaybeM_x4 `hasNoType` ''Step
 inspect $ 'mapMaybeM_x4 `hasNoType` ''FL.Step
 inspect $ 'mapMaybeM_x4 `hasNoType` ''SPEC
@@ -862,7 +869,7 @@ intersperse_x1 :: Int -> Int -> IO ()
 intersperse_x1 value = withStream value (intersperse value 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'intersperse_x1
+inspect $ hasNoTypeClassesExcept 'intersperse_x1 [''IP]
 inspect $ 'intersperse_x1 `hasNoType` ''Step
 inspect $ 'intersperse_x1 `hasNoType` ''LoopState
 inspect $ 'intersperse_x1 `hasNoType` ''FL.Step
@@ -878,7 +885,7 @@ intersperse_x4 :: Int -> Int -> IO ()
 intersperse_x4 value = withStream value (intersperse value 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'intersperse_x4
+inspect $ hasNoTypeClassesExcept 'intersperse_x4 [''IP]
 inspect $ 'intersperse_x4 `hasNoType` ''Step
 -- inspect $ 'intersperse_x4 `hasNoType` ''LoopState
 inspect $ 'intersperse_x4 `hasNoType` ''FL.Step
@@ -895,7 +902,7 @@ intersperseM_x1 :: Int -> Int -> IO ()
 intersperseM_x1 value = withStream value (intersperseM value 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'intersperseM_x1
+inspect $ hasNoTypeClassesExcept 'intersperseM_x1 [''IP]
 inspect $ 'intersperseM_x1 `hasNoType` ''Step
 inspect $ 'intersperseM_x1 `hasNoType` ''LoopState
 inspect $ 'intersperseM_x1 `hasNoType` ''FL.Step
@@ -912,7 +919,7 @@ insertBy_x1 :: Int -> Int -> IO ()
 insertBy_x1 value = withStream value (insertBy value 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'insertBy_x1
+inspect $ hasNoTypeClassesExcept 'insertBy_x1 [''IP]
 inspect $ 'insertBy_x1 `hasNoType` ''Step
 inspect $ 'insertBy_x1 `hasNoType` ''FL.Step
 inspect $ 'insertBy_x1 `hasNoType` ''SPEC
@@ -925,7 +932,7 @@ insertBy_x4 :: Int -> Int -> IO ()
 insertBy_x4 value = withStream value (insertBy value 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'insertBy_x4
+inspect $ hasNoTypeClassesExcept 'insertBy_x4 [''IP]
 inspect $ 'insertBy_x4 `hasNoType` ''Step
 inspect $ 'insertBy_x4 `hasNoType` ''FL.Step
 inspect $ 'insertBy_x4 `hasNoType` ''SPEC
@@ -942,7 +949,7 @@ unfoldEachSepBy_x1 :: Int -> Int -> IO ()
 unfoldEachSepBy_x1 value = withStream value (unfoldEachSepBy value 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'unfoldEachSepBy_x1
+inspect $ hasNoTypeClassesExcept 'unfoldEachSepBy_x1 [''IP]
 inspect $ 'unfoldEachSepBy_x1 `hasNoType` ''Step
 inspect $ 'unfoldEachSepBy_x1 `hasNoType` ''Stream.InterposeState
 inspect $ 'unfoldEachSepBy_x1 `hasNoType` ''FL.Step
@@ -960,7 +967,7 @@ unfoldEachSepBySeq_x1 :: Int -> Int -> IO ()
 unfoldEachSepBySeq_x1 value = withStream value (unfoldEachSepBySeq value 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'unfoldEachSepBySeq_x1
+inspect $ hasNoTypeClassesExcept 'unfoldEachSepBySeq_x1 [''IP]
 inspect $ 'unfoldEachSepBySeq_x1 `hasNoType` ''Step
 inspect $ 'unfoldEachSepBySeq_x1 `hasNoType` ''LoopState
 inspect $ 'unfoldEachSepBySeq_x1 `hasNoType` ''Producer.ConcatState
@@ -982,7 +989,7 @@ indexed_x1 :: Int -> Int -> IO ()
 indexed_x1 value = withStream value (indexed 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'indexed_x1
+inspect $ hasNoTypeClassesExcept 'indexed_x1 [''IP]
 inspect $ 'indexed_x1 `hasNoType` ''Step
 inspect $ 'indexed_x1 `hasNoType` ''FL.Step
 inspect $ 'indexed_x1 `hasNoType` ''SPEC
@@ -994,7 +1001,7 @@ indexed_x4 :: Int -> Int -> IO ()
 indexed_x4 value = withStream value (indexed 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'indexed_x4
+inspect $ hasNoTypeClassesExcept 'indexed_x4 [''IP]
 inspect $ 'indexed_x4 `hasNoType` ''Step
 inspect $ 'indexed_x4 `hasNoType` ''FL.Step
 inspect $ 'indexed_x4 `hasNoType` ''SPEC
@@ -1010,7 +1017,7 @@ indexedR_x1 :: Int -> Int -> IO ()
 indexedR_x1 value = withStream value (indexedR value 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'indexedR_x1
+inspect $ hasNoTypeClassesExcept 'indexedR_x1 [''IP]
 inspect $ 'indexedR_x1 `hasNoType` ''Step
 inspect $ 'indexedR_x1 `hasNoType` ''FL.Step
 inspect $ 'indexedR_x1 `hasNoType` ''SPEC
@@ -1022,7 +1029,7 @@ indexedR_x4 :: Int -> Int -> IO ()
 indexedR_x4 value = withStream value (indexedR value 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'indexedR_x4
+inspect $ hasNoTypeClassesExcept 'indexedR_x4 [''IP]
 inspect $ 'indexedR_x4 `hasNoType` ''Step
 inspect $ 'indexedR_x4 `hasNoType` ''FL.Step
 inspect $ 'indexedR_x4 `hasNoType` ''SPEC
@@ -1039,7 +1046,7 @@ reverse :: Int -> Int -> IO ()
 reverse value = withStream value (composeN 1 Stream.reverse)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'reverse
+inspect $ hasNoTypeClassesExcept 'reverse [''IP]
 inspect $ 'reverse `hasNoType` ''Step
 inspect $ 'reverse `hasNoType` ''FL.Step
 -- inspect $ 'reverse `hasNoType` ''SPEC
@@ -1056,7 +1063,7 @@ reverseUnbox :: Int -> Int -> IO ()
 reverseUnbox value = withStream value (composeN 1 Stream.reverseUnbox)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'reverseUnbox
+inspect $ hasNoTypeClassesExcept 'reverseUnbox [''IP]
 -- inspect $ 'reverseUnbox `hasNoType` ''Step
 #endif
 

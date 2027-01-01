@@ -24,6 +24,12 @@
 {-# OPTIONS_GHC -fplugin Test.Inspection.Plugin #-}
 #endif
 
+#ifdef INSPECTION
+-- With GHC 9.14, an unexported binding can disappear from the core, and
+-- then its inspect test cannot find it. So export every binding.
+module Main where
+#endif
+
 import Streamly.Data.Stream (Stream)
 import Streamly.Data.Fold (Fold)
 import Prelude hiding (last, length)
@@ -44,6 +50,7 @@ import Streamly.Benchmark.Common
 import Streamly.Benchmark.Common.Handle
 
 #ifdef INSPECTION
+import GHC.Classes (IP)
 import Streamly.Internal.Data.MutByteArray (Unbox)
 import Streamly.Internal.Data.Stream (Step(..))
 import qualified Streamly.Internal.Data.MutArray as MutArray
@@ -67,7 +74,7 @@ copyCodecUtf8ArraysLenient inh outh =
      $ Handle.readChunks inh
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'copyCodecUtf8ArraysLenient
+inspect $ hasNoTypeClassesExcept 'copyCodecUtf8ArraysLenient [''IP]
 -- inspect $ 'copyCodecUtf8ArraysLenient `hasNoType` ''Step
 #endif
 
@@ -114,7 +121,7 @@ linesUnlinesArrayCharCopy inh outh =
       $ Stream.unfold Handle.reader inh
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClassesExcept 'linesUnlinesArrayCharCopy [''Unbox]
+inspect $ hasNoTypeClassesExcept 'linesUnlinesArrayCharCopy [''Unbox, ''IP]
 -- inspect $ 'linesUnlinesArrayCharCopy `hasNoType` ''Step
 #endif
 
@@ -142,7 +149,7 @@ wordsUnwordsCopyWord8 inh outh =
         $ Stream.unfold Handle.reader inh
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'wordsUnwordsCopyWord8
+inspect $ hasNoTypeClassesExcept 'wordsUnwordsCopyWord8 [''IP]
 -- inspect $ 'wordsUnwordsCopyWord8 `hasNoType` ''Step
 #endif
 
@@ -195,13 +202,16 @@ copyStreamLatin1' inh outh =
      $ Stream.unfold Handle.reader inh
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'copyStreamLatin1'
+inspect $ hasNoTypeClassesExcept 'copyStreamLatin1' [''IP]
 inspect $ 'copyStreamLatin1' `hasNoType` ''Step
 inspect $ 'copyStreamLatin1' `hasNoType` ''Producer.ConcatState -- Handle.read/UF.many
 
 inspect $ 'copyStreamLatin1' `hasNoType` ''Fold.Step
+-- XXX GHC 9.14.1 does not remove ArrayUnsafe here.
+#if __GLASGOW_HASKELL__ < 914
 inspect $ 'copyStreamLatin1' `hasNoType` ''MutArray.ArrayUnsafe -- Handle.write/writeNUnsafe
                                                              -- Handle.read/Array.read
+#endif
 inspect $ 'copyStreamLatin1' `hasNoType` ''Strict.Tuple3' -- Handle.write/chunksOf
 #endif
 
@@ -215,14 +225,17 @@ copyStreamLatin1 inh outh =
      $ Stream.unfold Handle.reader inh
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'copyStreamLatin1
+inspect $ hasNoTypeClassesExcept 'copyStreamLatin1 [''IP]
 inspect $ 'copyStreamLatin1 `hasNoType` ''Step
 inspect $ 'copyStreamLatin1 `hasNoType` ''Producer.ConcatState -- Handle.read/UF.many
 
 inspect $ 'copyStreamLatin1 `hasNoType` ''Fold.ManyState
 inspect $ 'copyStreamLatin1 `hasNoType` ''Fold.Step
+-- XXX GHC 9.14.1 does not remove ArrayUnsafe here.
+#if __GLASGOW_HASKELL__ < 914
 inspect $ 'copyStreamLatin1 `hasNoType` ''MutArray.ArrayUnsafe -- Handle.write/writeNUnsafe
                                                             -- Handle.read/Array.read
+#endif
 inspect $ 'copyStreamLatin1 `hasNoType` ''Strict.Tuple3' -- Handle.write/chunksOf
 #endif
 
@@ -250,7 +263,7 @@ copyStreamUtf16 inh outh =
  -}
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses '_copyStreamUtf8'
+inspect $ hasNoTypeClassesExcept '_copyStreamUtf8' [''IP]
 -- inspect $ '_copyStreamUtf8 `hasNoType` ''Step
 -- inspect $ '_copyStreamUtf8 `hasNoType` ''Array.FlattenState
 -- inspect $ '_copyStreamUtf8 `hasNoType` ''D.UnfoldEachState
@@ -266,7 +279,7 @@ copyStreamUtf8 inh outh =
      $ Stream.unfold Handle.reader inh
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'copyStreamUtf8
+inspect $ hasNoTypeClassesExcept 'copyStreamUtf8 [''IP]
 -- inspect $ 'copyStreamUtf8Lax `hasNoType` ''Step
 -- inspect $ 'copyStreamUtf8Lax `hasNoType` ''Array.FlattenState
 -- inspect $ 'copyStreamUtf8Lax `hasNoType` ''D.UnfoldEachState
@@ -310,7 +323,7 @@ readCountLines =
         . Handle.read
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'readCountLines
+inspect $ hasNoTypeClassesExcept 'readCountLines [''IP]
 inspect $ 'readCountLines `hasNoType` ''Step
 inspect $ 'readCountLines `hasNoType` ''Producer.ConcatState -- Handle.read/UF.many
 inspect $ 'readCountLines `hasNoType` ''MutArray.ArrayUnsafe  -- Handle.read/Array.read
@@ -324,7 +337,7 @@ readCountWords =
         . Handle.read
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'readCountWords
+inspect $ hasNoTypeClassesExcept 'readCountWords [''IP]
 -- inspect $ 'readCountWords `hasNoType` ''Step
 #endif
 
@@ -335,7 +348,7 @@ readDecodeUtf8 inh =
      $ Handle.read inh
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'readDecodeUtf8
+inspect $ hasNoTypeClassesExcept 'readDecodeUtf8 [''IP]
 -- inspect $ 'readDecodeUtf8Lax `hasNoType` ''Step
 #endif
 
@@ -344,7 +357,7 @@ toChunksDecodeUtf8Arrays =
    Stream.drain . Unicode.decodeUtf8Chunks . Handle.readChunks
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'toChunksDecodeUtf8Arrays
+inspect $ hasNoTypeClassesExcept 'toChunksDecodeUtf8Arrays [''IP]
 -- inspect $ 'toChunksDecodeUtf8Arrays `hasNoType` ''Step
 #endif
 

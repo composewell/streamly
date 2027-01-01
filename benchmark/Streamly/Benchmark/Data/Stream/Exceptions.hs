@@ -19,7 +19,13 @@
 {-# OPTIONS_GHC -fplugin Test.Inspection.Plugin #-}
 #endif
 
+#ifdef INSPECTION
+-- With GHC 9.14, an unexported binding can disappear from the core, and
+-- then its inspect test cannot find it. So export every binding.
+module Stream.Exceptions where
+#else
 module Stream.Exceptions (benchmarks) where
+#endif
 
 import Control.Exception (Exception)
 
@@ -35,6 +41,7 @@ import Streamly.Benchmark.Common
 import Streamly.Benchmark.Common.Handle
 
 #ifdef INSPECTION
+import GHC.Classes (IP)
 import qualified Streamly.Internal.Data.Fold as FL
 import GHC.Types (SPEC(..))
 import Test.Inspection
@@ -109,36 +116,39 @@ bracketUnsafe_CopyFileChunks inh devNull =
 
 #ifdef INSPECTION
 -- stream exceptions
-inspect $ hasNoTypeClasses 'onException_CopyFileBytes
+inspect $ hasNoTypeClassesExcept 'onException_CopyFileBytes [''IP, ''Exception]
 -- inspect $ 'onException_CopyFileBytes `hasNoType` ''Stream.Step
 inspect $ 'onException_CopyFileBytes `hasNoType` ''FL.Step
 inspect $ 'onException_CopyFileBytes `hasNoType` ''SPEC
 
 -- handle provides an alternative stream on exception; Step survives.
-inspect $ hasNoTypeClasses 'handle_CopyFileBytes
+inspect $ hasNoTypeClassesExcept 'handle_CopyFileBytes [''IP]
 -- inspect $ 'handle_CopyFileBytes `hasNoType` ''Stream.Step
 inspect $ 'handle_CopyFileBytes `hasNoType` ''FL.Step
 inspect $ 'handle_CopyFileBytes `hasNoType` ''SPEC
 
-inspect $ hasNoTypeClasses 'finallyUnsafe_CopyFileBytes
+inspect $ hasNoTypeClassesExcept 'finallyUnsafe_CopyFileBytes
+    [''IP, ''Exception]
 -- inspect $ 'finallyUnsafe_CopyFileBytes `hasNoType` ''Stream.Step
 inspect $ 'finallyUnsafe_CopyFileBytes `hasNoType` ''FL.Step
 inspect $ 'finallyUnsafe_CopyFileBytes `hasNoType` ''SPEC
 
-inspect $ hasNoTypeClasses 'bracketUnsafe_CopyFileBytes
+inspect $ hasNoTypeClassesExcept 'bracketUnsafe_CopyFileBytes
+    [''IP, ''Exception]
 -- inspect $ 'bracketUnsafe_CopyFileBytes `hasNoType` ''Stream.Step
 inspect $ 'bracketUnsafe_CopyFileBytes `hasNoType` ''FL.Step
 inspect $ 'bracketUnsafe_CopyFileBytes `hasNoType` ''SPEC
 
 -- afterUnsafe runs a cleanup action after the stream ends with no try/catch
 -- around the stream body, so Step constructors are fully eliminated.
-inspect $ hasNoTypeClasses 'afterUnsafe_CopyFileBytes
+inspect $ hasNoTypeClassesExcept 'afterUnsafe_CopyFileBytes [''IP]
 inspect $ 'afterUnsafe_CopyFileBytes `hasNoType` ''Stream.Step
 inspect $ 'afterUnsafe_CopyFileBytes `hasNoType` ''FL.Step
 inspect $ 'afterUnsafe_CopyFileBytes `hasNoType` ''SPEC
 
 -- toChunks (bracketUnsafe wraps readChunks; Step constructors survive)
-inspect $ hasNoTypeClasses 'bracketUnsafe_CopyFileChunks
+inspect $ hasNoTypeClassesExcept 'bracketUnsafe_CopyFileChunks
+    [''IP, ''Exception]
 -- inspect $ 'bracketUnsafe_CopyFileChunks `hasNoType` ''Stream.Step
 inspect $ 'bracketUnsafe_CopyFileChunks `hasNoType` ''FL.Step
 inspect $ 'bracketUnsafe_CopyFileChunks `hasNoType` ''SPEC

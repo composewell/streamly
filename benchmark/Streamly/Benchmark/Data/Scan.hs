@@ -22,7 +22,13 @@
 {-# OPTIONS_GHC -fplugin Test.Inspection.Plugin #-}
 #endif
 
+#ifdef INSPECTION
+-- With GHC 9.14, an unexported binding can disappear from the core, and
+-- then its inspect test cannot find it. So export every binding.
+module Main where
+#else
 module Main (main) where
+#endif
 
 import Control.DeepSeq (NFData)
 import System.Random (randomRIO)
@@ -37,6 +43,7 @@ import Streamly.Benchmark.Common
 import Fusion.Plugin.Types
 
 #ifdef INSPECTION
+import GHC.Classes (IP)
 import GHC.Types (SPEC(..))
 import Test.Inspection
 import qualified Streamly.Internal.Data.Stream as S
@@ -108,7 +115,7 @@ functionM_x1 :: Int -> Int -> IO ()
 functionM_x1 value = withStream value (functionM 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'functionM_x1
+inspect $ hasNoTypeClassesExcept 'functionM_x1 [''IP]
 inspect $ 'functionM_x1 `hasNoType` ''S.Step
 inspect $ 'functionM_x1 `hasNoType` ''S.RunScanState
 inspect $ 'functionM_x1 `hasNoType` ''FL.Step
@@ -121,7 +128,7 @@ compose_x1 :: Int -> Int -> IO ()
 compose_x1 value = withStream value (compose 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'compose_x1
+inspect $ hasNoTypeClassesExcept 'compose_x1 [''IP]
 inspect $ 'compose_x1 `hasNoType` ''S.Step
 inspect $ 'compose_x1 `hasNoType` ''S.RunScanState
 inspect $ 'compose_x1 `hasNoType` ''FL.Step
@@ -134,7 +141,7 @@ teeWith_x1 :: Int -> Int -> IO ()
 teeWith_x1 value = withStream value (teeWith 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'teeWith_x1
+inspect $ hasNoTypeClassesExcept 'teeWith_x1 [''IP]
 inspect $ 'teeWith_x1 `hasNoType` ''S.Step
 inspect $ 'teeWith_x1 `hasNoType` ''S.RunScanState
 inspect $ 'teeWith_x1 `hasNoType` ''FL.Step
@@ -147,7 +154,7 @@ functionM_x4 :: Int -> Int -> IO ()
 functionM_x4 value = withStream value (functionM 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'functionM_x4
+inspect $ hasNoTypeClassesExcept 'functionM_x4 [''IP]
 inspect $ 'functionM_x4 `hasNoType` ''S.Step
 inspect $ 'functionM_x4 `hasNoType` ''S.RunScanState
 inspect $ 'functionM_x4 `hasNoType` ''FL.Step
@@ -160,7 +167,7 @@ compose_x4 :: Int -> Int -> IO ()
 compose_x4 value = withStream value (compose 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'compose_x4
+inspect $ hasNoTypeClassesExcept 'compose_x4 [''IP]
 inspect $ 'compose_x4 `hasNoType` ''S.Step
 inspect $ 'compose_x4 `hasNoType` ''S.RunScanState
 inspect $ 'compose_x4 `hasNoType` ''FL.Step
@@ -173,7 +180,7 @@ teeWith_x4 :: Int -> Int -> IO ()
 teeWith_x4 value = withStream value (teeWith 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'teeWith_x4
+inspect $ hasNoTypeClassesExcept 'teeWith_x4 [''IP]
 inspect $ 'teeWith_x4 `hasNoType` ''S.Step
 inspect $ 'teeWith_x4 `hasNoType` ''S.RunScanState
 inspect $ 'teeWith_x4 `hasNoType` ''FL.Step

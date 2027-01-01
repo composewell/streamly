@@ -24,10 +24,16 @@
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# OPTIONS_GHC -Wno-orphans #-}
 
+#ifdef INSPECTION
+-- With GHC 9.14, an unexported binding can disappear from the core, and
+-- then its inspect test cannot find it. So export every binding.
+module Streamly.Benchmark.Data.Parser.Alternative where
+#else
 module Streamly.Benchmark.Data.Parser.Alternative
   (
     benchmarks
   ) where
+#endif
 
 import Control.Applicative ((<|>))
 import Control.DeepSeq (NFData(..))

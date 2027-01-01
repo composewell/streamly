@@ -26,7 +26,13 @@
 
 -- Benchmarks for operations exported from
 -- Streamly.Internal.Data.Scanl.Combinators.
+#ifdef INSPECTION
+-- With GHC 9.14, an unexported binding can disappear from the core, and
+-- then its inspect test cannot find it. So export every binding.
+module Scanl.Combinators where
+#else
 module Scanl.Combinators (benchmarks) where
+#endif
 
 import GHC.Types (SPEC(..))
 import Control.Monad.IO.Class (MonadIO)

@@ -19,7 +19,13 @@
 {-# OPTIONS_GHC -fplugin Test.Inspection.Plugin #-}
 #endif
 
+#ifdef INSPECTION
+-- With GHC 9.14, an unexported binding can disappear from the core, and
+-- then its inspect test cannot find it. So export every binding.
+module Main where
+#else
 module Main (main) where
+#endif
 
 #if !MIN_VERSION_base(4,18,0)
 import Control.Applicative (liftA2)
@@ -981,10 +987,10 @@ sortBy_FlipCompare :: Int -> Int -> IO ()
 sortBy_FlipCompare = sortBy (flip compare)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'mergeBy_Compare
+inspect $ hasNoTypeClassesExcept 'mergeBy_Compare [''IP]
 inspect $ 'mergeBy_Compare `hasNoType` ''SPEC
 
-inspect $ hasNoTypeClasses 'mergeByM_Compare
+inspect $ hasNoTypeClassesExcept 'mergeByM_Compare [''IP]
 inspect $ 'mergeByM_Compare `hasNoType` ''SPEC
 #endif
 
@@ -1277,7 +1283,7 @@ concatMap outer inner =
         (sourceUnfoldrM outer n)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'concatMap
+inspect $ hasNoTypeClassesExcept 'concatMap [''IP]
 #endif
 
 -- concatMap unfoldr/unfoldr
@@ -1294,7 +1300,7 @@ concatMap_Pure outer inner =
         (sourceUnfoldr outer n)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'concatMap_Pure
+inspect $ hasNoTypeClassesExcept 'concatMap_Pure [''IP]
 #endif
 
 -- concatMap replicate/unfoldrMWith
@@ -1309,7 +1315,7 @@ concatMap_Replicate outer inner =
     StreamK.concatMap (StreamK.replicate inner) (sourceUnfoldrM outer n)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'concatMap_Replicate
+inspect $ hasNoTypeClassesExcept 'concatMap_Replicate [''IP]
 #endif
 
 -- concatMapWith

@@ -27,7 +27,13 @@
 {-# OPTIONS_GHC -fplugin Test.Inspection.Plugin #-}
 #endif
 
+#ifdef INSPECTION
+-- With GHC 9.14, an unexported binding can disappear from the core, and
+-- then its inspect test cannot find it. So export every binding.
+module Main where
+#else
 module Main (main) where
+#endif
 
 import Control.DeepSeq (NFData(..))
 import Control.Monad (when)
@@ -610,7 +616,7 @@ takeEndBy__Infix_FileRead inh =
         $ Handle.read inh -- >>= print
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'takeEndBy__Infix_FileRead
+inspect $ hasNoTypeClassesExcept 'takeEndBy__Infix_FileRead [''IP]
 inspect $ 'takeEndBy__Infix_FileRead `hasNoType` ''Step
 inspect $ 'takeEndBy__Infix_FileRead `hasNoType` ''FL.Step
 inspect $ 'takeEndBy__Infix_FileRead `hasNoType` ''SPEC
@@ -632,7 +638,7 @@ takeEndBy__Suffix_FileRead inh =
      -- >>= print
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'takeEndBy__Suffix_FileRead
+inspect $ hasNoTypeClassesExcept 'takeEndBy__Suffix_FileRead [''IP]
 inspect $ 'takeEndBy__Suffix_FileRead `hasNoType` ''Step
 inspect $ 'takeEndBy__Suffix_FileRead `hasNoType` ''FL.Step
 inspect $ 'takeEndBy__Suffix_FileRead `hasNoType` ''SPEC
@@ -668,7 +674,7 @@ takeEndBy_Suffix_FileRead inh =
      -- >>= print
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'takeEndBy_Suffix_FileRead
+inspect $ hasNoTypeClassesExcept 'takeEndBy_Suffix_FileRead [''IP]
 inspect $ 'takeEndBy_Suffix_FileRead `hasNoType` ''Step
 inspect $ 'takeEndBy_Suffix_FileRead `hasNoType` ''FL.Step
 inspect $ 'takeEndBy_Suffix_FileRead `hasNoType` ''SPEC

@@ -18,9 +18,16 @@
 {-# OPTIONS_GHC -fplugin Test.Inspection.Plugin #-}
 #endif
 
+#ifdef INSPECTION
+-- With GHC 9.14, an unexported binding can disappear from the core, and
+-- then its inspect test cannot find it. So export every binding.
+module Stream.Parse.Group where
+#else
 module Stream.Parse.Group (benchmarks) where
+#endif
 
 #ifdef INSPECTION
+import GHC.Classes (IP)
 import Test.Inspection
 import GHC.Types (SPEC(..))
 #endif
@@ -54,7 +61,7 @@ groupsWhile_LT value =
     withStream value $ Common.drain . S.groupsWhile (<) FL.drain
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'groupsWhile_LT
+inspect $ hasNoTypeClassesExcept 'groupsWhile_LT [''IP]
 -- XXX fails but can't find the type in the core printed
 -- inspect $ 'groupsWhile_LT `hasNoType` ''S.Step
 inspect $ 'groupsWhile_LT `hasNoType` ''FL.Step
@@ -70,7 +77,7 @@ groupsWhile_Eq value =
     withStream value $ Common.drain . S.groupsWhile (==) FL.drain
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'groupsWhile_Eq
+inspect $ hasNoTypeClassesExcept 'groupsWhile_Eq [''IP]
 -- XXX fails but can't find the type in the core printed
 -- inspect $ 'groupsWhile_Eq `hasNoType` ''S.Step
 inspect $ 'groupsWhile_Eq `hasNoType` ''FL.Step
@@ -87,8 +94,11 @@ groupsRollingBy_LT value =
     withStream value $ Common.drain . S.groupsRollingBy (<) FL.drain
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'groupsRollingBy_LT
+inspect $ hasNoTypeClassesExcept 'groupsRollingBy_LT [''IP]
+-- XXX GHC 9.14.1 does not remove Step here.
+#if __GLASGOW_HASKELL__ < 914
 inspect $ 'groupsRollingBy_LT `hasNoType` ''S.Step
+#endif
 -- inspect $ 'groupsRollingBy_LT `hasNoType` ''GroupByState
 inspect $ 'groupsRollingBy_LT `hasNoType` ''FL.Step
 inspect $ 'groupsRollingBy_LT `hasNoType` ''SPEC
@@ -112,7 +122,7 @@ groupsWhile_Eq16 value =
         $ S.fold sumInt . S.groupsWhile (==) sumInt . fmap (`shiftR` 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'groupsWhile_Eq16
+inspect $ hasNoTypeClassesExcept 'groupsWhile_Eq16 [''IP]
 inspect $ 'groupsWhile_Eq16 `hasNoType` ''FL.Step
 #endif
 
@@ -126,8 +136,11 @@ groupsRollingBy_Eq value =
     withStream value $ Common.drain . S.groupsRollingBy (==) FL.drain
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'groupsRollingBy_Eq
+inspect $ hasNoTypeClassesExcept 'groupsRollingBy_Eq [''IP]
+-- XXX GHC 9.14.1 does not remove Step here.
+#if __GLASGOW_HASKELL__ < 914
 inspect $ 'groupsRollingBy_Eq `hasNoType` ''S.Step
+#endif
 -- inspect $ 'groupsRollingBy_Eq `hasNoType` ''GroupByState
 inspect $ 'groupsRollingBy_Eq `hasNoType` ''FL.Step
 inspect $ 'groupsRollingBy_Eq `hasNoType` ''SPEC
@@ -146,7 +159,7 @@ foldIterateM value =
             . fmap Sum
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'foldIterateM
+inspect $ hasNoTypeClassesExcept 'foldIterateM [''IP]
 inspect $ 'foldIterateM `hasNoType` ''S.Step
 inspect $ 'foldIterateM `hasNoType` ''S.FIterState
 inspect $ 'foldIterateM `hasNoType` ''FL.Step

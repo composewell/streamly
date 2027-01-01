@@ -18,9 +18,16 @@
 {-# OPTIONS_GHC -fplugin Test.Inspection.Plugin #-}
 #endif
 
+#ifdef INSPECTION
+-- With GHC 9.14, an unexported binding can disappear from the core, and
+-- then its inspect test cannot find it. So export every binding.
+module Stream.Generate where
+#else
 module Stream.Generate (benchmarks) where
+#endif
 
 #ifdef INSPECTION
+import GHC.Classes (IP)
 import Test.Inspection
 import GHC.Types (SPEC(..))
 import qualified Streamly.Internal.Data.Fold as Fold
@@ -47,7 +54,7 @@ unfoldr :: Int -> Int -> IO ()
 unfoldr value = withDrain (sourceUnfoldr value)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'unfoldr
+inspect $ hasNoTypeClassesExcept 'unfoldr [''IP]
 inspect $ 'unfoldr `hasNoType` ''Stream.Step
 inspect $ 'unfoldr `hasNoType` ''Fold.Step
 inspect $ 'unfoldr `hasNoType` ''SPEC
@@ -59,7 +66,7 @@ unfoldrM :: Int -> Int -> IO ()
 unfoldrM value = withDrain (sourceUnfoldrM value)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'unfoldrM
+inspect $ hasNoTypeClassesExcept 'unfoldrM [''IP]
 inspect $ 'unfoldrM `hasNoType` ''Stream.Step
 inspect $ 'unfoldrM `hasNoType` ''Fold.Step
 inspect $ 'unfoldrM `hasNoType` ''SPEC
@@ -71,7 +78,7 @@ repeat :: Int -> Int -> IO ()
 repeat value = withDrain (Stream.take value . Stream.repeat)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'repeat
+inspect $ hasNoTypeClassesExcept 'repeat [''IP]
 inspect $ 'repeat `hasNoType` ''Stream.Step
 inspect $ 'repeat `hasNoType` ''Fold.Step
 inspect $ 'repeat `hasNoType` ''SPEC
@@ -87,7 +94,7 @@ fromListM value =
         $ \n -> Stream.sequence (Stream.fromList (fmap return [n .. n + value]))
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'fromListM
+inspect $ hasNoTypeClassesExcept 'fromListM [''IP]
 inspect $ 'fromListM `hasNoType` ''Stream.Step
 inspect $ 'fromListM `hasNoType` ''Fold.Step
 inspect $ 'fromListM `hasNoType` ''SPEC
@@ -99,7 +106,7 @@ replicate :: Int -> Int -> IO ()
 replicate value = withDrain (Stream.replicate value)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'replicate
+inspect $ hasNoTypeClassesExcept 'replicate [''IP]
 inspect $ 'replicate `hasNoType` ''Stream.Step
 inspect $ 'replicate `hasNoType` ''Fold.Step
 inspect $ 'replicate `hasNoType` ''SPEC
@@ -116,7 +123,7 @@ enumerateFromTo_Int value =
     withDrain $ \n -> Stream.enumerateFromTo n (n + value)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'enumerateFromTo_Int
+inspect $ hasNoTypeClassesExcept 'enumerateFromTo_Int [''IP]
 inspect $ 'enumerateFromTo_Int `hasNoType` ''Stream.Step
 inspect $ 'enumerateFromTo_Int `hasNoType` ''Fold.Step
 inspect $ 'enumerateFromTo_Int `hasNoType` ''SPEC
@@ -129,7 +136,7 @@ enumerateFromThenTo_Int value = withDrain $ \n ->
     Stream.enumerateFromThenTo n (n + 1) (n + value)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'enumerateFromThenTo_Int
+inspect $ hasNoTypeClassesExcept 'enumerateFromThenTo_Int [''IP]
 inspect $ 'enumerateFromThenTo_Int `hasNoType` ''Stream.Step
 inspect $ 'enumerateFromThenTo_Int `hasNoType` ''Producer.EnumState
 inspect $ 'enumerateFromThenTo_Int `hasNoType` ''Fold.Step
@@ -150,7 +157,7 @@ enumerateFromTo_Double value = withDrain $ \n ->
     Stream.enumerateFromTo (fromIntegral n :: Double) (fromIntegral (n + value))
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'enumerateFromTo_Double
+inspect $ hasNoTypeClassesExcept 'enumerateFromTo_Double [''IP]
 inspect $ 'enumerateFromTo_Double `hasNoType` ''Stream.Step
 inspect $ 'enumerateFromTo_Double `hasNoType` ''Fold.Step
 inspect $ 'enumerateFromTo_Double `hasNoType` ''SPEC
@@ -165,7 +172,7 @@ enumerateFromThenTo_Double value = withDrain $ \n ->
             (fromIntegral (n + value))
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'enumerateFromThenTo_Double
+inspect $ hasNoTypeClassesExcept 'enumerateFromThenTo_Double [''IP]
 inspect $ 'enumerateFromThenTo_Double `hasNoType` ''Stream.Step
 inspect $ 'enumerateFromThenTo_Double `hasNoType` ''Fold.Step
 inspect $ 'enumerateFromThenTo_Double `hasNoType` ''SPEC
@@ -183,7 +190,7 @@ enumerateFromThen_Integer value = withDrain $ \n ->
             (fromIntegral n + 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'enumerateFromThen_Integer
+inspect $ hasNoTypeClassesExcept 'enumerateFromThen_Integer [''IP]
 inspect $ 'enumerateFromThen_Integer `hasNoType` ''Stream.Step
 inspect $ 'enumerateFromThen_Integer `hasNoType` ''Fold.Step
 inspect $ 'enumerateFromThen_Integer `hasNoType` ''SPEC
@@ -195,7 +202,7 @@ enumerateFrom :: Int -> Int -> IO ()
 enumerateFrom count = withDrain (Stream.take count . Stream.enumerateFrom)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'enumerateFrom
+inspect $ hasNoTypeClassesExcept 'enumerateFrom [''IP]
 inspect $ 'enumerateFrom `hasNoType` ''Stream.Step
 inspect $ 'enumerateFrom `hasNoType` ''Fold.Step
 inspect $ 'enumerateFrom `hasNoType` ''SPEC
@@ -208,7 +215,7 @@ enumerateFromThen_Int count = withDrain $ \n ->
     Stream.take count $ Stream.enumerateFromThen n (n + 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'enumerateFromThen_Int
+inspect $ hasNoTypeClassesExcept 'enumerateFromThen_Int [''IP]
 inspect $ 'enumerateFromThen_Int `hasNoType` ''Stream.Step
 inspect $ 'enumerateFromThen_Int `hasNoType` ''Fold.Step
 inspect $ 'enumerateFromThen_Int `hasNoType` ''SPEC
@@ -222,7 +229,7 @@ enumerate count = withDrain $ \n ->
     Stream.take (count + n) Stream.enumerate :: Stream IO Int
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'enumerate
+inspect $ hasNoTypeClassesExcept 'enumerate [''IP]
 inspect $ 'enumerate `hasNoType` ''Stream.Step
 inspect $ 'enumerate `hasNoType` ''Fold.Step
 inspect $ 'enumerate `hasNoType` ''SPEC
@@ -235,7 +242,7 @@ enumerateTo :: Int -> Int -> IO ()
 enumerateTo count = withDrain $ \n -> Stream.enumerateTo (minBound + count + n)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'enumerateTo
+inspect $ hasNoTypeClassesExcept 'enumerateTo [''IP]
 inspect $ 'enumerateTo `hasNoType` ''Stream.Step
 inspect $ 'enumerateTo `hasNoType` ''Fold.Step
 inspect $ 'enumerateTo `hasNoType` ''SPEC
@@ -248,7 +255,7 @@ iterate :: Int -> Int -> IO ()
 iterate count = withDrain (Stream.take count . Stream.iterate (+1))
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'iterate
+inspect $ hasNoTypeClassesExcept 'iterate [''IP]
 inspect $ 'iterate `hasNoType` ''Stream.Step
 inspect $ 'iterate `hasNoType` ''Fold.Step
 inspect $ 'iterate `hasNoType` ''SPEC
@@ -262,7 +269,7 @@ iterateM count =
     withDrain (Stream.take count . Stream.iterateM (return . (+1)) . return)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'iterateM
+inspect $ hasNoTypeClassesExcept 'iterateM [''IP]
 inspect $ 'iterateM `hasNoType` ''Stream.Step
 inspect $ 'iterateM `hasNoType` ''Fold.Step
 inspect $ 'iterateM `hasNoType` ''SPEC
@@ -274,7 +281,7 @@ repeatM :: Int -> Int -> IO ()
 repeatM count = withDrain (Stream.take count . Stream.repeatM . return)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'repeatM
+inspect $ hasNoTypeClassesExcept 'repeatM [''IP]
 inspect $ 'repeatM `hasNoType` ''Stream.Step
 inspect $ 'repeatM `hasNoType` ''Fold.Step
 inspect $ 'repeatM `hasNoType` ''SPEC
@@ -286,7 +293,7 @@ replicateM :: Int -> Int -> IO ()
 replicateM count = withDrain (Stream.replicateM count . return)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'replicateM
+inspect $ hasNoTypeClassesExcept 'replicateM [''IP]
 inspect $ 'replicateM `hasNoType` ''Stream.Step
 inspect $ 'replicateM `hasNoType` ''Fold.Step
 inspect $ 'replicateM `hasNoType` ''SPEC
@@ -299,7 +306,7 @@ fromIndices value =
     withDrain $ \n -> Stream.take value $ Stream.fromIndices (+ n)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'fromIndices
+inspect $ hasNoTypeClassesExcept 'fromIndices [''IP]
 inspect $ 'fromIndices `hasNoType` ''Stream.Step
 inspect $ 'fromIndices `hasNoType` ''Fold.Step
 inspect $ 'fromIndices `hasNoType` ''SPEC
@@ -312,7 +319,7 @@ fromIndicesM value = withDrain $ \n ->
     Stream.take value $ Stream.fromIndicesM (return <$> (+ n))
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'fromIndicesM
+inspect $ hasNoTypeClassesExcept 'fromIndicesM [''IP]
 inspect $ 'fromIndicesM `hasNoType` ''Stream.Step
 inspect $ 'fromIndicesM `hasNoType` ''Fold.Step
 inspect $ 'fromIndicesM `hasNoType` ''SPEC

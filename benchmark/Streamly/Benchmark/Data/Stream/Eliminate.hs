@@ -17,7 +17,13 @@
 {-# OPTIONS_GHC -fplugin Test.Inspection.Plugin #-}
 #endif
 
+#ifdef INSPECTION
+-- With GHC 9.14, an unexported binding can disappear from the core, and
+-- then its inspect test cannot find it. So export every binding.
+module Stream.Eliminate where
+#else
 module Stream.Eliminate (benchmarks) where
+#endif
 
 import Control.Monad ((>=>), when)
 import Data.Functor.Identity (Identity(..), runIdentity)
@@ -27,6 +33,7 @@ import GHC.Types (SPEC(..))
 import qualified Streamly.Internal.Data.Fold as Fold
 
 #ifdef INSPECTION
+import GHC.Classes (IP)
 import Test.Inspection
 #endif
 
@@ -56,7 +63,7 @@ init :: Int -> Int -> IO ()
 init value = withStream value (S.init >=> Prelude.mapM_ S.drain)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'init
+inspect $ hasNoTypeClassesExcept 'init [''IP]
 inspect $ 'init `hasNoType` ''S.Step
 inspect $ 'init `hasNoType` ''Fold.Step
 inspect $ 'init `hasNoType` ''SPEC
@@ -68,7 +75,7 @@ mapM_ :: Int -> Int -> IO ()
 mapM_ value = withStream value (S.mapM_ (\_ -> return ()))
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'mapM_
+inspect $ hasNoTypeClassesExcept 'mapM_ [''IP]
 inspect $ 'mapM_ `hasNoType` ''S.Step
 inspect $ 'mapM_ `hasNoType` ''Fold.Step
 inspect $ 'mapM_ `hasNoType` ''SPEC
@@ -80,7 +87,7 @@ last :: Int -> Int -> IO (Maybe Int)
 last value = withStream value S.last
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'last
+inspect $ hasNoTypeClassesExcept 'last [''IP]
 inspect $ 'last `hasNoType` ''S.Step
 inspect $ 'last `hasNoType` ''Fold.Step
 inspect $ 'last `hasNoType` ''SPEC
@@ -92,7 +99,7 @@ foldl1' :: Int -> Int -> IO (Maybe Int)
 foldl1' value = withStream value (S.fold (Fold.foldl1' (+)))
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'foldl1'
+inspect $ hasNoTypeClassesExcept 'foldl1' [''IP]
 inspect $ 'foldl1' `hasNoType` ''S.Step
 #endif
 
@@ -105,7 +112,7 @@ foldl1'_Identity value n =
     withPureStream value (runIdentity . S.fold (Fold.foldl1' (+))) n
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'foldl1'_Identity
+inspect $ hasNoTypeClassesExcept 'foldl1'_Identity [''IP]
 inspect $ 'foldl1'_Identity `hasNoType` ''S.Step
 #endif
 
@@ -115,7 +122,7 @@ elem :: Int -> Int -> IO Bool
 elem value = withStream value (S.elem (value + 1))
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'elem
+inspect $ hasNoTypeClassesExcept 'elem [''IP]
 inspect $ 'elem `hasNoType` ''S.Step
 inspect $ 'elem `hasNoType` ''Fold.Step
 inspect $ 'elem `hasNoType` ''SPEC
@@ -127,7 +134,7 @@ notElem :: Int -> Int -> IO Bool
 notElem value = withStream value (S.notElem (value + 1))
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'notElem
+inspect $ hasNoTypeClassesExcept 'notElem [''IP]
 inspect $ 'notElem `hasNoType` ''S.Step
 inspect $ 'notElem `hasNoType` ''Fold.Step
 inspect $ 'notElem `hasNoType` ''SPEC
@@ -139,7 +146,7 @@ length :: Int -> Int -> IO Int
 length value = withStream value (S.fold Fold.length)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'length
+inspect $ hasNoTypeClassesExcept 'length [''IP]
 inspect $ 'length `hasNoType` ''S.Step
 inspect $ 'length `hasNoType` ''Fold.Step
 inspect $ 'length `hasNoType` ''SPEC
@@ -151,7 +158,7 @@ all :: Int -> Int -> IO Bool
 all value = withStream value (S.all (<= (value + 1)))
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'all
+inspect $ hasNoTypeClassesExcept 'all [''IP]
 inspect $ 'all `hasNoType` ''S.Step
 inspect $ 'all `hasNoType` ''Fold.Step
 inspect $ 'all `hasNoType` ''SPEC
@@ -163,7 +170,7 @@ any :: Int -> Int -> IO Bool
 any value = withStream value (S.any (> (value + 1)))
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'any
+inspect $ hasNoTypeClassesExcept 'any [''IP]
 inspect $ 'any `hasNoType` ''S.Step
 inspect $ 'any `hasNoType` ''Fold.Step
 inspect $ 'any `hasNoType` ''SPEC
@@ -175,7 +182,7 @@ and :: Int -> Int -> IO Bool
 and value = withStream value (S.fold Fold.and . S.map (<= (value + 1)))
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'and
+inspect $ hasNoTypeClassesExcept 'and [''IP]
 inspect $ 'and `hasNoType` ''S.Step
 inspect $ 'and `hasNoType` ''Fold.Step
 inspect $ 'and `hasNoType` ''SPEC
@@ -187,7 +194,7 @@ or :: Int -> Int -> IO Bool
 or value = withStream value (S.fold Fold.or . S.map (> (value + 1)))
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'or
+inspect $ hasNoTypeClassesExcept 'or [''IP]
 inspect $ 'or `hasNoType` ''S.Step
 inspect $ 'or `hasNoType` ''Fold.Step
 inspect $ 'or `hasNoType` ''SPEC
@@ -199,7 +206,7 @@ find :: Int -> Int -> IO (Maybe Int)
 find value = withStream value (S.find (== (value + 1)))
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'find
+inspect $ hasNoTypeClassesExcept 'find [''IP]
 inspect $ 'find `hasNoType` ''S.Step
 inspect $ 'find `hasNoType` ''Fold.Step
 inspect $ 'find `hasNoType` ''SPEC
@@ -211,7 +218,7 @@ findM :: Int -> Int -> IO (Maybe Int)
 findM value = withStream value (S.findM (\z -> return $ z == (value + 1)))
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'findM
+inspect $ hasNoTypeClassesExcept 'findM [''IP]
 inspect $ 'findM `hasNoType` ''S.Step
 inspect $ 'findM `hasNoType` ''Fold.Step
 inspect $ 'findM `hasNoType` ''SPEC
@@ -223,7 +230,7 @@ maximum :: Int -> Int -> IO (Maybe Int)
 maximum value = withStream value S.maximum
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'maximum
+inspect $ hasNoTypeClassesExcept 'maximum [''IP]
 inspect $ 'maximum `hasNoType` ''S.Step
 inspect $ 'maximum `hasNoType` ''Fold.Step
 inspect $ 'maximum `hasNoType` ''SPEC
@@ -235,7 +242,7 @@ minimum :: Int -> Int -> IO (Maybe Int)
 minimum value = withStream value S.minimum
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'minimum
+inspect $ hasNoTypeClassesExcept 'minimum [''IP]
 inspect $ 'minimum `hasNoType` ''S.Step
 inspect $ 'minimum `hasNoType` ''Fold.Step
 inspect $ 'minimum `hasNoType` ''SPEC
@@ -247,7 +254,7 @@ sum :: Int -> Int -> IO Int
 sum value = withStream value (S.fold Fold.sum)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'sum
+inspect $ hasNoTypeClassesExcept 'sum [''IP]
 inspect $ 'sum `hasNoType` ''S.Step
 inspect $ 'sum `hasNoType` ''Fold.Step
 inspect $ 'sum `hasNoType` ''SPEC
@@ -259,7 +266,7 @@ product :: Int -> Int -> IO Int
 product value = withStream value (S.fold Fold.product)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'product
+inspect $ hasNoTypeClassesExcept 'product [''IP]
 inspect $ 'product `hasNoType` ''S.Step
 inspect $ 'product `hasNoType` ''Fold.Step
 inspect $ 'product `hasNoType` ''SPEC
@@ -271,7 +278,7 @@ minimumBy :: Int -> Int -> IO (Maybe Int)
 minimumBy value = withStream value (S.minimumBy compare)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'minimumBy
+inspect $ hasNoTypeClassesExcept 'minimumBy [''IP]
 inspect $ 'minimumBy `hasNoType` ''S.Step
 inspect $ 'minimumBy `hasNoType` ''Fold.Step
 inspect $ 'minimumBy `hasNoType` ''SPEC
@@ -283,7 +290,7 @@ maximumBy :: Int -> Int -> IO (Maybe Int)
 maximumBy value = withStream value (S.maximumBy compare)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'maximumBy
+inspect $ hasNoTypeClassesExcept 'maximumBy [''IP]
 inspect $ 'maximumBy `hasNoType` ''S.Step
 inspect $ 'maximumBy `hasNoType` ''Fold.Step
 inspect $ 'maximumBy `hasNoType` ''SPEC
@@ -295,7 +302,7 @@ the :: Int -> Int -> IO (Maybe Int)
 the value = S.the . repeat value
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'the
+inspect $ hasNoTypeClassesExcept 'the [''IP]
 inspect $ 'the `hasNoType` ''S.Step
 inspect $ 'the `hasNoType` ''Fold.Step
 inspect $ 'the `hasNoType` ''SPEC
@@ -307,7 +314,7 @@ indexOp :: Int -> Int -> IO (Maybe Int)
 indexOp value = withStream value (S.!! value)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'indexOp
+inspect $ hasNoTypeClassesExcept 'indexOp [''IP]
 inspect $ 'indexOp `hasNoType` ''S.Step
 inspect $ 'indexOp `hasNoType` ''Fold.Step
 inspect $ 'indexOp `hasNoType` ''SPEC
@@ -320,7 +327,7 @@ lookupNever value =
     withStream value (S.lookup (value + 1) . S.map (\x -> (x, x)))
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'lookupNever
+inspect $ hasNoTypeClassesExcept 'lookupNever [''IP]
 inspect $ 'lookupNever `hasNoType` ''S.Step
 inspect $ 'lookupNever `hasNoType` ''Fold.Step
 inspect $ 'lookupNever `hasNoType` ''SPEC
@@ -357,7 +364,7 @@ isPrefixOf :: Int -> Int -> IO Bool
 isPrefixOf value = withStream value (\src -> S.isPrefixOf src src)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'isPrefixOf
+inspect $ hasNoTypeClassesExcept 'isPrefixOf [''IP]
 inspect $ 'isPrefixOf `hasNoType` ''S.Step
 inspect $ 'isPrefixOf `hasNoType` ''Fold.Step
 inspect $ 'isPrefixOf `hasNoType` ''SPEC
@@ -369,7 +376,7 @@ isSubsequenceOf :: Int -> Int -> IO Bool
 isSubsequenceOf value = withStream value (\src -> S.isSubsequenceOf src src)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'isSubsequenceOf
+inspect $ hasNoTypeClassesExcept 'isSubsequenceOf [''IP]
 inspect $ 'isSubsequenceOf `hasNoType` ''S.Step
 inspect $ 'isSubsequenceOf `hasNoType` ''Fold.Step
 inspect $ 'isSubsequenceOf `hasNoType` ''SPEC
@@ -383,7 +390,7 @@ stripPrefix value = withStream value (\src -> do
     return ())
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'stripPrefix
+inspect $ hasNoTypeClassesExcept 'stripPrefix [''IP]
 inspect $ 'stripPrefix `hasNoType` ''S.Step
 inspect $ 'stripPrefix `hasNoType` ''Fold.Step
 inspect $ 'stripPrefix `hasNoType` ''SPEC

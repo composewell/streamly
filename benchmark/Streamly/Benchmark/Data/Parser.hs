@@ -31,12 +31,12 @@ import qualified Streamly.Data.Stream as Stream
 import Test.Tasty.Bench hiding (env)
 import Streamly.Benchmark.Common
 import Streamly.Benchmark.Common.Handle
-import Streamly.Benchmark.Data.Parser.Alternative as Alternative
-import Streamly.Benchmark.Data.Parser.Applicative as Applicative
-import Streamly.Benchmark.Data.Parser.Monad as Monad
-import Streamly.Benchmark.Data.Parser.Sequence as Sequence
-import Streamly.Benchmark.Data.Parser.Interleave as Interleave
-import Streamly.Benchmark.Data.Parser.Groups as Groups
+import qualified Streamly.Benchmark.Data.Parser.Alternative as Alternative
+import qualified Streamly.Benchmark.Data.Parser.Applicative as Applicative
+import qualified Streamly.Benchmark.Data.Parser.Monad as Monad
+import qualified Streamly.Benchmark.Data.Parser.Sequence as Sequence
+import qualified Streamly.Benchmark.Data.Parser.Interleave as Interleave
+import qualified Streamly.Benchmark.Data.Parser.Groups as Groups
 
 moduleName :: String
 moduleName = "Data.Parser"

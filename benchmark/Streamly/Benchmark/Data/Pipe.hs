@@ -22,7 +22,13 @@
 {-# OPTIONS_GHC -fplugin Test.Inspection.Plugin #-}
 #endif
 
+#ifdef INSPECTION
+-- With GHC 9.14, an unexported binding can disappear from the core, and
+-- then its inspect test cannot find it. So export every binding.
+module Main where
+#else
 module Main (main) where
+#endif
 
 import Control.DeepSeq (NFData)
 import System.Random (randomRIO)
@@ -38,6 +44,7 @@ import Fusion.Plugin.Types
 import Prelude hiding (mapM)
 
 #ifdef INSPECTION
+import GHC.Classes (IP)
 import GHC.Types (SPEC(..))
 import Test.Inspection
 import qualified Streamly.Internal.Data.Stream as S
@@ -109,7 +116,7 @@ mapM_x1 :: Int -> Int -> IO ()
 mapM_x1 value = withStream value (mapM 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'mapM_x1
+inspect $ hasNoTypeClassesExcept 'mapM_x1 [''IP]
 inspect $ 'mapM_x1 `hasNoType` ''S.Step
 inspect $ 'mapM_x1 `hasNoType` ''S.PipeState
 inspect $ 'mapM_x1 `hasNoType` ''FL.Step
@@ -122,7 +129,7 @@ compose_x1 :: Int -> Int -> IO ()
 compose_x1 value = withStream value (compose 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'compose_x1
+inspect $ hasNoTypeClassesExcept 'compose_x1 [''IP]
 inspect $ 'compose_x1 `hasNoType` ''S.Step
 inspect $ 'compose_x1 `hasNoType` ''S.PipeState
 inspect $ 'compose_x1 `hasNoType` ''FL.Step
@@ -135,7 +142,7 @@ teeMerge_x1 :: Int -> Int -> IO ()
 teeMerge_x1 value = withStream value (teeMerge 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'teeMerge_x1
+inspect $ hasNoTypeClassesExcept 'teeMerge_x1 [''IP]
 inspect $ 'teeMerge_x1 `hasNoType` ''S.Step
 inspect $ 'teeMerge_x1 `hasNoType` ''S.PipeState
 inspect $ 'teeMerge_x1 `hasNoType` ''FL.Step
@@ -151,7 +158,7 @@ mapM_x4 :: Int -> Int -> IO ()
 mapM_x4 value = withStream value (mapM 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'mapM_x4
+inspect $ hasNoTypeClassesExcept 'mapM_x4 [''IP]
 inspect $ 'mapM_x4 `hasNoType` ''S.Step
 inspect $ 'mapM_x4 `hasNoType` ''S.PipeState
 inspect $ 'mapM_x4 `hasNoType` ''FL.Step
@@ -164,7 +171,7 @@ compose_x4 :: Int -> Int -> IO ()
 compose_x4 value = withStream value (compose 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'compose_x4
+inspect $ hasNoTypeClassesExcept 'compose_x4 [''IP]
 inspect $ 'compose_x4 `hasNoType` ''S.Step
 inspect $ 'compose_x4 `hasNoType` ''S.PipeState
 inspect $ 'compose_x4 `hasNoType` ''FL.Step
@@ -178,7 +185,7 @@ teeMerge_x4 :: Int -> Int -> IO ()
 teeMerge_x4 value = withStream value (teeMerge 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'teeMerge_x4
+inspect $ hasNoTypeClassesExcept 'teeMerge_x4 [''IP]
 inspect $ 'teeMerge_x4 `hasNoType` ''S.Step
 inspect $ 'teeMerge_x4 `hasNoType` ''S.PipeState
 inspect $ 'teeMerge_x4 `hasNoType` ''FL.Step

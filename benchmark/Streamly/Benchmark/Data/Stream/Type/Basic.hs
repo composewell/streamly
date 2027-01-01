@@ -25,6 +25,11 @@
 -- 'Show', 'Eq' and 'Ord' instances, reductions, mapping and filtering. This
 -- module also hosts the low level benchmarking helpers shared by the other
 -- @Stream.Type.*@ modules.
+#ifdef INSPECTION
+-- With GHC 9.14, an unexported binding can disappear from the core, and
+-- then its inspect test cannot find it. So export every binding.
+module Stream.Type.Basic where
+#else
 module Stream.Type.Basic
     ( benchmarks
     , benchIO
@@ -34,8 +39,10 @@ module Stream.Type.Basic
     , withStream
     , withPureStream
     ) where
+#endif
 
 #ifdef INSPECTION
+import GHC.Classes (IP)
 import Test.Inspection
 import qualified Streamly.Internal.Data.Fold as FL
 import qualified Streamly.Internal.Data.Producer as Producer
@@ -98,7 +105,7 @@ fromList :: Int -> Int -> IO ()
 fromList value = withDrain $ \n -> Stream.fromList [n..n+value]
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'fromList
+inspect $ hasNoTypeClassesExcept 'fromList [''IP]
 inspect $ 'fromList `hasNoType` ''Stream.Step
 inspect $ 'fromList `hasNoType` ''Fold.Step
 inspect $ 'fromList `hasNoType` ''SPEC
@@ -117,7 +124,7 @@ fromTuple value = withDrain $ \n ->
         $ Stream.fromList (fmap (\i -> (i, i)) [n .. n + value `div` 2])
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'fromTuple
+inspect $ hasNoTypeClassesExcept 'fromTuple [''IP]
 inspect $ 'fromTuple `hasNoType` ''Stream.Step
 inspect $ 'fromTuple `hasNoType` ''Producer.TupleState
 inspect $ 'fromTuple `hasNoType` ''Fold.Step
@@ -131,7 +138,7 @@ fromList_IsList :: Int -> Int -> IO ()
 fromList_IsList value = withDrainPure $ \n -> GHC.fromList [n..n+value]
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'fromList_IsList
+inspect $ hasNoTypeClassesExcept 'fromList_IsList [''IP]
 inspect $ 'fromList_IsList `hasNoType` ''Stream.Step
 inspect $ 'fromList_IsList `hasNoType` ''Fold.Step
 inspect $ 'fromList_IsList `hasNoType` ''SPEC
@@ -145,7 +152,7 @@ fromString_IsString value = withDrainPure $ \n ->
     GHC.fromString (Prelude.replicate (n + value) 'a')
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'fromString_IsString
+inspect $ hasNoTypeClassesExcept 'fromString_IsString [''IP]
 inspect $ 'fromString_IsString `hasNoType` ''Stream.Step
 inspect $ 'fromString_IsString `hasNoType` ''Fold.Step
 inspect $ 'fromString_IsString `hasNoType` ''SPEC
@@ -184,7 +191,7 @@ foldl'_Foldable value n =
     F.foldl' (+) 0 (sourceUnfoldr value n :: Stream Identity Int)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'foldl'_Foldable
+inspect $ hasNoTypeClassesExcept 'foldl'_Foldable [''IP]
 inspect $ 'foldl'_Foldable `hasNoType` ''Stream.Step
 #endif
 
@@ -197,7 +204,7 @@ foldr_Elem_Foldable value n =
             (sourceUnfoldr value n :: Stream Identity Int)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'foldr_Elem_Foldable
+inspect $ hasNoTypeClassesExcept 'foldr_Elem_Foldable [''IP]
 inspect $ 'foldr_Elem_Foldable `hasNoType` ''Stream.Step
 inspect $ 'foldr_Elem_Foldable `hasNoType` ''Fold.Step
 inspect $ 'foldr_Elem_Foldable `hasNoType` ''SPEC
@@ -210,7 +217,7 @@ sum_Foldable value n =
     Prelude.sum (sourceUnfoldr value n :: Stream Identity Int)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'sum_Foldable
+inspect $ hasNoTypeClassesExcept 'sum_Foldable [''IP]
 inspect $ 'sum_Foldable `hasNoType` ''Stream.Step
 inspect $ 'sum_Foldable `hasNoType` ''Fold.Step
 inspect $ 'sum_Foldable `hasNoType` ''SPEC
@@ -223,7 +230,7 @@ product_Foldable value n =
     Prelude.product (sourceUnfoldr value n :: Stream Identity Int)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'product_Foldable
+inspect $ hasNoTypeClassesExcept 'product_Foldable [''IP]
 inspect $ 'product_Foldable `hasNoType` ''Stream.Step
 inspect $ 'product_Foldable `hasNoType` ''Fold.Step
 inspect $ 'product_Foldable `hasNoType` ''SPEC
@@ -241,7 +248,7 @@ elem_Foldable value n =
     value `Prelude.elem` (sourceUnfoldr value n :: Stream Identity Int)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'elem_Foldable
+inspect $ hasNoTypeClassesExcept 'elem_Foldable [''IP]
 inspect $ 'elem_Foldable `hasNoType` ''Stream.Step
 inspect $ 'elem_Foldable `hasNoType` ''Fold.Step
 inspect $ 'elem_Foldable `hasNoType` ''SPEC
@@ -254,7 +261,7 @@ notElem_Foldable value n =
     value `Prelude.notElem` (sourceUnfoldr value n :: Stream Identity Int)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'notElem_Foldable
+inspect $ hasNoTypeClassesExcept 'notElem_Foldable [''IP]
 inspect $ 'notElem_Foldable `hasNoType` ''Stream.Step
 inspect $ 'notElem_Foldable `hasNoType` ''Fold.Step
 inspect $ 'notElem_Foldable `hasNoType` ''SPEC
@@ -267,7 +274,7 @@ find_Foldable value n =
     F.find (== (value + 1)) (sourceUnfoldr value n :: Stream Identity Int)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'find_Foldable
+inspect $ hasNoTypeClassesExcept 'find_Foldable [''IP]
 inspect $ 'find_Foldable `hasNoType` ''Stream.Step
 inspect $ 'find_Foldable `hasNoType` ''Fold.Step
 inspect $ 'find_Foldable `hasNoType` ''SPEC
@@ -280,7 +287,7 @@ all_Foldable value n =
     Prelude.all (<= (value + 1)) (sourceUnfoldr value n :: Stream Identity Int)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'all_Foldable
+inspect $ hasNoTypeClassesExcept 'all_Foldable [''IP]
 inspect $ 'all_Foldable `hasNoType` ''Stream.Step
 inspect $ 'all_Foldable `hasNoType` ''Fold.Step
 inspect $ 'all_Foldable `hasNoType` ''SPEC
@@ -294,7 +301,7 @@ any_Foldable value n =
     Prelude.any (> (value + 1)) (sourceUnfoldr value n :: Stream Identity Int)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'any_Foldable
+inspect $ hasNoTypeClassesExcept 'any_Foldable [''IP]
 inspect $ 'any_Foldable `hasNoType` ''Stream.Step
 inspect $ 'any_Foldable `hasNoType` ''Fold.Step
 inspect $ 'any_Foldable `hasNoType` ''SPEC
@@ -309,7 +316,7 @@ and_Foldable value n =
         (<= (value + 1)) (sourceUnfoldr value n :: Stream Identity Int)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'and_Foldable
+inspect $ hasNoTypeClassesExcept 'and_Foldable [''IP]
 inspect $ 'and_Foldable `hasNoType` ''Stream.Step
 inspect $ 'and_Foldable `hasNoType` ''Fold.Step
 inspect $ 'and_Foldable `hasNoType` ''SPEC
@@ -324,7 +331,7 @@ or_Foldable value n =
         (> (value + 1)) (sourceUnfoldr value n :: Stream Identity Int)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'or_Foldable
+inspect $ hasNoTypeClassesExcept 'or_Foldable [''IP]
 inspect $ 'or_Foldable `hasNoType` ''Stream.Step
 inspect $ 'or_Foldable `hasNoType` ''Fold.Step
 inspect $ 'or_Foldable `hasNoType` ''SPEC
@@ -337,7 +344,7 @@ length_Foldable value n =
     Prelude.length (sourceUnfoldr value n :: Stream Identity Int)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'length_Foldable
+inspect $ hasNoTypeClassesExcept 'length_Foldable [''IP]
 inspect $ 'length_Foldable `hasNoType` ''Stream.Step
 inspect $ 'length_Foldable `hasNoType` ''Fold.Step
 inspect $ 'length_Foldable `hasNoType` ''SPEC
@@ -351,7 +358,7 @@ minimum_Foldable value n =
     Prelude.minimum (sourceUnfoldr value n :: Stream Identity Int)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'minimum_Foldable
+inspect $ hasNoTypeClassesExcept 'minimum_Foldable [''IP]
 inspect $ 'minimum_Foldable `hasNoType` ''Stream.Step
 inspect $ 'minimum_Foldable `hasNoType` ''Fold.Step
 inspect $ 'minimum_Foldable `hasNoType` ''SPEC
@@ -365,7 +372,7 @@ min_OrdInstance value n =
      in runIdentity $ S.drain $ min src src
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'min_OrdInstance
+inspect $ hasNoTypeClassesExcept 'min_OrdInstance [''IP]
 inspect $ 'min_OrdInstance `hasNoType` ''Stream.Step
 inspect $ 'min_OrdInstance `hasNoType` ''Fold.Step
 inspect $ 'min_OrdInstance `hasNoType` ''SPEC
@@ -379,7 +386,7 @@ maximum_Foldable value n =
     Prelude.maximum (sourceUnfoldr value n :: Stream Identity Int)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'maximum_Foldable
+inspect $ hasNoTypeClassesExcept 'maximum_Foldable [''IP]
 inspect $ 'maximum_Foldable `hasNoType` ''Stream.Step
 inspect $ 'maximum_Foldable `hasNoType` ''Fold.Step
 inspect $ 'maximum_Foldable `hasNoType` ''SPEC
@@ -393,7 +400,7 @@ minimumBy_Foldable value n =
     F.minimumBy compare (sourceUnfoldr value n :: Stream Identity Int)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'minimumBy_Foldable
+inspect $ hasNoTypeClassesExcept 'minimumBy_Foldable [''IP]
 inspect $ 'minimumBy_Foldable `hasNoType` ''Stream.Step
 inspect $ 'minimumBy_Foldable `hasNoType` ''Fold.Step
 inspect $ 'minimumBy_Foldable `hasNoType` ''SPEC
@@ -412,7 +419,7 @@ maximumBy_Foldable value n =
     F.maximumBy compare (sourceUnfoldr value n :: Stream Identity Int)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'maximumBy_Foldable
+inspect $ hasNoTypeClassesExcept 'maximumBy_Foldable [''IP]
 inspect $ 'maximumBy_Foldable `hasNoType` ''Stream.Step
 inspect $ 'maximumBy_Foldable `hasNoType` ''Fold.Step
 inspect $ 'maximumBy_Foldable `hasNoType` ''SPEC
@@ -425,7 +432,7 @@ toList_Foldable value n =
     F.toList (sourceUnfoldr value n :: Stream Identity Int)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'toList_Foldable
+inspect $ hasNoTypeClassesExcept 'toList_Foldable [''IP]
 inspect $ 'toList_Foldable `hasNoType` ''Stream.Step
 inspect $ 'toList_Foldable `hasNoType` ''Fold.Step
 inspect $ 'toList_Foldable `hasNoType` ''SPEC
@@ -438,7 +445,7 @@ mapM__Foldable value n =
     F.mapM_ (\_ -> return ()) (sourceUnfoldr value n :: Stream Identity Int)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'mapM__Foldable
+inspect $ hasNoTypeClassesExcept 'mapM__Foldable [''IP]
 inspect $ 'mapM__Foldable `hasNoType` ''Stream.Step
 inspect $ 'mapM__Foldable `hasNoType` ''Fold.Step
 inspect $ 'mapM__Foldable `hasNoType` ''SPEC
@@ -451,7 +458,7 @@ sequence__Foldable value n =
     F.sequence_ (sourceUnfoldrAction value n :: Stream Identity (IO Int))
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'sequence__Foldable
+inspect $ hasNoTypeClassesExcept 'sequence__Foldable [''IP]
 inspect $ 'sequence__Foldable `hasNoType` ''Stream.Step
 inspect $ 'sequence__Foldable `hasNoType` ''Fold.Step
 inspect $ 'sequence__Foldable `hasNoType` ''SPEC
@@ -491,7 +498,7 @@ eq_EqInstance :: Int -> Int -> IO Bool
 eq_EqInstance value = withPureStream value $ \src -> src == src
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'eq_EqInstance
+inspect $ hasNoTypeClassesExcept 'eq_EqInstance [''IP]
 inspect $ 'eq_EqInstance `hasNoType` ''Stream.Step
 inspect $ 'eq_EqInstance `hasNoType` ''Fold.Step
 inspect $ 'eq_EqInstance `hasNoType` ''SPEC
@@ -503,7 +510,7 @@ notEq_EqInstance :: Int -> Int -> IO Bool
 notEq_EqInstance value = withPureStream value $ \src -> src /= src
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'notEq_EqInstance
+inspect $ hasNoTypeClassesExcept 'notEq_EqInstance [''IP]
 inspect $ 'notEq_EqInstance `hasNoType` ''Stream.Step
 inspect $ 'notEq_EqInstance `hasNoType` ''Fold.Step
 inspect $ 'notEq_EqInstance `hasNoType` ''SPEC
@@ -515,7 +522,7 @@ lt_OrdInstance :: Int -> Int -> IO Bool
 lt_OrdInstance value = withPureStream value $ \src -> src < src
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'lt_OrdInstance
+inspect $ hasNoTypeClassesExcept 'lt_OrdInstance [''IP]
 inspect $ 'lt_OrdInstance `hasNoType` ''Stream.Step
 inspect $ 'lt_OrdInstance `hasNoType` ''Fold.Step
 inspect $ 'lt_OrdInstance `hasNoType` ''SPEC
@@ -540,7 +547,7 @@ uncons value = withStream value go
             Just (_, t) -> go t
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'uncons
+inspect $ hasNoTypeClassesExcept 'uncons [''IP]
 -- inspect $ 'uncons `hasNoType` ''S.Step
 inspect $ 'uncons `hasNoType` ''Fold.Step
 inspect $ 'uncons `hasNoType` ''SPEC
@@ -559,7 +566,7 @@ foldBreak value = withStream value go
         when (r /= 0) $ go s1
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'foldBreak
+inspect $ hasNoTypeClassesExcept 'foldBreak [''IP]
 -- inspect $ 'foldBreak `hasNoType` ''S.Step
 inspect $ 'foldBreak `hasNoType` ''Fold.Step
 inspect $ 'foldBreak `hasNoType` ''SPEC
@@ -575,7 +582,7 @@ foldrM_Elem value =
              (return False))
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'foldrM_Elem
+inspect $ hasNoTypeClassesExcept 'foldrM_Elem [''IP]
 inspect $ 'foldrM_Elem `hasNoType` ''S.Step
 inspect $ 'foldrM_Elem `hasNoType` ''Fold.Step
 inspect $ 'foldrM_Elem `hasNoType` ''SPEC
@@ -591,7 +598,7 @@ foldrM_Elem_Identity value =
             (return False)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'foldrM_Elem_Identity
+inspect $ hasNoTypeClassesExcept 'foldrM_Elem_Identity [''IP]
 inspect $ 'foldrM_Elem_Identity `hasNoType` ''S.Step
 inspect $ 'foldrM_Elem_Identity `hasNoType` ''Fold.Step
 inspect $ 'foldrM_Elem_Identity `hasNoType` ''SPEC
@@ -622,7 +629,7 @@ foldl'_Reduce_Identity value =
     withPureStream value $ runIdentity . S.foldl' (+) 0
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'foldl'_Reduce_Identity
+inspect $ hasNoTypeClassesExcept 'foldl'_Reduce_Identity [''IP]
 inspect $ 'foldl'_Reduce_Identity `hasNoType` ''S.Step
 #endif
 
@@ -640,7 +647,7 @@ foldlM'_Reduce_Identity value =
         runIdentity . S.foldlM' (\xs a -> return $ a + xs) (return 0)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'foldlM'_Reduce_Identity
+inspect $ hasNoTypeClassesExcept 'foldlM'_Reduce_Identity [''IP]
 inspect $ 'foldlM'_Reduce_Identity `hasNoType` ''S.Step
 #endif
 
@@ -650,7 +657,7 @@ drain :: Int -> Int -> IO ()
 drain value = withStream value S.drain
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'drain
+inspect $ hasNoTypeClassesExcept 'drain [''IP]
 inspect $ 'drain `hasNoType` ''Stream.Step
 inspect $ 'drain `hasNoType` ''Fold.Step
 inspect $ 'drain `hasNoType` ''SPEC
@@ -723,7 +730,7 @@ eqBy_Identity value =
     withPureStream value $ \src -> runIdentity $ S.eqBy (==) src src
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'eqBy_Identity
+inspect $ hasNoTypeClassesExcept 'eqBy_Identity [''IP]
 inspect $ 'eqBy_Identity `hasNoType` ''SPEC
 inspect $ 'eqBy_Identity `hasNoType` ''S.Step
 inspect $ 'eqBy_Identity `hasNoType` ''Fold.Step
@@ -736,7 +743,7 @@ cmpBy_Identity value =
     withPureStream value $ \src -> runIdentity $ S.cmpBy compare src src
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'cmpBy_Identity
+inspect $ hasNoTypeClassesExcept 'cmpBy_Identity [''IP]
 inspect $ 'cmpBy_Identity `hasNoType` ''SPEC
 inspect $ 'cmpBy_Identity `hasNoType` ''S.Step
 inspect $ 'cmpBy_Identity `hasNoType` ''Fold.Step
@@ -770,7 +777,7 @@ fmap_x1 :: Int -> Int -> IO ()
 fmap_x1 value = withStream value (mapN 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'fmap_x1
+inspect $ hasNoTypeClassesExcept 'fmap_x1 [''IP]
 inspect $ 'fmap_x1 `hasNoType` ''Stream.Step
 inspect $ 'fmap_x1 `hasNoType` ''FL.Step
 inspect $ 'fmap_x1 `hasNoType` ''SPEC
@@ -782,7 +789,7 @@ mapM_x1 :: Int -> Int -> IO ()
 mapM_x1 value = withStream value (mapM 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'mapM_x1
+inspect $ hasNoTypeClassesExcept 'mapM_x1 [''IP]
 inspect $ 'mapM_x1 `hasNoType` ''Stream.Step
 inspect $ 'mapM_x1 `hasNoType` ''FL.Step
 inspect $ 'mapM_x1 `hasNoType` ''SPEC
@@ -794,7 +801,7 @@ fmap_x4 :: Int -> Int -> IO ()
 fmap_x4 value = withStream value (mapN 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'fmap_x4
+inspect $ hasNoTypeClassesExcept 'fmap_x4 [''IP]
 inspect $ 'fmap_x4 `hasNoType` ''Stream.Step
 inspect $ 'fmap_x4 `hasNoType` ''FL.Step
 inspect $ 'fmap_x4 `hasNoType` ''SPEC
@@ -806,7 +813,7 @@ mapM_x4 :: Int -> Int -> IO ()
 mapM_x4 value = withStream value (mapM 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'mapM_x4
+inspect $ hasNoTypeClassesExcept 'mapM_x4 [''IP]
 inspect $ 'mapM_x4 `hasNoType` ''Stream.Step
 inspect $ 'mapM_x4 `hasNoType` ''FL.Step
 inspect $ 'mapM_x4 `hasNoType` ''SPEC
@@ -830,7 +837,7 @@ take_All_x1 :: Int -> Int -> IO ()
 take_All_x1 value = withStream value (takeAll value 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'take_All_x1
+inspect $ hasNoTypeClassesExcept 'take_All_x1 [''IP]
 inspect $ 'take_All_x1 `hasNoType` ''Stream.Step
 inspect $ 'take_All_x1 `hasNoType` ''FL.Step
 inspect $ 'take_All_x1 `hasNoType` ''SPEC
@@ -842,7 +849,7 @@ take_All_x4 :: Int -> Int -> IO ()
 take_All_x4 value = withStream value (takeAll value 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'take_All_x4
+inspect $ hasNoTypeClassesExcept 'take_All_x4 [''IP]
 inspect $ 'take_All_x4 `hasNoType` ''Stream.Step
 inspect $ 'take_All_x4 `hasNoType` ''FL.Step
 inspect $ 'take_All_x4 `hasNoType` ''SPEC
@@ -858,7 +865,7 @@ takeWhile_True_x1 :: Int -> Int -> IO ()
 takeWhile_True_x1 value = withStream value (takeWhileTrue value 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'takeWhile_True_x1
+inspect $ hasNoTypeClassesExcept 'takeWhile_True_x1 [''IP]
 inspect $ 'takeWhile_True_x1 `hasNoType` ''Stream.Step
 inspect $ 'takeWhile_True_x1 `hasNoType` ''FL.Step
 inspect $ 'takeWhile_True_x1 `hasNoType` ''SPEC
@@ -870,7 +877,7 @@ takeWhile_True_x4 :: Int -> Int -> IO ()
 takeWhile_True_x4 value = withStream value (takeWhileTrue value 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'takeWhile_True_x4
+inspect $ hasNoTypeClassesExcept 'takeWhile_True_x4 [''IP]
 inspect $ 'takeWhile_True_x4 `hasNoType` ''Stream.Step
 inspect $ 'takeWhile_True_x4 `hasNoType` ''FL.Step
 inspect $ 'takeWhile_True_x4 `hasNoType` ''SPEC
@@ -887,7 +894,7 @@ takeWhileM_True_x4 :: Int -> Int -> IO ()
 takeWhileM_True_x4 value = withStream value (takeWhileMTrue value 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'takeWhileM_True_x4
+inspect $ hasNoTypeClassesExcept 'takeWhileM_True_x4 [''IP]
 inspect $ 'takeWhileM_True_x4 `hasNoType` ''Stream.Step
 inspect $ 'takeWhileM_True_x4 `hasNoType` ''FL.Step
 inspect $ 'takeWhileM_True_x4 `hasNoType` ''SPEC

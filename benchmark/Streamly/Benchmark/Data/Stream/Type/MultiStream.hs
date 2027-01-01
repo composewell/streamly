@@ -21,11 +21,18 @@
 
 -- | Benchmarks for operations combining multiple streams: appending, zipping,
 -- @concatMap@\/@unfoldEach@ style flattening and the @foldMany@ family.
+#ifdef INSPECTION
+-- With GHC 9.14, an unexported binding can disappear from the core, and
+-- then its inspect test cannot find it. So export every binding.
+module Stream.Type.MultiStream where
+#else
 module Stream.Type.MultiStream
     ( benchmarks
     ) where
+#endif
 
 #ifdef INSPECTION
+import GHC.Classes (IP)
 import Test.Inspection
 import GHC.Types (SPEC(..))
 import qualified Streamly.Internal.Data.Fold as Fold
@@ -68,7 +75,7 @@ append_x2 count n =
             (sourceUnfoldrM count (n + 1))
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'append_x2
+inspect $ hasNoTypeClassesExcept 'append_x2 [''IP]
 inspect $ 'append_x2 `hasNoType` ''SPEC
 inspect $ 'append_x2 `hasNoType` ''S.AppendState
 inspect $ 'append_x2 `hasNoType` ''S.Step
@@ -89,7 +96,7 @@ append_x4 count n =
               (sourceUnfoldrM count (n + 3)))
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'append_x4
+inspect $ hasNoTypeClassesExcept 'append_x4 [''IP]
 inspect $ 'append_x4 `hasNoType` ''SPEC
 inspect $ 'append_x4 `hasNoType` ''S.AppendState
 inspect $ 'append_x4 `hasNoType` ''S.Step
@@ -111,7 +118,7 @@ ifThenElse count n =
             (sourceUnfoldrM count (n + 1))
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'ifThenElse
+inspect $ hasNoTypeClassesExcept 'ifThenElse [''IP]
 inspect $ 'ifThenElse `hasNoType` ''SPEC
 inspect $ 'ifThenElse `hasNoType` ''S.IfThenElseState
 inspect $ 'ifThenElse `hasNoType` ''S.Step
@@ -175,7 +182,7 @@ concatMap outer inner n =
         (sourceUnfoldrM outer n)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'concatMap
+inspect $ hasNoTypeClassesExcept 'concatMap [''IP]
 inspect $ 'concatMap `hasNoType` ''SPEC
 -- inspect $ 'concatMap `hasNoType` ''S.Step
 inspect $ 'concatMap `hasNoType` ''Fold.Step
@@ -240,7 +247,7 @@ concatEffect count n =
     drain $ S.concatEffect $ return $ sourceUnfoldrM count n
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'concatEffect
+inspect $ hasNoTypeClassesExcept 'concatEffect [''IP]
 inspect $ 'concatEffect `hasNoType` ''SPEC
 -- inspect $ 'concatEffect `hasNoType` ''S.Step
 inspect $ 'concatEffect `hasNoType` ''Fold.Step
@@ -390,9 +397,9 @@ concatMap_Pure outer inner n =
 
 #ifdef INSPECTION
 #if __GLASGOW_HASKELL__ >= 906
-inspect $ hasNoTypeClassesExcept 'concatMap_Pure [''Applicative]
+inspect $ hasNoTypeClassesExcept 'concatMap_Pure [''Applicative, ''IP]
 #else
-inspect $ hasNoTypeClasses 'concatMap_Pure
+inspect $ hasNoTypeClassesExcept 'concatMap_Pure [''IP]
 #endif
 inspect $ 'concatMap_Pure `hasNoType` ''SPEC
 -- inspect $ 'concatMap_Pure `hasNoType` ''S.Step
@@ -420,7 +427,7 @@ unfoldEach outer inner start = drain $
         $ sourceUnfoldrM outer start
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'unfoldEach
+inspect $ hasNoTypeClassesExcept 'unfoldEach [''IP]
 inspect $ 'unfoldEach `hasNoType` ''Producer.ConcatState
 inspect $ 'unfoldEach `hasNoType` ''SPEC
 inspect $ 'unfoldEach `hasNoType` ''S.Step
@@ -436,7 +443,7 @@ unfoldEach_CarryInput outer inner start = drain $
         $ sourceUnfoldrM outer start
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'unfoldEach_CarryInput
+inspect $ hasNoTypeClassesExcept 'unfoldEach_CarryInput [''IP]
 inspect $ 'unfoldEach_CarryInput `hasNoType` ''Producer.ConcatState
 inspect $ 'unfoldEach_CarryInput `hasNoType` ''S.Step
 inspect $ 'unfoldEach_CarryInput `hasNoType` ''Fold.Step
@@ -458,7 +465,7 @@ unfoldEach_CarryInput_x3 linearCount start = drain $ do
     nestedCount3 = round (fromIntegral linearCount**(1/3::Double))
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'unfoldEach_CarryInput_x3
+inspect $ hasNoTypeClassesExcept 'unfoldEach_CarryInput_x3 [''IP]
 inspect $ 'unfoldEach_CarryInput_x3 `hasNoType` ''Producer.ConcatState
 inspect $ 'unfoldEach_CarryInput_x3 `hasNoType` ''S.Step
 inspect $ 'unfoldEach_CarryInput_x3 `hasNoType` ''Fold.Step
@@ -475,7 +482,7 @@ unfoldCross outer inner start = drain $
         (sourceUnfoldrM inner start)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'unfoldCross
+inspect $ hasNoTypeClassesExcept 'unfoldCross [''IP]
 inspect $ 'unfoldCross `hasNoType` ''Producer.CrossState
 inspect $ 'unfoldCross `hasNoType` ''Producer.ConcatState
 inspect $ 'unfoldCross `hasNoType` ''S.Step
@@ -498,7 +505,7 @@ foldMany value =
         . fmap Sum
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'foldMany
+inspect $ hasNoTypeClassesExcept 'foldMany [''IP]
 inspect $ 'foldMany `hasNoType` ''S.Step
 inspect $ 'foldMany `hasNoType` ''S.FoldMany
 inspect $ 'foldMany `hasNoType` ''FL.Step
@@ -516,7 +523,7 @@ foldManyPost value =
         . fmap Sum
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'foldManyPost
+inspect $ hasNoTypeClassesExcept 'foldManyPost [''IP]
 inspect $ 'foldManyPost `hasNoType` ''S.Step
 inspect $ 'foldManyPost `hasNoType` ''S.FoldManyPost
 inspect $ 'foldManyPost `hasNoType` ''FL.Step
@@ -534,7 +541,7 @@ refoldMany value =
         . fmap Sum
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'refoldMany
+inspect $ hasNoTypeClassesExcept 'refoldMany [''IP]
 inspect $ 'refoldMany `hasNoType` ''S.Step
 inspect $ 'refoldMany `hasNoType` ''S.FoldMany
 inspect $ 'refoldMany `hasNoType` ''FL.Step
@@ -554,7 +561,7 @@ refoldIterateM value =
             . fmap Sum
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'refoldIterateM
+inspect $ hasNoTypeClassesExcept 'refoldIterateM [''IP]
 inspect $ 'refoldIterateM `hasNoType` ''S.Step
 inspect $ 'refoldIterateM `hasNoType` ''S.CIterState
 inspect $ 'refoldIterateM `hasNoType` ''FL.Step

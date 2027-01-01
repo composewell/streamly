@@ -20,7 +20,13 @@
 {-# OPTIONS_GHC -fplugin Test.Inspection.Plugin #-}
 #endif
 
+#ifdef INSPECTION
+-- With GHC 9.14, an unexported binding can disappear from the core, and
+-- then its inspect test cannot find it. So export every binding.
+module CrossModule.SplitChunks where
+#else
 module CrossModule.SplitChunks (benchmarks) where
+#endif
 
 import Data.Word (Word32, Word8)
 import Foreign.Ptr (Ptr)

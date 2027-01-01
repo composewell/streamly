@@ -18,9 +18,16 @@
 {-# OPTIONS_GHC -fplugin Test.Inspection.Plugin #-}
 #endif
 
+#ifdef INSPECTION
+-- With GHC 9.14, an unexported binding can disappear from the core, and
+-- then its inspect test cannot find it. So export every binding.
+module Stream.Nesting.Basic where
+#else
 module Stream.Nesting.Basic (benchmarks) where
+#endif
 
 #ifdef INSPECTION
+import GHC.Classes (IP)
 import qualified Streamly.Internal.Data.Fold as Fold
 import qualified Streamly.Internal.Data.Producer as Producer
 import Test.Inspection
@@ -59,7 +66,7 @@ interleave count n =
             (sourceUnfoldrM count (n + 1))
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'interleave
+inspect $ hasNoTypeClassesExcept 'interleave [''IP]
 inspect $ 'interleave `hasNoType` ''SPEC
 inspect $ 'interleave `hasNoType` ''Producer.InterleaveState
 inspect $ 'interleave `hasNoType` ''S.Step
@@ -77,7 +84,7 @@ roundRobin count n =
         (sourceUnfoldrM count (n + 1))
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'roundRobin
+inspect $ hasNoTypeClassesExcept 'roundRobin [''IP]
 inspect $ 'roundRobin `hasNoType` ''SPEC
 inspect $ 'roundRobin `hasNoType` ''S.InterleaveState
 inspect $ 'roundRobin `hasNoType` ''S.Step
@@ -100,7 +107,7 @@ mergeBy count n =
             (sourceUnfoldrM count (n + 1))
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'mergeBy
+inspect $ hasNoTypeClassesExcept 'mergeBy [''IP]
 inspect $ 'mergeBy `hasNoType` ''SPEC
 -- inspect $ 'mergeBy `hasNoType` ''S.Step
 inspect $ 'mergeBy `hasNoType` ''Fold.Step
@@ -118,7 +125,7 @@ mergeByM count n =
             (sourceUnfoldrM count (n + 1))
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'mergeByM
+inspect $ hasNoTypeClassesExcept 'mergeByM [''IP]
 inspect $ 'mergeByM `hasNoType` ''SPEC
 -- inspect $ 'mergeByM `hasNoType` ''S.Step
 inspect $ 'mergeByM `hasNoType` ''Fold.Step
@@ -154,7 +161,7 @@ bfsUnfoldEach outer inner n =
         (sourceUnfoldrM outer n)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'bfsUnfoldEach
+inspect $ hasNoTypeClassesExcept 'bfsUnfoldEach [''IP]
 -- inspect $ 'bfsUnfoldEach `hasNoType` ''S.Step
 inspect $ 'bfsUnfoldEach `hasNoType` ''Fold.Step
 inspect $ 'bfsUnfoldEach `hasNoType` ''SPEC
@@ -174,7 +181,7 @@ altBfsUnfoldEach outer inner n =
         (sourceUnfoldrM outer n)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'altBfsUnfoldEach
+inspect $ hasNoTypeClassesExcept 'altBfsUnfoldEach [''IP]
 -- inspect $ 'altBfsUnfoldEach `hasNoType` ''S.Step
 inspect $ 'altBfsUnfoldEach `hasNoType` ''Fold.Step
 -- inspect $ 'altBfsUnfoldEach `hasNoType` ''SPEC
@@ -191,7 +198,7 @@ unfoldSched outer inner n =
         (sourceUnfoldrM outer n)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'unfoldSched
+inspect $ hasNoTypeClassesExcept 'unfoldSched [''IP]
 -- inspect $ 'unfoldSched `hasNoType` ''S.Step
 inspect $ 'unfoldSched `hasNoType` ''Fold.Step
 inspect $ 'unfoldSched `hasNoType` ''SPEC

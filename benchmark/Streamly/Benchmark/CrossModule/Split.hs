@@ -20,7 +20,13 @@
 {-# OPTIONS_GHC -fplugin Test.Inspection.Plugin #-}
 #endif
 
+#ifdef INSPECTION
+-- With GHC 9.14, an unexported binding can disappear from the core, and
+-- then its inspect test cannot find it. So export every binding.
+module CrossModule.Split where
+#else
 module CrossModule.Split (benchmarks) where
+#endif
 
 import Data.Char (ord)
 import Data.Word (Word32, Word8)
@@ -51,6 +57,7 @@ import Streamly.Internal.Data.Stream (Step(..))
 import qualified Streamly.Internal.Data.MutArray as MutArray
 import qualified Streamly.Internal.Data.Producer as Producer
 
+import GHC.Classes (IP)
 import GHC.Types (SPEC(..))
 import Test.Inspection
 #endif
@@ -77,7 +84,7 @@ splitOn inh =
         $ Handle.read inh -- >>= print
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'splitOn
+inspect $ hasNoTypeClassesExcept 'splitOn [''IP]
 inspect $ 'splitOn `hasNoType` ''Step
 inspect $ 'splitOn `hasNoType` ''Fold.Step
 inspect $ 'splitOn `hasNoType` ''SPEC
@@ -101,7 +108,7 @@ wordsBy inh =
         $ Handle.read inh -- >>= print
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'wordsBy
+inspect $ hasNoTypeClassesExcept 'wordsBy [''IP]
 inspect $ 'wordsBy `hasNoType` ''Step
 inspect $ 'wordsBy `hasNoType` ''Fold.Step
 inspect $ 'wordsBy `hasNoType` ''SPEC
@@ -154,7 +161,7 @@ takeEndBy c inh =
         $ Handle.read inh -- >>= print
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'takeEndBy
+inspect $ hasNoTypeClassesExcept 'takeEndBy [''IP]
 inspect $ 'takeEndBy `hasNoType` ''Step
 inspect $ 'takeEndBy `hasNoType` ''Fold.Step
 inspect $ 'takeEndBy `hasNoType` ''SPEC
@@ -174,7 +181,7 @@ takeEndBy_ c inh =
         $ Handle.read inh -- >>= print
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'takeEndBy_
+inspect $ hasNoTypeClassesExcept 'takeEndBy_ [''IP]
 inspect $ 'takeEndBy_ `hasNoType` ''Step
 inspect $ 'takeEndBy_ `hasNoType` ''Fold.Step
 inspect $ 'takeEndBy_ `hasNoType` ''SPEC

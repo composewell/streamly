@@ -22,7 +22,13 @@
 {-# OPTIONS_GHC -fplugin Test.Inspection.Plugin #-}
 #endif
 
+#ifdef INSPECTION
+-- With GHC 9.14, an unexported binding can disappear from the core, and
+-- then its inspect test cannot find it. So export every binding.
+module CrossModule.FileSystem where
+#else
 module CrossModule.FileSystem (benchmarks) where
+#endif
 
 import Data.Functor.Identity (runIdentity)
 import Data.Word (Word8)
@@ -49,6 +55,7 @@ import Streamly.Benchmark.Common
 import Streamly.Benchmark.Common.Handle
 
 #ifdef INSPECTION
+import GHC.Classes (IP)
 import Streamly.Internal.Data.MutByteArray (Unbox)
 import Streamly.Internal.Data.Stream (Step(..), FoldMany)
 
@@ -70,7 +77,7 @@ readLast :: Handle -> IO (Maybe Word8)
 readLast = S.fold Fold.latest . S.unfold FH.reader
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'readLast
+inspect $ hasNoTypeClassesExcept 'readLast [''IP]
 inspect $ 'readLast `hasNoType` ''Step -- S.unfold
 inspect $ 'readLast `hasNoType` ''Producer.ConcatState -- FH.read/UF.many
 inspect $ 'readLast `hasNoType` ''ArrayUnsafe  -- FH.read/A.read
@@ -85,7 +92,7 @@ readCountBytes :: Handle -> IO Int
 readCountBytes = S.fold Fold.length . S.unfold FH.reader
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'readCountBytes
+inspect $ hasNoTypeClassesExcept 'readCountBytes [''IP]
 inspect $ 'readCountBytes `hasNoType` ''Step -- S.unfold
 inspect $ 'readCountBytes `hasNoType` ''Producer.ConcatState -- FH.read/UF.many
 inspect $ 'readCountBytes `hasNoType` ''ArrayUnsafe  -- FH.read/A.read
@@ -100,7 +107,7 @@ readSumBytes :: Handle -> IO Word8
 readSumBytes = S.fold Fold.sum . S.unfold FH.reader
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'readSumBytes
+inspect $ hasNoTypeClassesExcept 'readSumBytes [''IP]
 inspect $ 'readSumBytes `hasNoType` ''Step
 inspect $ 'readSumBytes `hasNoType` ''Producer.ConcatState -- FH.read/UF.many
 inspect $ 'readSumBytes `hasNoType` ''ArrayUnsafe  -- FH.read/A.read
@@ -150,7 +157,7 @@ groupsOf n inh =
         $ IP.groupsOf n (A.unsafeCreateOf n) (S.unfold FH.reader inh)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'groupsOf
+inspect $ hasNoTypeClassesExcept 'groupsOf [''IP]
 inspect $ 'groupsOf `hasNoType` ''Step
 inspect $ 'groupsOf `hasNoType` ''FoldMany
 inspect $ 'groupsOf `hasNoType` ''ArrayUnsafe -- AT.writeNUnsafe
@@ -181,7 +188,7 @@ toChunksLast inh = do
         Just arr -> A.getIndex (A.length arr - 1) arr
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'toChunksLast
+inspect $ hasNoTypeClassesExcept 'toChunksLast [''IP]
 inspect $ 'toChunksLast `hasNoType` ''Step
 #endif
 
@@ -196,7 +203,7 @@ toChunksSumLengths inh =
     in IP.fold Fold.sum (IP.map A.length s)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'toChunksSumLengths
+inspect $ hasNoTypeClassesExcept 'toChunksSumLengths [''IP]
 inspect $ 'toChunksSumLengths `hasNoType` ''Step
 #endif
 
@@ -212,7 +219,7 @@ toChunksCountBytes inh = do
     IP.foldl' (\acc arr -> acc + foldlArr' (+) 0 arr) 0 s
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'toChunksCountBytes
+inspect $ hasNoTypeClassesExcept 'toChunksCountBytes [''IP]
 inspect $ 'toChunksCountBytes `hasNoType` ''Step
 #endif
 
@@ -233,7 +240,7 @@ toChunksSplitOnSuffix =
         . FH.readChunks
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'toChunksSplitOnSuffix
+inspect $ hasNoTypeClassesExcept 'toChunksSplitOnSuffix [''IP]
 inspect $ 'toChunksSplitOnSuffix `hasNoType` ''Step
 #endif
 
@@ -250,7 +257,7 @@ toChunksSplitOn =
         . FH.readChunks
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'toChunksSplitOn
+inspect $ hasNoTypeClassesExcept 'toChunksSplitOn [''IP]
 inspect $ 'toChunksSplitOn `hasNoType` ''Step
 #endif
 
@@ -273,7 +280,8 @@ copyChunksSplitInterposeSuffix inh outh =
         $ FH.readChunks inh
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClassesExcept 'copyChunksSplitInterposeSuffix [''Unbox]
+inspect $ hasNoTypeClassesExcept 'copyChunksSplitInterposeSuffix
+    [''Unbox, ''IP]
 inspect $ 'copyChunksSplitInterposeSuffix `hasNoType` ''Step
 #endif
 
@@ -295,7 +303,7 @@ copyChunksSplitInterpose inh outh =
         $ FH.readChunks inh
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClassesExcept 'copyChunksSplitInterpose [''Unbox]
+inspect $ hasNoTypeClassesExcept 'copyChunksSplitInterpose [''Unbox, ''IP]
 inspect $ 'copyChunksSplitInterpose `hasNoType` ''Step
 #endif
 

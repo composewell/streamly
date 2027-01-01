@@ -25,6 +25,11 @@
 {-# LANGUAGE ScopedTypeVariables #-}
 
 -- Benchmarks for operations exported from Streamly.Internal.Data.Scanl.Type.
+#ifdef INSPECTION
+-- With GHC 9.14, an unexported binding can disappear from the core, and
+-- then its inspect test cannot find it. So export every binding.
+module Scanl.Type where
+#else
 module Scanl.Type
     ( benchmarks
     , benchIO
@@ -35,6 +40,7 @@ module Scanl.Type
     , withPostscanlMap
     , sourceEnumerate
     ) where
+#endif
 
 import Streamly.Internal.Data.Scanl (Scanl)
 import Streamly.Internal.Data.Stream (Stream)

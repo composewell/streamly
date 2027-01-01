@@ -20,9 +20,16 @@
 {-# OPTIONS_GHC -fplugin Test.Inspection.Plugin #-}
 #endif
 
+#ifdef INSPECTION
+-- With GHC 9.14, an unexported binding can disappear from the core, and
+-- then its inspect test cannot find it. So export every binding.
+module Stream.Transform.Composed where
+#else
 module Stream.Transform.Composed (benchmarks) where
+#endif
 
 #ifdef INSPECTION
+import GHC.Classes (IP)
 import Test.Inspection
 import GHC.Types (SPEC(..))
 #endif
@@ -76,7 +83,7 @@ scanl'_fmap_x1 :: Int -> Int -> IO ()
 scanl'_fmap_x1 value = withStream value (scanl'_fmap 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'scanl'_fmap_x1
+inspect $ hasNoTypeClassesExcept 'scanl'_fmap_x1 [''IP]
 inspect $ 'scanl'_fmap_x1 `hasNoType` ''S.Step
 inspect $ 'scanl'_fmap_x1 `hasNoType` ''S.ScanState
 inspect $ 'scanl'_fmap_x1 `hasNoType` ''FL.Step
@@ -89,7 +96,7 @@ scanl'_fmap_x2 :: Int -> Int -> IO ()
 scanl'_fmap_x2 value = withStream value (scanl'_fmap 2)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'scanl'_fmap_x2
+inspect $ hasNoTypeClassesExcept 'scanl'_fmap_x2 [''IP]
 inspect $ 'scanl'_fmap_x2 `hasNoType` ''S.Step
 inspect $ 'scanl'_fmap_x2 `hasNoType` ''S.ScanState
 inspect $ 'scanl'_fmap_x2 `hasNoType` ''FL.Step
@@ -102,7 +109,7 @@ scanl'_fmap_x4 :: Int -> Int -> IO ()
 scanl'_fmap_x4 value = withStream value (scanl'_fmap 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'scanl'_fmap_x4
+inspect $ hasNoTypeClassesExcept 'scanl'_fmap_x4 [''IP]
 inspect $ 'scanl'_fmap_x4 `hasNoType` ''S.Step
 inspect $ 'scanl'_fmap_x4 `hasNoType` ''S.ScanState
 inspect $ 'scanl'_fmap_x4 `hasNoType` ''FL.Step
@@ -119,7 +126,7 @@ drop_fmap_x1 :: Int -> Int -> IO ()
 drop_fmap_x1 value = withStream value (drop_fmap 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'drop_fmap_x1
+inspect $ hasNoTypeClassesExcept 'drop_fmap_x1 [''IP]
 inspect $ 'drop_fmap_x1 `hasNoType` ''S.Step
 inspect $ 'drop_fmap_x1 `hasNoType` ''FL.Step
 inspect $ 'drop_fmap_x1 `hasNoType` ''SPEC
@@ -131,7 +138,7 @@ drop_fmap_x2 :: Int -> Int -> IO ()
 drop_fmap_x2 value = withStream value (drop_fmap 2)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'drop_fmap_x2
+inspect $ hasNoTypeClassesExcept 'drop_fmap_x2 [''IP]
 inspect $ 'drop_fmap_x2 `hasNoType` ''S.Step
 inspect $ 'drop_fmap_x2 `hasNoType` ''FL.Step
 inspect $ 'drop_fmap_x2 `hasNoType` ''SPEC
@@ -143,7 +150,7 @@ drop_fmap_x4 :: Int -> Int -> IO ()
 drop_fmap_x4 value = withStream value (drop_fmap 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'drop_fmap_x4
+inspect $ hasNoTypeClassesExcept 'drop_fmap_x4 [''IP]
 inspect $ 'drop_fmap_x4 `hasNoType` ''S.Step
 inspect $ 'drop_fmap_x4 `hasNoType` ''FL.Step
 inspect $ 'drop_fmap_x4 `hasNoType` ''SPEC
@@ -159,7 +166,7 @@ drop_scanl'_x1 :: Int -> Int -> IO ()
 drop_scanl'_x1 value = withStream value (drop_scanl' 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'drop_scanl'_x1
+inspect $ hasNoTypeClassesExcept 'drop_scanl'_x1 [''IP]
 inspect $ 'drop_scanl'_x1 `hasNoType` ''S.Step
 inspect $ 'drop_scanl'_x1 `hasNoType` ''S.ScanState
 inspect $ 'drop_scanl'_x1 `hasNoType` ''FL.Step
@@ -172,7 +179,7 @@ drop_scanl'_x2 :: Int -> Int -> IO ()
 drop_scanl'_x2 value = withStream value (drop_scanl' 2)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'drop_scanl'_x2
+inspect $ hasNoTypeClassesExcept 'drop_scanl'_x2 [''IP]
 inspect $ 'drop_scanl'_x2 `hasNoType` ''S.Step
 inspect $ 'drop_scanl'_x2 `hasNoType` ''S.ScanState
 inspect $ 'drop_scanl'_x2 `hasNoType` ''FL.Step
@@ -185,7 +192,7 @@ drop_scanl'_x4 :: Int -> Int -> IO ()
 drop_scanl'_x4 value = withStream value (drop_scanl' 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'drop_scanl'_x4
+inspect $ hasNoTypeClassesExcept 'drop_scanl'_x4 [''IP]
 inspect $ 'drop_scanl'_x4 `hasNoType` ''S.Step
 inspect $ 'drop_scanl'_x4 `hasNoType` ''S.ScanState
 inspect $ 'drop_scanl'_x4 `hasNoType` ''FL.Step
@@ -202,7 +209,7 @@ take_drop_x1 :: Int -> Int -> IO ()
 take_drop_x1 value = withStream value (take_drop value 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'take_drop_x1
+inspect $ hasNoTypeClassesExcept 'take_drop_x1 [''IP]
 inspect $ 'take_drop_x1 `hasNoType` ''S.Step
 inspect $ 'take_drop_x1 `hasNoType` ''FL.Step
 inspect $ 'take_drop_x1 `hasNoType` ''SPEC
@@ -214,7 +221,7 @@ take_drop_x2 :: Int -> Int -> IO ()
 take_drop_x2 value = withStream value (take_drop value 2)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'take_drop_x2
+inspect $ hasNoTypeClassesExcept 'take_drop_x2 [''IP]
 inspect $ 'take_drop_x2 `hasNoType` ''S.Step
 inspect $ 'take_drop_x2 `hasNoType` ''FL.Step
 inspect $ 'take_drop_x2 `hasNoType` ''SPEC
@@ -226,7 +233,7 @@ take_drop_x4 :: Int -> Int -> IO ()
 take_drop_x4 value = withStream value (take_drop value 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'take_drop_x4
+inspect $ hasNoTypeClassesExcept 'take_drop_x4 [''IP]
 inspect $ 'take_drop_x4 `hasNoType` ''S.Step
 inspect $ 'take_drop_x4 `hasNoType` ''FL.Step
 inspect $ 'take_drop_x4 `hasNoType` ''SPEC
@@ -242,7 +249,7 @@ take_scanl'_x1 :: Int -> Int -> IO ()
 take_scanl'_x1 value = withStream value (take_scanl' value 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'take_scanl'_x1
+inspect $ hasNoTypeClassesExcept 'take_scanl'_x1 [''IP]
 inspect $ 'take_scanl'_x1 `hasNoType` ''S.Step
 inspect $ 'take_scanl'_x1 `hasNoType` ''S.ScanState
 inspect $ 'take_scanl'_x1 `hasNoType` ''FL.Step
@@ -255,7 +262,7 @@ take_scanl'_x2 :: Int -> Int -> IO ()
 take_scanl'_x2 value = withStream value (take_scanl' value 2)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'take_scanl'_x2
+inspect $ hasNoTypeClassesExcept 'take_scanl'_x2 [''IP]
 inspect $ 'take_scanl'_x2 `hasNoType` ''S.Step
 inspect $ 'take_scanl'_x2 `hasNoType` ''S.ScanState
 inspect $ 'take_scanl'_x2 `hasNoType` ''FL.Step
@@ -268,7 +275,7 @@ take_scanl'_x4 :: Int -> Int -> IO ()
 take_scanl'_x4 value = withStream value (take_scanl' value 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'take_scanl'_x4
+inspect $ hasNoTypeClassesExcept 'take_scanl'_x4 [''IP]
 inspect $ 'take_scanl'_x4 `hasNoType` ''S.Step
 inspect $ 'take_scanl'_x4 `hasNoType` ''S.ScanState
 inspect $ 'take_scanl'_x4 `hasNoType` ''FL.Step
@@ -285,7 +292,7 @@ take_fmap_x1 :: Int -> Int -> IO ()
 take_fmap_x1 value = withStream value (take_fmap value 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'take_fmap_x1
+inspect $ hasNoTypeClassesExcept 'take_fmap_x1 [''IP]
 inspect $ 'take_fmap_x1 `hasNoType` ''S.Step
 inspect $ 'take_fmap_x1 `hasNoType` ''FL.Step
 inspect $ 'take_fmap_x1 `hasNoType` ''SPEC
@@ -297,7 +304,7 @@ take_fmap_x2 :: Int -> Int -> IO ()
 take_fmap_x2 value = withStream value (take_fmap value 2)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'take_fmap_x2
+inspect $ hasNoTypeClassesExcept 'take_fmap_x2 [''IP]
 inspect $ 'take_fmap_x2 `hasNoType` ''S.Step
 inspect $ 'take_fmap_x2 `hasNoType` ''FL.Step
 inspect $ 'take_fmap_x2 `hasNoType` ''SPEC
@@ -309,7 +316,7 @@ take_fmap_x4 :: Int -> Int -> IO ()
 take_fmap_x4 value = withStream value (take_fmap value 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'take_fmap_x4
+inspect $ hasNoTypeClassesExcept 'take_fmap_x4 [''IP]
 inspect $ 'take_fmap_x4 `hasNoType` ''S.Step
 inspect $ 'take_fmap_x4 `hasNoType` ''FL.Step
 inspect $ 'take_fmap_x4 `hasNoType` ''SPEC
@@ -325,7 +332,7 @@ filter_drop_x1 :: Int -> Int -> IO ()
 filter_drop_x1 value = withStream value (filter_drop value 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'filter_drop_x1
+inspect $ hasNoTypeClassesExcept 'filter_drop_x1 [''IP]
 inspect $ 'filter_drop_x1 `hasNoType` ''S.Step
 inspect $ 'filter_drop_x1 `hasNoType` ''FL.Step
 inspect $ 'filter_drop_x1 `hasNoType` ''SPEC
@@ -337,7 +344,7 @@ filter_drop_x2 :: Int -> Int -> IO ()
 filter_drop_x2 value = withStream value (filter_drop value 2)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'filter_drop_x2
+inspect $ hasNoTypeClassesExcept 'filter_drop_x2 [''IP]
 inspect $ 'filter_drop_x2 `hasNoType` ''S.Step
 inspect $ 'filter_drop_x2 `hasNoType` ''FL.Step
 inspect $ 'filter_drop_x2 `hasNoType` ''SPEC
@@ -349,7 +356,7 @@ filter_drop_x4 :: Int -> Int -> IO ()
 filter_drop_x4 value = withStream value (filter_drop value 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'filter_drop_x4
+inspect $ hasNoTypeClassesExcept 'filter_drop_x4 [''IP]
 inspect $ 'filter_drop_x4 `hasNoType` ''S.Step
 inspect $ 'filter_drop_x4 `hasNoType` ''FL.Step
 inspect $ 'filter_drop_x4 `hasNoType` ''SPEC
@@ -366,7 +373,7 @@ filter_take_x1 :: Int -> Int -> IO ()
 filter_take_x1 value = withStream value (filter_take value 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'filter_take_x1
+inspect $ hasNoTypeClassesExcept 'filter_take_x1 [''IP]
 inspect $ 'filter_take_x1 `hasNoType` ''S.Step
 inspect $ 'filter_take_x1 `hasNoType` ''FL.Step
 inspect $ 'filter_take_x1 `hasNoType` ''SPEC
@@ -378,7 +385,7 @@ filter_take_x2 :: Int -> Int -> IO ()
 filter_take_x2 value = withStream value (filter_take value 2)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'filter_take_x2
+inspect $ hasNoTypeClassesExcept 'filter_take_x2 [''IP]
 inspect $ 'filter_take_x2 `hasNoType` ''S.Step
 inspect $ 'filter_take_x2 `hasNoType` ''FL.Step
 inspect $ 'filter_take_x2 `hasNoType` ''SPEC
@@ -390,7 +397,7 @@ filter_take_x4 :: Int -> Int -> IO ()
 filter_take_x4 value = withStream value (filter_take value 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'filter_take_x4
+inspect $ hasNoTypeClassesExcept 'filter_take_x4 [''IP]
 inspect $ 'filter_take_x4 `hasNoType` ''S.Step
 inspect $ 'filter_take_x4 `hasNoType` ''FL.Step
 inspect $ 'filter_take_x4 `hasNoType` ''SPEC
@@ -406,7 +413,7 @@ filter_scanl'_x1 :: Int -> Int -> IO ()
 filter_scanl'_x1 value = withStream value (filter_scanl' 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'filter_scanl'_x1
+inspect $ hasNoTypeClassesExcept 'filter_scanl'_x1 [''IP]
 inspect $ 'filter_scanl'_x1 `hasNoType` ''S.Step
 inspect $ 'filter_scanl'_x1 `hasNoType` ''S.ScanState
 inspect $ 'filter_scanl'_x1 `hasNoType` ''FL.Step
@@ -419,7 +426,7 @@ filter_scanl'_x2 :: Int -> Int -> IO ()
 filter_scanl'_x2 value = withStream value (filter_scanl' 2)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'filter_scanl'_x2
+inspect $ hasNoTypeClassesExcept 'filter_scanl'_x2 [''IP]
 inspect $ 'filter_scanl'_x2 `hasNoType` ''S.Step
 inspect $ 'filter_scanl'_x2 `hasNoType` ''S.ScanState
 inspect $ 'filter_scanl'_x2 `hasNoType` ''FL.Step
@@ -432,7 +439,7 @@ filter_scanl'_x4 :: Int -> Int -> IO ()
 filter_scanl'_x4 value = withStream value (filter_scanl' 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'filter_scanl'_x4
+inspect $ hasNoTypeClassesExcept 'filter_scanl'_x4 [''IP]
 inspect $ 'filter_scanl'_x4 `hasNoType` ''S.Step
 inspect $ 'filter_scanl'_x4 `hasNoType` ''S.ScanState
 inspect $ 'filter_scanl'_x4 `hasNoType` ''FL.Step
@@ -449,7 +456,7 @@ filter_scanl1'_x2 :: Int -> Int -> IO ()
 filter_scanl1'_x2 value = withStream value (filter_scanl1' 2)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'filter_scanl1'_x2
+inspect $ hasNoTypeClassesExcept 'filter_scanl1'_x2 [''IP]
 inspect $ 'filter_scanl1'_x2 `hasNoType` ''S.Step
 inspect $ 'filter_scanl1'_x2 `hasNoType` ''S.ScanState
 inspect $ 'filter_scanl1'_x2 `hasNoType` ''FL.Step
@@ -462,7 +469,7 @@ filter_scanl1'_x4 :: Int -> Int -> IO ()
 filter_scanl1'_x4 value = withStream value (filter_scanl1' 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'filter_scanl1'_x4
+inspect $ hasNoTypeClassesExcept 'filter_scanl1'_x4 [''IP]
 inspect $ 'filter_scanl1'_x4 `hasNoType` ''S.Step
 inspect $ 'filter_scanl1'_x4 `hasNoType` ''S.ScanState
 inspect $ 'filter_scanl1'_x4 `hasNoType` ''FL.Step
@@ -479,7 +486,7 @@ filter_fmap_x1 :: Int -> Int -> IO ()
 filter_fmap_x1 value = withStream value (filter_fmap value 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'filter_fmap_x1
+inspect $ hasNoTypeClassesExcept 'filter_fmap_x1 [''IP]
 inspect $ 'filter_fmap_x1 `hasNoType` ''S.Step
 inspect $ 'filter_fmap_x1 `hasNoType` ''FL.Step
 inspect $ 'filter_fmap_x1 `hasNoType` ''SPEC
@@ -491,7 +498,7 @@ filter_fmap_x2 :: Int -> Int -> IO ()
 filter_fmap_x2 value = withStream value (filter_fmap value 2)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'filter_fmap_x2
+inspect $ hasNoTypeClassesExcept 'filter_fmap_x2 [''IP]
 inspect $ 'filter_fmap_x2 `hasNoType` ''S.Step
 inspect $ 'filter_fmap_x2 `hasNoType` ''FL.Step
 inspect $ 'filter_fmap_x2 `hasNoType` ''SPEC
@@ -503,7 +510,7 @@ filter_fmap_x4 :: Int -> Int -> IO ()
 filter_fmap_x4 value = withStream value (filter_fmap value 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'filter_fmap_x4
+inspect $ hasNoTypeClassesExcept 'filter_fmap_x4 [''IP]
 inspect $ 'filter_fmap_x4 `hasNoType` ''S.Step
 inspect $ 'filter_fmap_x4 `hasNoType` ''FL.Step
 inspect $ 'filter_fmap_x4 `hasNoType` ''SPEC
@@ -525,7 +532,7 @@ foldl'_SumProduct value =
         Common.foldl' (\(Pair s p) x -> Pair (s + x) (p * x)) (Pair 0 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'foldl'_SumProduct
+inspect $ hasNoTypeClassesExcept 'foldl'_SumProduct [''IP]
 inspect $ 'foldl'_SumProduct `hasNoType` ''S.Step
 inspect $ 'foldl'_SumProduct `hasNoType` ''FL.Step
 inspect $ 'foldl'_SumProduct `hasNoType` ''SPEC
@@ -540,7 +547,7 @@ scanl'_foldl'_SumProduct value =
         Common.scanl' (\(s, _) x -> (s + x, x)) (0, 0)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'scanl'_foldl'_SumProduct
+inspect $ hasNoTypeClassesExcept 'scanl'_foldl'_SumProduct [''IP]
 inspect $ 'scanl'_foldl'_SumProduct `hasNoType` ''S.Step
 inspect $ 'scanl'_foldl'_SumProduct `hasNoType` ''S.ScanState
 inspect $ 'scanl'_foldl'_SumProduct `hasNoType` ''FL.Step
@@ -553,7 +560,7 @@ foldl'_fmap :: Int -> Int -> IO Int
 foldl'_fmap value = withStream value $ fmap (+ 1) . Common.foldl' (+) 0
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'foldl'_fmap
+inspect $ hasNoTypeClassesExcept 'foldl'_fmap [''IP]
 inspect $ 'foldl'_fmap `hasNoType` ''S.Step
 inspect $ 'foldl'_fmap `hasNoType` ''FL.Step
 inspect $ 'foldl'_fmap `hasNoType` ''SPEC

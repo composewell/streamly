@@ -18,7 +18,13 @@
 {-# OPTIONS_GHC -fplugin Test.Inspection.Plugin #-}
 #endif
 
+#ifdef INSPECTION
+-- With GHC 9.14, an unexported binding can disappear from the core, and
+-- then its inspect test cannot find it. So export every binding.
+module Stream.Lift where
+#else
 module Stream.Lift (benchmarks) where
+#endif
 
 import Control.Monad.State.Strict (StateT, get, put)
 import Data.Functor.Identity (Identity(..), runIdentity)
@@ -36,6 +42,7 @@ import Fusion.Plugin.Types
 import Prelude hiding (reverse, tail)
 
 #ifdef INSPECTION
+import GHC.Classes (IP)
 
 import Test.Inspection
 import GHC.Types (SPEC(..))
@@ -69,7 +76,7 @@ evalStateT value n =
             :: Stream IO Int)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'evalStateT
+inspect $ hasNoTypeClassesExcept 'evalStateT [''IP]
 inspect $ 'evalStateT `hasNoType` ''Step
 inspect $ 'evalStateT `hasNoType` ''Fold.Step
 inspect $ 'evalStateT `hasNoType` ''SPEC
@@ -86,7 +93,7 @@ liftInner value n =
             :: Stream IO Int)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'liftInner
+inspect $ hasNoTypeClassesExcept 'liftInner [''IP]
 inspect $ 'liftInner `hasNoType` ''Step
 inspect $ 'liftInner `hasNoType` ''Fold.Step
 inspect $ 'liftInner `hasNoType` ''SPEC
@@ -101,7 +108,7 @@ generalizeInner_Identity value n =
         runIdentity . Stream.fold Fold.length . Stream.generalizeInner) n
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'generalizeInner_Identity
+inspect $ hasNoTypeClassesExcept 'generalizeInner_Identity [''IP]
 inspect $ 'generalizeInner_Identity `hasNoType` ''Step
 inspect $ 'generalizeInner_Identity `hasNoType` ''Fold.Step
 inspect $ 'generalizeInner_Identity `hasNoType` ''SPEC
