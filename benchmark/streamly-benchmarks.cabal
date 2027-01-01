@@ -171,10 +171,16 @@ common optimization-options
     if flag(fusion-plugin) && !arch(javascript) && !impl(ghc < 8.6)
       ghc-options:
          -fplugin Fusion.Plugin
-         -fplugin-opt=Fusion.Plugin:werror
          -ddump-simpl
          -ddump-to-file
          -dsuppress-all
+
+    -- The fusion annotations of the benchmark actions follow the core that
+    -- GHC 9.14 generates, so a violation fails the build only with that
+    -- compiler. With another compiler the plugin reports it as a warning.
+    if flag(inspection) && flag(fusion-plugin) && impl(ghc == 9.14.*)
+      ghc-options: -fplugin-opt=Fusion.Plugin:werror
+
   else
     ghc-options: -O0
 
