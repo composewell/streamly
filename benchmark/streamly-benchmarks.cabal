@@ -302,7 +302,7 @@ benchmark Data.Fold
     buildable: False
   else
     buildable: True
-  if flag(limit-build-mem) && !flag(fusion-plugin)
+  if flag(limit-build-mem)
     ghc-options: +RTS -M600M -RTS
   -- MonoLocalBinds increases the memory requirement from 400MB to 1000MB,
   -- observed on macOS.
@@ -503,9 +503,9 @@ benchmark Data.Stream
       Stream.Type.UnfoldIterate
       Stream.Type.UnfoldIterateIdentity
       Stream.Type.Logic
-  -- The build of this benchmark uses about 560M with GHC 9.14.1.
+  -- The build of this benchmark uses about 820M with GHC 9.10.3.
   if flag(limit-build-mem)
-    ghc-options: +RTS -M700M -RTS
+    ghc-options: +RTS -M1000M -RTS
 
 benchmark Data.Stream.Adaptive
   import: bench-options-threaded
