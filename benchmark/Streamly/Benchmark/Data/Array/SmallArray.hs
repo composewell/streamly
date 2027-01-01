@@ -15,6 +15,7 @@ type Arr = A.SmallArray
 -- Bench Ops
 -------------------------------------------------------------------------------
 
+{-# ANN fromListN CheckFusion #-}
 {-# NOINLINE fromListN #-}
 fromListN :: Int -> Int -> IO (Arr Int)
 fromListN value n =

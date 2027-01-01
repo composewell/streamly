@@ -25,12 +25,14 @@ import Streamly.Internal.Data.Stream (Stream)
 import Streamly.Data.Unfold (Unfold)
 
 import qualified Streamly.Internal.Data.Fold as Fold
+import qualified Streamly.Internal.Data.Producer as Producer
 import qualified Streamly.Internal.Data.Stream as Stream
 import qualified Streamly.Internal.Data.Unfold as Unfold
 
 import Test.Tasty.Bench
 import Stream.Type.Basic (benchIO)
 import Streamly.Benchmark.Common
+import Fusion.Plugin.Types
 import Prelude hiding (concatMap, mapM, zipWith)
 
 -- search space |x| = 1000, |y| = 1000
@@ -115,26 +117,50 @@ unfoldEachEqn maxVal input ints =
         $ Stream.mapM (checkPair maxVal)
         $ Stream.unfoldEach intu ints
 
+{-# ANN concatFor_Bounded (PermitPatternMatches
+    [''Either,''Maybe,''(,),''Bool,''Int,''Producer.InterleaveState
+    ,''Stream.EnumToState,''Stream.Step,''Stream]) #-}
+{-# ANN concatFor_Bounded (PermitConstructions
+    [''Producer.InterleaveState,''Stream.EnumToState,''Either,''Int,''Maybe
+    ,''Stream.Step,''Stream,''(,)]) #-}
 {-# NOINLINE concatFor_Bounded #-}
 concatFor_Bounded :: Int -> Int -> IO ()
 concatFor_Bounded maxVal n =
     concatForEqn maxVal (boundedInts maxVal n)
 
+{-# ANN cross_Bounded (PermitPatternMatches
+    [''Int]) #-}
+{-# ANN cross_Bounded (PermitConstructions
+    [''Int]) #-}
 {-# NOINLINE cross_Bounded #-}
 cross_Bounded :: Int -> Int -> IO ()
 cross_Bounded maxVal n =
     streamCrossEqn maxVal (boundedInts maxVal n)
 
+{-# ANN fairCross_Bounded (PermitPatternMatches
+    [''Maybe,''(,),''Int,''[],''Producer.InterleaveState
+    ,''Stream.EnumToState]) #-}
+{-# ANN fairCross_Bounded (PermitConstructions
+    [''Maybe,''Int,''Stream.EnumToState,''Producer.InterleaveState,''(,)
+    ,''[]]) #-}
 {-# NOINLINE fairCross_Bounded #-}
 fairCross_Bounded :: Int -> Int -> IO ()
 fairCross_Bounded maxVal n =
     fairStreamCrossEqn maxVal (boundedInts maxVal n)
 
+{-# ANN fairCross_Infinite (PermitPatternMatches
+    [''Maybe,''(,),''Int,''[],''Producer.InterleaveState
+    ,''Stream.EnumToState]) #-}
+{-# ANN fairCross_Infinite (PermitConstructions
+    [''Int,''Maybe,''Producer.InterleaveState,''(,),''[]
+    ,''Stream.EnumToState]) #-}
 {-# NOINLINE fairCross_Infinite #-}
 fairCross_Infinite :: Int -> Int -> IO ()
 fairCross_Infinite maxVal n =
     fairStreamCrossEqn maxVal (infiniteInts maxVal n)
 
+{-# ANN unfoldEach_Bounded (PermitPatternMatches [''Int]) #-}
+{-# ANN unfoldEach_Bounded (PermitConstructions [''Int]) #-}
 {-# NOINLINE unfoldEach_Bounded #-}
 unfoldEach_Bounded :: Int -> Int -> IO ()
 unfoldEach_Bounded maxVal n =

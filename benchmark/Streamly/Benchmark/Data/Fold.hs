@@ -6,6 +6,7 @@
 -- Maintainer  : streamly@composewell.com
 
 {-# LANGUAGE CPP #-}
+{-# LANGUAGE MagicHash #-}
 {-# LANGUAGE FlexibleContexts #-}
 {-# LANGUAGE FlexibleInstances #-}
 {-# LANGUAGE RankNTypes #-}
@@ -37,14 +38,25 @@ import Data.Functor.Identity (Identity(..))
 import Data.Map.Strict (Map)
 import Data.IntMap.Strict (IntMap)
 import Data.Monoid (Last(..), Sum(..))
-import Data.Word (Word8)
-import System.IO (Handle)
+import Data.Set (Set)
+import Data.STRef (STRef)
+import Data.Word (Word8, Word32)
+import Foreign.Ptr (Ptr)
+import GHC.Classes (IP)
+import GHC.Exts (lazy, newMutVar#, readMutVar#, writeMutVar#)
+import GHC.Types (SPEC(..))
+import System.IO (Handle, hGetBufSome)
 import System.Random (randomRIO)
 
+import Streamly.Data.MutByteArray (MutByteArray, Unbox)
 import Streamly.Internal.Data.Stream (Stream)
-import Streamly.Internal.Data.Fold (Fold(..))
-import Streamly.Internal.Data.MutArray (MutArray)
+import Streamly.Internal.Data.Fold
+    (Fold(..), ConcatMapState, SplitOnSeqState, Tuple'Fused)
+import Streamly.Internal.Data.MutArray
+    (GroupState, MutArray, snocWithRealloc)
+import Streamly.Internal.Data.Tuple.Strict (Tuple')
 
+import qualified Data.IntMap.Strict as IntMap (insert)
 import qualified Streamly.Internal.Data.Array as Array
 import qualified Streamly.Internal.Data.Fold as FL
 import qualified Streamly.Internal.Data.Scanl as Scanl
@@ -56,9 +68,11 @@ import qualified Streamly.Internal.Data.Unfold as Unfold
 import qualified Streamly.Internal.FileSystem.Handle as Handle
 import qualified Streamly.Internal.Unicode.Stream as Unicode
 
+import Fusion.Plugin.Types
 import Test.Tasty.Bench hiding (env)
 import Streamly.Benchmark.Common
 import Streamly.Benchmark.Common.Handle
+import Streamly.Internal.Data.SVar.Type (State)
 import Prelude hiding
     ( length, all, any, take, unzip, sequence_, filter
     , sum, product, maximum, minimum, mconcat, and, or
@@ -70,7 +84,6 @@ import Streamly.Internal.Data.Stream (Step(..))
 
 import qualified Streamly.Internal.Data.MutArray as MutArray
 
-import GHC.Types (SPEC(..))
 import Test.Inspection
 #endif
 
@@ -98,6 +111,7 @@ benchIO name f = bench name $ nfIO $ randomRIO (1, 1 :: Int) >>= f
 -- Elimination
 -------------------------------------------------------------------------------
 
+{-# ANN drain CheckFusion #-}
 {-# NOINLINE drain #-}
 drain :: Int -> Int -> IO ()
 drain n = withStream n $ Stream.fold FL.drain
@@ -108,6 +122,7 @@ inspect $ 'drain `hasNoType` ''FL.Step
 inspect $ 'drain `hasNoType` ''SPEC
 #endif
 
+{-# ANN drainMapM CheckFusion #-}
 {-# NOINLINE drainMapM #-}
 drainMapM :: Int -> Int -> IO ()
 drainMapM n = withStream n $ Stream.fold (FL.drainMapM return)
@@ -118,6 +133,7 @@ inspect $ 'drainMapM `hasNoType` ''FL.Step
 inspect $ 'drainMapM `hasNoType` ''SPEC
 #endif
 
+{-# ANN drainN CheckFusion #-}
 {-# NOINLINE drainN #-}
 drainN :: Int -> Int -> IO ()
 drainN n = withStream n $ Stream.fold (FL.drainN n)
@@ -128,6 +144,7 @@ inspect $ 'drainN `hasNoType` ''FL.Step
 inspect $ 'drainN `hasNoType` ''SPEC
 #endif
 
+{-# ANN latest CheckFusion #-}
 {-# NOINLINE latest #-}
 latest :: Int -> Int -> IO (Maybe Int)
 latest n = withStream n $ Stream.fold FL.latest
@@ -138,6 +155,7 @@ inspect $ 'latest `hasNoType` ''FL.Step
 inspect $ 'latest `hasNoType` ''SPEC
 #endif
 
+{-# ANN length CheckFusion #-}
 {-# NOINLINE length #-}
 length :: Int -> Int -> IO Int
 length n = withStream n $ Stream.fold FL.length
@@ -148,14 +166,23 @@ inspect $ 'length `hasNoType` ''FL.Step
 inspect $ 'length `hasNoType` ''SPEC
 #endif
 
+{-# ANN top (PermitPatternMatches [''Int,''MutArray]) #-}
+{-# ANN top (PermitConstructions [''Int]) #-}
+{-# ANN top (PermitTypeClasses [''MonadIO,''Unbox]) #-}
+{-# ANN top (PermitCalls ['snocWithRealloc]) #-}
 {-# NOINLINE top #-}
 top :: Int -> Int -> IO (MutArray Int)
 top n = withStream n $ Stream.fold (FL.top 10)
 
+{-# ANN bottom (PermitPatternMatches [''Int,''MutArray]) #-}
+{-# ANN bottom (PermitConstructions [''Int]) #-}
+{-# ANN bottom (PermitTypeClasses [''MonadIO,''Unbox]) #-}
+{-# ANN bottom (PermitCalls ['snocWithRealloc]) #-}
 {-# NOINLINE bottom #-}
 bottom :: Int -> Int -> IO (MutArray Int)
 bottom n = withStream n $ Stream.fold (FL.bottom 10)
 
+{-# ANN sum CheckFusion #-}
 {-# NOINLINE sum #-}
 sum :: Int -> Int -> IO Int
 sum n = withStream n $ Stream.fold FL.sum
@@ -166,6 +193,7 @@ inspect $ 'sum `hasNoType` ''FL.Step
 inspect $ 'sum `hasNoType` ''SPEC
 #endif
 
+{-# ANN foldMap_Sum CheckFusion #-}
 {-# NOINLINE foldMap_Sum #-}
 foldMap_Sum :: Int -> Int -> IO (Sum Int)
 foldMap_Sum n = withStream n $ Stream.fold (FL.foldMap Sum)
@@ -176,6 +204,7 @@ inspect $ 'foldMap_Sum `hasNoType` ''FL.Step
 inspect $ 'foldMap_Sum `hasNoType` ''SPEC
 #endif
 
+{-# ANN product CheckFusion #-}
 {-# NOINLINE product #-}
 product :: Int -> Int -> IO Int
 product n = withStream n $ Stream.fold FL.product
@@ -186,6 +215,7 @@ inspect $ 'product `hasNoType` ''FL.Step
 inspect $ 'product `hasNoType` ''SPEC
 #endif
 
+{-# ANN maximumBy CheckFusion #-}
 {-# NOINLINE maximumBy #-}
 maximumBy :: Int -> Int -> IO (Maybe Int)
 maximumBy n = withStream n $ Stream.fold (FL.maximumBy compare)
@@ -196,6 +226,7 @@ inspect $ 'maximumBy `hasNoType` ''FL.Step
 inspect $ 'maximumBy `hasNoType` ''SPEC
 #endif
 
+{-# ANN maximum CheckFusion #-}
 {-# NOINLINE maximum #-}
 maximum :: Int -> Int -> IO (Maybe Int)
 maximum n = withStream n $ Stream.fold FL.maximum
@@ -206,6 +237,7 @@ inspect $ 'maximum `hasNoType` ''FL.Step
 inspect $ 'maximum `hasNoType` ''SPEC
 #endif
 
+{-# ANN minimumBy CheckFusion #-}
 {-# NOINLINE minimumBy #-}
 minimumBy :: Int -> Int -> IO (Maybe Int)
 minimumBy n = withStream n $ Stream.fold (FL.minimumBy compare)
@@ -216,6 +248,7 @@ inspect $ 'minimumBy `hasNoType` ''FL.Step
 inspect $ 'minimumBy `hasNoType` ''SPEC
 #endif
 
+{-# ANN minimum CheckFusion #-}
 {-# NOINLINE minimum #-}
 minimum :: Int -> Int -> IO (Maybe Int)
 minimum n = withStream n $ Stream.fold FL.minimum
@@ -226,6 +259,7 @@ inspect $ 'minimum `hasNoType` ''FL.Step
 inspect $ 'minimum `hasNoType` ''SPEC
 #endif
 
+{-# ANN mean CheckFusion #-}
 {-# NOINLINE mean #-}
 mean :: Int -> Int -> IO Double
 mean n = withStream n $ Stream.fold FL.mean . fmap (fromIntegral :: Int -> Double)
@@ -236,6 +270,7 @@ inspect $ 'mean `hasNoType` ''FL.Step
 inspect $ 'mean `hasNoType` ''SPEC
 #endif
 
+{-# ANN mconcat CheckFusion #-}
 {-# NOINLINE mconcat #-}
 mconcat :: Int -> Int -> IO (Last Int)
 mconcat n = withStream n $ Stream.fold FL.mconcat . fmap (Last . Just)
@@ -246,6 +281,7 @@ inspect $ 'mconcat `hasNoType` ''FL.Step
 inspect $ 'mconcat `hasNoType` ''SPEC
 #endif
 
+{-# ANN foldMap_Last CheckFusion #-}
 {-# NOINLINE foldMap_Last #-}
 foldMap_Last :: Int -> Int -> IO (Last Int)
 foldMap_Last n = withStream n $ Stream.fold (FL.foldMap (Last . Just))
@@ -256,6 +292,7 @@ inspect $ 'foldMap_Last `hasNoType` ''FL.Step
 inspect $ 'foldMap_Last `hasNoType` ''SPEC
 #endif
 
+{-# ANN foldMapM CheckFusion #-}
 {-# NOINLINE foldMapM #-}
 foldMapM :: Int -> Int -> IO (Last Int)
 foldMapM n = withStream n $ Stream.fold (FL.foldMapM (return . Last . Just))
@@ -266,6 +303,7 @@ inspect $ 'foldMapM `hasNoType` ''FL.Step
 inspect $ 'foldMapM `hasNoType` ''SPEC
 #endif
 
+{-# ANN index CheckFusion #-}
 {-# NOINLINE index #-}
 index :: Int -> Int -> IO (Maybe Int)
 index n = withStream n $ Stream.fold (FL.index (n + 1))
@@ -276,6 +314,7 @@ inspect $ 'index `hasNoType` ''FL.Step
 inspect $ 'index `hasNoType` ''SPEC
 #endif
 
+{-# ANN find CheckFusion #-}
 {-# NOINLINE find #-}
 find :: Int -> Int -> IO (Maybe Int)
 find n = withStream n $ Stream.fold (FL.find (== (n + 1)))
@@ -286,6 +325,7 @@ inspect $ 'find `hasNoType` ''FL.Step
 inspect $ 'find `hasNoType` ''SPEC
 #endif
 
+{-# ANN lookup CheckFusion #-}
 {-# NOINLINE lookup #-}
 lookup :: Int -> Int -> IO (Maybe Int)
 lookup n = withStream n $ Stream.fold (FL.lmap (\a -> (a, a)) (FL.lookup (n + 1)))
@@ -296,6 +336,7 @@ inspect $ 'lookup `hasNoType` ''FL.Step
 inspect $ 'lookup `hasNoType` ''SPEC
 #endif
 
+{-# ANN findIndex CheckFusion #-}
 {-# NOINLINE findIndex #-}
 findIndex :: Int -> Int -> IO (Maybe Int)
 findIndex n = withStream n $ Stream.fold (FL.findIndex (== (n + 1)))
@@ -306,6 +347,7 @@ inspect $ 'findIndex `hasNoType` ''FL.Step
 inspect $ 'findIndex `hasNoType` ''SPEC
 #endif
 
+{-# ANN elemIndex CheckFusion #-}
 {-# NOINLINE elemIndex #-}
 elemIndex :: Int -> Int -> IO (Maybe Int)
 elemIndex n = withStream n $ Stream.fold (FL.elemIndex (n + 1))
@@ -316,6 +358,7 @@ inspect $ 'elemIndex `hasNoType` ''FL.Step
 inspect $ 'elemIndex `hasNoType` ''SPEC
 #endif
 
+{-# ANN elem CheckFusion #-}
 {-# NOINLINE elem #-}
 elem :: Int -> Int -> IO Bool
 elem n = withStream n $ Stream.fold (FL.elem (n + 1))
@@ -326,6 +369,7 @@ inspect $ 'elem `hasNoType` ''FL.Step
 inspect $ 'elem `hasNoType` ''SPEC
 #endif
 
+{-# ANN notElem CheckFusion #-}
 {-# NOINLINE notElem #-}
 notElem :: Int -> Int -> IO Bool
 notElem n = withStream n $ Stream.fold (FL.notElem (n + 1))
@@ -336,6 +380,7 @@ inspect $ 'notElem `hasNoType` ''FL.Step
 inspect $ 'notElem `hasNoType` ''SPEC
 #endif
 
+{-# ANN all CheckFusion #-}
 {-# NOINLINE all #-}
 all :: Int -> Int -> IO Bool
 all n = withStream n $ Stream.fold (FL.all (<= n))
@@ -346,6 +391,7 @@ inspect $ 'all `hasNoType` ''FL.Step
 inspect $ 'all `hasNoType` ''SPEC
 #endif
 
+{-# ANN any CheckFusion #-}
 {-# NOINLINE any #-}
 any :: Int -> Int -> IO Bool
 any n = withStream n $ Stream.fold (FL.any (> n))
@@ -357,6 +403,7 @@ inspect $ 'any `hasNoType` ''SPEC
 #endif
 
 -- XXX this is not fusing
+{-# ANN take CheckFusion #-}
 {-# NOINLINE take #-}
 take :: Int -> Int -> IO ()
 take n x = (withStream n $ Stream.fold (FL.take n FL.drain)) x
@@ -368,6 +415,7 @@ inspect $ 'take `hasNoType` ''SPEC
 inspect $ 'take `hasNoType` ''FL.Tuple'Fused
 #endif
 
+{-# ANN and CheckFusion #-}
 {-# NOINLINE and #-}
 and :: Int -> Int -> IO Bool
 and n = withStream n $ Stream.fold FL.and . fmap (<= (n + 1))
@@ -378,6 +426,7 @@ inspect $ 'and `hasNoType` ''FL.Step
 inspect $ 'and `hasNoType` ''SPEC
 #endif
 
+{-# ANN or CheckFusion #-}
 {-# NOINLINE or #-}
 or :: Int -> Int -> IO Bool
 or n = withStream n $ Stream.fold FL.or . fmap (> (n + 1))
@@ -392,6 +441,7 @@ inspect $ 'or `hasNoType` ''SPEC
 -- Filter
 -------------------------------------------------------------------------------
 
+{-# ANN filter CheckFusion #-}
 {-# NOINLINE filter #-}
 filter :: Int -> Int -> IO ()
 filter n = withStream n $ Stream.fold (FL.filter even FL.drain)
@@ -402,6 +452,7 @@ inspect $ 'filter `hasNoType` ''FL.Step
 inspect $ 'filter `hasNoType` ''SPEC
 #endif
 
+{-# ANN postscanlMaybe CheckFusion #-}
 {-# NOINLINE postscanlMaybe #-}
 postscanlMaybe :: Int -> Int -> IO ()
 postscanlMaybe n = withStream n $
@@ -413,6 +464,7 @@ inspect $ 'postscanlMaybe `hasNoType` ''FL.Step
 inspect $ 'postscanlMaybe `hasNoType` ''SPEC
 #endif
 
+{-# ANN postscanlMaybe_x2 CheckFusion #-}
 {-# NOINLINE postscanlMaybe_x2 #-}
 postscanlMaybe_x2 :: Int -> Int -> IO ()
 postscanlMaybe_x2 n = withStream n $
@@ -440,6 +492,7 @@ sequence_ value =
 -- Splitting in two
 -------------------------------------------------------------------------------
 
+{-# ANN splitWith CheckFusion #-}
 {-# NOINLINE splitWith #-}
 splitWith :: Int -> Int -> IO (Bool, Bool)
 splitWith n = withStream n $
@@ -456,6 +509,7 @@ inspect $ 'splitWith `hasNoType` ''SPEC
 inspect $ 'splitWith `hasNoType` ''FL.SeqFoldState
 #endif
 
+{-# ANN split_ CheckFusion #-}
 {-# NOINLINE split_ #-}
 split_ :: Int -> Int -> IO Bool
 split_ n = withStream n $
@@ -472,6 +526,7 @@ inspect $ 'split_ `hasNoType` ''SPEC
 inspect $ 'split_ `hasNoType` ''FL.SeqFoldState_
 #endif
 
+{-# ANN shortest CheckFusion #-}
 {-# NOINLINE shortest #-}
 shortest :: Int -> Int -> IO (Either Int Int)
 shortest n = withStream n $ Stream.fold (FL.shortest FL.sum FL.length)
@@ -483,6 +538,7 @@ inspect $ 'shortest `hasNoType` ''FL.Step
 inspect $ 'shortest `hasNoType` ''SPEC
 #endif
 
+{-# ANN longest CheckFusion #-}
 {-# NOINLINE longest #-}
 longest :: Int -> Int -> IO (Either Int Int)
 longest n = withStream n $ Stream.fold (FL.longest FL.sum FL.length)
@@ -495,6 +551,8 @@ inspect $ 'longest `hasNoType` ''SPEC
 inspect $ 'longest `hasNoType` ''FL.LongestState
 #endif
 
+{-# ANN foldBreak (PermitPatternMatches [''Stream.Step,''Int]) #-}
+{-# ANN foldBreak (PermitConstructions [''Int,''Stream.Step]) #-}
 {-# NOINLINE foldBreak #-}
 foldBreak :: Int -> Int -> IO ()
 foldBreak n = withStream n go
@@ -507,6 +565,7 @@ foldBreak n = withStream n go
 -- Split generated streams (not a file)
 -------------------------------------------------------------------------------
 
+{-# ANN many CheckFusion #-}
 {-# NOINLINE many #-}
 many :: Int -> Int -> IO ()
 many n = withStream n $ Stream.fold (FL.many (FL.take 1 FL.drain) FL.drain)
@@ -518,6 +577,7 @@ inspect $ 'many `hasNoType` ''SPEC
 inspect $ 'many `hasNoType` ''FL.ManyState
 #endif
 
+{-# ANN takeEndBy_ CheckFusion #-}
 {-# NOINLINE takeEndBy_ #-}
 takeEndBy_ :: Int -> Int -> IO ()
 takeEndBy_ n = withStream n $ Stream.fold (FL.takeEndBy_ (>= n) FL.drain)
@@ -539,6 +599,9 @@ toarr :: String -> Array Word8
 toarr = Array.fromList . fmap (fromIntegral . ord)
 
 -- | Split on line feed.
+{-# ANN takeEndBy__Infix_FileRead (PermitPatternMatches
+    [''Int,''Array]) #-}
+{-# ANN takeEndBy__Infix_FileRead (PermitCalls ['lazy, 'hGetBufSome]) #-}
 {-# NOINLINE takeEndBy__Infix_FileRead #-}
 takeEndBy__Infix_FileRead :: Handle -> IO Int
 takeEndBy__Infix_FileRead inh =
@@ -556,6 +619,9 @@ inspect $ 'takeEndBy__Infix_FileRead `hasNoType` ''MutArray.ArrayUnsafe
 #endif
 
 -- | Split on line feed.
+{-# ANN takeEndBy__Suffix_FileRead (PermitPatternMatches
+    [''Int,''Array]) #-}
+{-# ANN takeEndBy__Suffix_FileRead (PermitCalls ['lazy, 'hGetBufSome]) #-}
 {-# NOINLINE takeEndBy__Suffix_FileRead #-}
 takeEndBy__Suffix_FileRead :: Handle -> IO Int
 takeEndBy__Suffix_FileRead inh =
@@ -575,6 +641,10 @@ inspect $ 'takeEndBy__Suffix_FileRead `hasNoType` ''MutArray.ArrayUnsafe
 #endif
 
 -- | Split on line feed.
+{-# ANN takeEndBy__Suffix_ParseMany_FileRead (PermitPatternMatches
+    [''Int,''Array]) #-}
+{-# ANN takeEndBy__Suffix_ParseMany_FileRead (PermitCalls
+    ['lazy, 'hGetBufSome]) #-}
 {-# NOINLINE takeEndBy__Suffix_ParseMany_FileRead #-}
 takeEndBy__Suffix_ParseMany_FileRead :: Handle -> IO Int
 takeEndBy__Suffix_ParseMany_FileRead inh =
@@ -585,6 +655,9 @@ takeEndBy__Suffix_ParseMany_FileRead inh =
      -- >>= print
 
 -- | Split suffix with line feed.
+{-# ANN takeEndBy_Suffix_FileRead (PermitPatternMatches
+    [''Int,''Array]) #-}
+{-# ANN takeEndBy_Suffix_FileRead (PermitCalls ['lazy, 'hGetBufSome]) #-}
 {-# NOINLINE takeEndBy_Suffix_FileRead #-}
 takeEndBy_Suffix_FileRead :: Handle -> IO Int
 takeEndBy_Suffix_FileRead inh =
@@ -604,6 +677,13 @@ inspect $ 'takeEndBy_Suffix_FileRead `hasNoType` ''MutArray.ArrayUnsafe
 #endif
 
 -- | Infix split on a word8 sequence.
+{-# ANN takeEndBySeq__Infix_FileRead (PermitPatternMatches
+    [''[],''Char,''Int,''IO,''MutArray,''Word8,''State
+    ,''Array,''Word,''Word32,''GroupState,''MutByteArray]) #-}
+{-# ANN takeEndBySeq__Infix_FileRead (PermitConstructions
+    [ ''Word8, ''Int, ''Word32, ''MutArray, ''State, ''Word, ''GroupState
+    , ''MutByteArray]) #-}
+{-# ANN takeEndBySeq__Infix_FileRead (PermitCalls ['lazy, 'hGetBufSome]) #-}
 {-# NOINLINE takeEndBySeq__Infix_FileRead #-}
 takeEndBySeq__Infix_FileRead :: String -> Handle -> IO Int
 takeEndBySeq__Infix_FileRead str inh =
@@ -617,6 +697,13 @@ takeEndBySeq__Infix_FileRead str inh =
 #endif
 
 -- | Infix split on a word8 sequence.
+{-# ANN takeEndBySeq__Infix_Long_FileRead (PermitPatternMatches
+    [''Int,''Word,''Array,''MutByteArray
+    ,''Word32,''MutArray]) #-}
+{-# ANN takeEndBySeq__Infix_Long_FileRead (PermitConstructions
+    [ ''Int, ''Word32, ''Word, ''MutByteArray, ''MutArray]) #-}
+{-# ANN takeEndBySeq__Infix_Long_FileRead (PermitCalls
+    ['lazy, 'hGetBufSome]) #-}
 {-# NOINLINE takeEndBySeq__Infix_Long_FileRead #-}
 takeEndBySeq__Infix_Long_FileRead :: Handle -> IO Int
 takeEndBySeq__Infix_Long_FileRead inh = do
@@ -626,6 +713,14 @@ takeEndBySeq__Infix_Long_FileRead inh = do
         $ Handle.read inh -- >>= print
 
 -- | Split on suffix sequence.
+{-# ANN takeEndBySeq__Suffix_FileRead (PermitPatternMatches
+    [''[],''Char,''Int,''IO,''MutArray,''Word8,''State
+    ,''Array,''(),''Word,''SplitOnSeqState,''MutByteArray,''Word32
+    ,''GroupState]) #-}
+{-# ANN takeEndBySeq__Suffix_FileRead (PermitConstructions
+    [ ''Word8, ''Int, ''Word32, ''MutArray, ''State, ''Word
+    , ''SplitOnSeqState, ''MutByteArray, ''GroupState]) #-}
+{-# ANN takeEndBySeq__Suffix_FileRead (PermitCalls ['lazy, 'hGetBufSome]) #-}
 {-# NOINLINE takeEndBySeq__Suffix_FileRead #-}
 takeEndBySeq__Suffix_FileRead :: String -> Handle -> IO Int
 takeEndBySeq__Suffix_FileRead str inh =
@@ -639,6 +734,13 @@ takeEndBySeq__Suffix_FileRead str inh =
 #endif
 
 -- | Split on suffix sequence.
+{-# ANN takeEndBySeq_Suffix_FileRead (PermitPatternMatches
+    [''[],''Char,''Int,''IO,''MutArray,''Word8,''State
+    ,''Array,''Word,''Word32,''GroupState,''MutByteArray]) #-}
+{-# ANN takeEndBySeq_Suffix_FileRead (PermitConstructions
+    [ ''Word8, ''Int, ''Word32, ''MutArray, ''State, ''Word, ''GroupState
+    , ''MutByteArray]) #-}
+{-# ANN takeEndBySeq_Suffix_FileRead (PermitCalls ['lazy, 'hGetBufSome]) #-}
 {-# NOINLINE takeEndBySeq_Suffix_FileRead #-}
 takeEndBySeq_Suffix_FileRead :: String -> Handle -> IO Int
 takeEndBySeq_Suffix_FileRead str inh =
@@ -648,6 +750,14 @@ takeEndBySeq_Suffix_FileRead str inh =
 
 
 -- | Infix split on a character sequence.
+{-# ANN takeEndBySeq__Infix_Utf8_FileRead (PermitPatternMatches
+    [''MutArray,''[],''Char,''Int,''State,''IO,''Array
+    ,''Word,''Word32,''Ptr,''Stream.Step,''GroupState,''MutByteArray]) #-}
+{-# ANN takeEndBySeq__Infix_Utf8_FileRead (PermitConstructions
+    [ ''MutArray, ''State, ''Int, ''Word32, ''Word, ''GroupState
+    , ''MutByteArray]) #-}
+{-# ANN takeEndBySeq__Infix_Utf8_FileRead (PermitCalls
+    ['lazy, 'hGetBufSome]) #-}
 {-# NOINLINE takeEndBySeq__Infix_Utf8_FileRead #-}
 takeEndBySeq__Infix_Utf8_FileRead :: String -> Handle -> IO Int
 takeEndBySeq__Infix_Utf8_FileRead str inh =
@@ -663,6 +773,7 @@ takeEndBySeq__Infix_Utf8_FileRead str inh =
 -- Distributing by parallel application
 -------------------------------------------------------------------------------
 
+{-# ANN teeWith_SumLength CheckFusion #-}
 {-# NOINLINE teeWith_SumLength #-}
 teeWith_SumLength :: Int -> Int -> IO (Int, Int)
 teeWith_SumLength n =
@@ -675,6 +786,7 @@ inspect $ 'teeWith_SumLength `hasNoType` ''SPEC
 inspect $ 'teeWith_SumLength `hasNoType` ''FL.TeeState
 #endif
 
+{-# ANN teeWith_AllAny CheckFusion #-}
 {-# NOINLINE teeWith_AllAny #-}
 teeWith_AllAny :: Int -> Int -> IO (Bool, Bool)
 teeWith_AllAny n = withStream n $
@@ -687,6 +799,7 @@ inspect $ 'teeWith_AllAny `hasNoType` ''SPEC
 inspect $ 'teeWith_AllAny `hasNoType` ''FL.TeeState
 #endif
 
+{-# ANN teeWithFst CheckFusion #-}
 {-# NOINLINE teeWithFst #-}
 teeWithFst :: Int -> Int -> IO (Int, Int)
 teeWithFst n = withStream n $ Stream.fold (FL.teeWithFst (,) FL.sum FL.length)
@@ -698,6 +811,7 @@ inspect $ 'teeWithFst `hasNoType` ''SPEC
 inspect $ 'teeWithFst `hasNoType` ''FL.TeeFstState
 #endif
 
+{-# ANN teeWithMin CheckFusion #-}
 {-# NOINLINE teeWithMin #-}
 teeWithMin :: Int -> Int -> IO (Int, Int)
 teeWithMin n = withStream n $ Stream.fold (FL.teeWithMin (,) FL.sum FL.length)
@@ -709,6 +823,7 @@ inspect $ 'teeWithMin `hasNoType` ''FL.Step
 inspect $ 'teeWithMin `hasNoType` ''SPEC
 #endif
 
+{-# ANN distribute CheckFusion #-}
 {-# NOINLINE distribute #-}
 distribute :: Int -> Int -> IO [Int]
 distribute n = withStream n $ Stream.fold (FL.distribute [FL.sum, FL.length])
@@ -721,6 +836,7 @@ distribute n = withStream n $ Stream.fold (FL.distribute [FL.sum, FL.length])
 oddEven :: Int -> Either Int Int
 oddEven x = if odd x then Left x else Right x
 
+{-# ANN partition CheckFusion #-}
 {-# NOINLINE partition #-}
 partition :: Int -> Int -> IO (Int, Int)
 partition n = withStream n $ Stream.fold $ FL.lmap oddEven (FL.partition FL.sum FL.length)
@@ -732,6 +848,7 @@ inspect $ 'partition `hasNoType` ''SPEC
 inspect $ 'partition `hasNoType` ''FL.TeeState
 #endif
 
+{-# ANN partitionByFstM CheckFusion #-}
 {-# NOINLINE partitionByFstM #-}
 partitionByFstM :: Int -> Int -> IO (Int, Int)
 partitionByFstM n = withStream n $
@@ -744,6 +861,7 @@ inspect $ 'partitionByFstM `hasNoType` ''SPEC
 inspect $ 'partitionByFstM `hasNoType` ''FL.TeeFstState
 #endif
 
+{-# ANN partitionByMinM CheckFusion #-}
 {-# NOINLINE partitionByMinM #-}
 partitionByMinM :: Int -> Int -> IO (Int, Int)
 partitionByMinM n = withStream n $
@@ -753,6 +871,7 @@ partitionByMinM n = withStream n $
 -- Unzip
 -------------------------------------------------------------------------------
 
+{-# ANN unzip CheckFusion #-}
 {-# NOINLINE unzip #-}
 unzip :: Int -> Int -> IO (Int, Int)
 unzip n = withStream n $ Stream.fold $ FL.lmap (\a -> (a, a)) (FL.unzip FL.sum FL.length)
@@ -764,6 +883,7 @@ inspect $ 'unzip `hasNoType` ''SPEC
 inspect $ 'unzip `hasNoType` ''FL.TeeState
 #endif
 
+{-# ANN unzipWithFstM CheckFusion #-}
 {-# NOINLINE unzipWithFstM #-}
 unzipWithFstM :: Int -> Int -> IO (Int, Int)
 unzipWithFstM n = withStream n $ Stream.fold (FL.unzipWithFstM f FL.sum FL.length)
@@ -776,6 +896,7 @@ inspect $ 'unzipWithFstM `hasNoType` ''SPEC
 inspect $ 'unzipWithFstM `hasNoType` ''FL.TeeFstState
 #endif
 
+{-# ANN unzipWithMinM CheckFusion #-}
 {-# NOINLINE unzipWithMinM #-}
 unzipWithMinM :: Int -> Int -> IO (Int, Int)
 unzipWithMinM n = withStream n $ Stream.fold (FL.unzipWithMinM f FL.sum FL.length)
@@ -785,6 +906,8 @@ unzipWithMinM n = withStream n $ Stream.fold (FL.unzipWithMinM f FL.sum FL.lengt
 -- Nested
 -------------------------------------------------------------------------------
 
+{-# ANN unfoldEach (PermitPatternMatches [''FL.Step]) #-}
+{-# ANN unfoldEach (PermitConstructions [''FL.Step]) #-}
 {-# NOINLINE unfoldEach #-}
 unfoldEach :: Int -> Int -> IO ()
 unfoldEach n start =
@@ -795,6 +918,7 @@ unfoldEach n start =
 -- Transformation
 -------------------------------------------------------------------------------
 
+{-# ANN lmap CheckFusion #-}
 {-# NOINLINE lmap #-}
 lmap :: Int -> Int -> IO ()
 lmap n = withStream n $ Stream.fold (FL.lmap (+ 1) FL.drain)
@@ -805,6 +929,7 @@ inspect $ 'lmap `hasNoType` ''FL.Step
 inspect $ 'lmap `hasNoType` ''SPEC
 #endif
 
+{-# ANN mapMaybe CheckFusion #-}
 {-# NOINLINE mapMaybe #-}
 mapMaybe :: Int -> Int -> IO ()
 mapMaybe n = withStream n $
@@ -816,11 +941,13 @@ inspect $ 'mapMaybe `hasNoType` ''FL.Step
 inspect $ 'mapMaybe `hasNoType` ''SPEC
 #endif
 
+{-# ANN rmapM_Sequence CheckFusion #-}
 {-# NOINLINE rmapM_Sequence #-}
 rmapM_Sequence :: Int -> Int -> IO ()
 rmapM_Sequence n =
     withStream n $ Stream.fold (FL.rmapM id (return <$> FL.drain))
 
+{-# ANN rmapM CheckFusion #-}
 {-# NOINLINE rmapM #-}
 rmapM :: Int -> Int -> IO ()
 rmapM n = withStream n $ Stream.fold (FL.rmapM return FL.drain)
@@ -831,6 +958,7 @@ inspect $ 'rmapM `hasNoType` ''FL.Step
 inspect $ 'rmapM `hasNoType` ''SPEC
 #endif
 
+{-# ANN pipe CheckFusion #-}
 {-# NOINLINE pipe #-}
 pipe :: Int -> Int -> IO ()
 pipe n = withStream n $
@@ -842,6 +970,7 @@ inspect $ 'pipe `hasNoType` ''FL.Step
 inspect $ 'pipe `hasNoType` ''SPEC
 #endif
 
+{-# ANN scanl CheckFusion #-}
 {-# NOINLINE scanl #-}
 scanl :: Int -> Int -> IO ()
 scanl n = withStream n $ Stream.fold $ FL.scanl Scanl.sum FL.drain
@@ -852,6 +981,7 @@ inspect $ 'scanl `hasNoType` ''FL.Step
 inspect $ 'scanl `hasNoType` ''SPEC
 #endif
 
+{-# ANN scanlMany CheckFusion #-}
 {-# NOINLINE scanlMany #-}
 scanlMany :: Int -> Int -> IO ()
 scanlMany n = withStream n $
@@ -863,6 +993,7 @@ inspect $ 'scanlMany `hasNoType` ''Step
 inspect $ 'scanlMany `hasNoType` ''SPEC
 #endif
 
+{-# ANN postscanl CheckFusion #-}
 {-# NOINLINE postscanl #-}
 postscanl :: Int -> Int -> IO ()
 postscanl n = withStream n $ Stream.fold $ FL.postscanl Scanl.sum FL.drain
@@ -877,10 +1008,13 @@ inspect $ 'postscanl `hasNoType` ''SPEC
 -- O(n)-heap: elimination (building structures)
 -------------------------------------------------------------------------------
 
+{-# ANN toList (PermitConstructions [''[],''Int]) #-}
 {-# NOINLINE toList #-}
 toList :: Int -> Int -> IO [Int]
 toList n = withStream n $ Stream.fold FL.toList
 
+{-# ANN toListRev (PermitPatternMatches [''Int,''SPEC,''[]]) #-}
+{-# ANN toListRev (PermitConstructions [''[],''Int]) #-}
 {-# NOINLINE toListRev #-}
 toListRev :: Int -> Int -> IO [Int]
 toListRev n = withStream n $ Stream.fold FL.toListRev
@@ -892,18 +1026,24 @@ toListRev n = withStream n $ Stream.fold FL.toListRev
 rnfStream :: NFData a => Stream Identity a -> ()
 rnfStream = runIdentity . Stream.fold (FL.foldl' (\_ x -> rnf x) ())
 
+{-# ANN toStream (PermitPatternMatches [''[],''Int]) #-}
+{-# ANN toStream (PermitConstructions [''[],''Int]) #-}
 {-# NOINLINE toStream #-}
 toStream :: Int -> Int -> IO ()
 toStream n = withStream n $ \s -> do
     xs <- Stream.fold FL.toStream s
     pure $! rnfStream xs
 
+{-# ANN toStreamRev (PermitPatternMatches [''[],''Int,''SPEC]) #-}
+{-# ANN toStreamRev (PermitConstructions [''[],''Int]) #-}
 {-# NOINLINE toStreamRev #-}
 toStreamRev :: Int -> Int -> IO ()
 toStreamRev n = withStream n $ \s -> do
     xs <- Stream.fold FL.toStreamRev s
     pure $! rnfStream xs
 
+{-# ANN nub (PermitPatternMatches [''Set,''Int,''Maybe]) #-}
+{-# ANN nub (PermitConstructions [''Set,''Maybe,''Int]) #-}
 {-# NOINLINE nub #-}
 nub :: Int -> Int -> IO (Maybe Int)
 nub n = withStream n $ Stream.fold FL.nub
@@ -923,37 +1063,73 @@ getFold k = return $ Just $ case k of
     1 -> FL.length
     _ -> FL.length
 
+{-# ANN demuxerToContainer_Map (PermitPatternMatches
+    [''Map,''Int,''Tuple',''Fold,''FL.Step,''Maybe]) #-}
+{-# ANN demuxerToContainer_Map (PermitConstructions
+    [''Int, ''FL.Step, ''Fold, ''Map, ''Maybe, ''Tuple']) #-}
+{-# ANN demuxerToContainer_Map (PermitTypeClasses [''IP]) #-}
+{-# ANN demuxerToContainer_Map (PermitCalls ['undefined]) #-}
 {-# NOINLINE demuxerToContainer_Map #-}
 demuxerToContainer_Map :: Int -> Int -> Int -> IO (Map Int Int)
 demuxerToContainer_Map buckets n =
     withStream n $ Stream.fold (FL.demuxerToContainer (getKey buckets) getFold)
 
+{-# ANN demuxerToContainer_IntMap (PermitPatternMatches
+    [''Int,''Tuple',''IntMap,''Fold,''FL.Step]) #-}
+{-# ANN demuxerToContainer_IntMap (PermitConstructions
+    [''Int, ''FL.Step, ''Fold, ''Tuple', ''IntMap]) #-}
+{-# ANN demuxerToContainer_IntMap (PermitTypeClasses [''IP]) #-}
+{-# ANN demuxerToContainer_IntMap (PermitCalls ['undefined]) #-}
 {-# NOINLINE demuxerToContainer_IntMap #-}
 demuxerToContainer_IntMap :: Int -> Int -> Int -> IO (IntMap Int)
 demuxerToContainer_IntMap buckets n =
     withStream n $ Stream.fold (FL.demuxerToContainer (getKey buckets) getFold)
 
+{-# ANN demuxerToContainerIO_Map (PermitPatternMatches
+    [''STRef, ''Map, ''Int, ''Tuple', ''FL.Step, ''Maybe]) #-}
+{-# ANN demuxerToContainerIO_Map (PermitConstructions
+    [ ''Map, ''Int, ''FL.Step, ''Maybe, ''Tuple', ''STRef]) #-}
+{-# ANN demuxerToContainerIO_Map (PermitTypeClasses [''IP]) #-}
+{-# ANN demuxerToContainerIO_Map (PermitCalls
+    ['readMutVar#, 'newMutVar#, 'writeMutVar#, 'undefined]) #-}
 {-# NOINLINE demuxerToContainerIO_Map #-}
 demuxerToContainerIO_Map :: Int -> Int -> Int -> IO (Map Int Int)
 demuxerToContainerIO_Map buckets n =
     withStream n
         $ Stream.fold (FL.demuxerToContainerIO (getKey buckets) getFold)
 
+{-# ANN toContainer_Map (PermitPatternMatches
+    [''Tuple',''Map,''Int,''Maybe]) #-}
+{-# ANN toContainer_Map (PermitConstructions [''Map,''Int,''Maybe,''Tuple']) #-}
 {-# NOINLINE toContainer_Map #-}
 toContainer_Map :: Int -> Int -> Int -> IO (Map Int Int)
 toContainer_Map buckets n =
     withStream n $ Stream.fold (FL.toContainer (getKey buckets) FL.sum)
 
+{-# ANN toContainer_IntMap (PermitPatternMatches
+    [''IntMap,''Tuple',''Int]) #-}
+{-# ANN toContainer_IntMap (PermitConstructions [''IntMap]) #-}
+{-# ANN toContainer_IntMap (PermitCalls ['IntMap.insert]) #-}
 {-# NOINLINE toContainer_IntMap #-}
 toContainer_IntMap :: Int -> Int -> Int -> IO (IntMap Int)
 toContainer_IntMap buckets n =
     withStream n $ Stream.fold (FL.toContainer (getKey buckets) FL.sum)
 
+{-# ANN toContainerIO_Map (PermitPatternMatches
+    [''STRef, ''Map, ''Int, ''Maybe]) #-}
+{-# ANN toContainerIO_Map (PermitConstructions
+    [''Map, ''Int, ''Maybe, ''STRef]) #-}
+{-# ANN toContainerIO_Map (PermitCalls
+    ['readMutVar#, 'newMutVar#, 'writeMutVar#]) #-}
 {-# NOINLINE toContainerIO_Map #-}
 toContainerIO_Map :: Int -> Int -> Int -> IO (Map Int Int)
 toContainerIO_Map buckets n =
     withStream n $ Stream.fold (FL.toContainerIO (getKey buckets) FL.sum)
 
+{-# ANN toContainerIO_IntMap (PermitPatternMatches [''IntMap, ''STRef]) #-}
+{-# ANN toContainerIO_IntMap (PermitConstructions [''IntMap]) #-}
+{-# ANN toContainerIO_IntMap (PermitCalls
+    ['readMutVar#, 'newMutVar#, 'writeMutVar#, 'IntMap.insert]) #-}
 {-# NOINLINE toContainerIO_IntMap #-}
 toContainerIO_IntMap :: Int -> Int -> Int -> IO (IntMap Int)
 toContainerIO_IntMap buckets n =
@@ -963,6 +1139,12 @@ toContainerIO_IntMap buckets n =
 -- N-space
 -------------------------------------------------------------------------------
 
+{-# ANN concatMap (PermitPatternMatches
+    [''ConcatMapState,''Tuple'Fused,''Int,''FL.Step,''Fold]) #-}
+{-# ANN concatMap (PermitConstructions
+    [ ''FL.Step, ''ConcatMapState, ''Tuple'Fused, ''Int, ''Fold]) #-}
+{-# ANN concatMap (PermitTypeClasses [''IP]) #-}
+{-# ANN concatMap (PermitCalls ['error, 'undefined]) #-}
 {-# NOINLINE concatMap #-}
 concatMap :: Int -> Int -> IO ()
 concatMap n = withStream n $ Stream.fold (sequence_ n)

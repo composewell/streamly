@@ -37,7 +37,7 @@ import Prelude
     , snd
     , undefined
     )
-import Streamly.Internal.Data.MutArray (MutArray)
+import Streamly.Internal.Data.MutArray (ArrayUnsafe, MutArray)
 
 import qualified Streamly.Internal.Data.Array as Array
 import qualified Streamly.Internal.Data.MutArray as MArray
@@ -46,6 +46,7 @@ import qualified Streamly.Internal.Data.Stream as Stream
 
 import Test.Tasty.Bench
 import Streamly.Benchmark.Common hiding (benchPureSrc)
+import Fusion.Plugin.Types
 import Streamly.Benchmark.Data.MutArray.Type
     (typeCommonBenchmarks, benchIO, withArray, sourceUnfoldrM)
 
@@ -78,32 +79,47 @@ onArray value f arr =
     Stream.fold (MArray.createOf value) $ f $ Stream.unfold MArray.reader arr
 
 -- XXX these are not fusing
+{-# ANN scanl'_x1 CheckFusion #-}
 {-# NOINLINE scanl'_x1 #-}
 scanl'_x1 :: Int -> Int -> IO (Stream Int)
 scanl'_x1 value =
     withArray value
         $ composeN 1 $ onArray value $ Stream.scanl (Scanl.scanl' (+) 0)
 
+{-# ANN scanl'_x4 (PermitPatternMatches
+    [''MutArray,''IO]) #-}
+{-# ANN scanl'_x4 (PermitConstructions
+    [''MutArray]) #-}
 {-# NOINLINE scanl'_x4 #-}
 scanl'_x4 :: Int -> Int -> IO (Stream Int)
 scanl'_x4 value =
     withArray value
         $ composeN 4 $ onArray value $ Stream.scanl (Scanl.scanl' (+) 0)
 
+{-# ANN scanl1'_x1 CheckFusion #-}
 {-# NOINLINE scanl1'_x1 #-}
 scanl1'_x1 :: Int -> Int -> IO (Stream Int)
 scanl1'_x1 value =
     withArray value $ composeN 1 $ onArray value $ Stream.scanl1' (+)
 
+{-# ANN scanl1'_x4 (PermitPatternMatches
+    [''MutArray,''IO,''ArrayUnsafe]) #-}
+{-# ANN scanl1'_x4 (PermitConstructions
+    [''MutArray,''ArrayUnsafe]) #-}
 {-# NOINLINE scanl1'_x4 #-}
 scanl1'_x4 :: Int -> Int -> IO (Stream Int)
 scanl1'_x4 value =
     withArray value $ composeN 4 $ onArray value $ Stream.scanl1' (+)
 
+{-# ANN fmap_x1 CheckFusion #-}
 {-# NOINLINE fmap_x1 #-}
 fmap_x1 :: Int -> Int -> IO (Stream Int)
 fmap_x1 value = withArray value $ composeN 1 $ onArray value $ fmap (+ 1)
 
+{-# ANN fmap_x4 (PermitPatternMatches
+    [''MutArray,''IO,''ArrayUnsafe]) #-}
+{-# ANN fmap_x4 (PermitConstructions
+    [''MutArray,''ArrayUnsafe]) #-}
 {-# NOINLINE fmap_x4 #-}
 fmap_x4 :: Int -> Int -> IO (Stream Int)
 fmap_x4 value = withArray value $ composeN 4 $ onArray value $ fmap (+ 1)

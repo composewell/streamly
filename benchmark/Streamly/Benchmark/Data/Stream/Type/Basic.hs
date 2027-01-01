@@ -36,17 +36,18 @@ module Stream.Type.Basic
     ) where
 
 #ifdef INSPECTION
-import GHC.Types (SPEC(..))
 import Test.Inspection
 import qualified Streamly.Internal.Data.Fold as FL
 import qualified Streamly.Internal.Data.Producer as Producer
 #endif
 
+import GHC.Types (SPEC(..))
 import Control.Monad (when)
 import Control.Monad.IO.Class (MonadIO(..))
 import Control.DeepSeq (NFData(..))
 import Data.Functor.Identity (Identity(..), runIdentity)
-import Streamly.Internal.Data.Stream (Stream)
+import Streamly.Internal.Data.Maybe.Strict (Maybe'(..))
+import Streamly.Internal.Data.Stream (Stream, Step)
 import System.Random (randomRIO)
 
 import qualified Data.Foldable as F
@@ -59,6 +60,7 @@ import qualified Streamly.Internal.Data.Stream as Stream
 import Test.Tasty.Bench
 import Stream.Common hiding (benchIO, drain)
 import Streamly.Benchmark.Common
+import Fusion.Plugin.Types
 import Prelude hiding (mapM)
 
 {-# INLINE benchIO #-}
@@ -89,6 +91,8 @@ withPureStream value f n = return (f (sourceUnfoldr value n))
 -- fromList
 -------------------------------------------------------------------------------
 
+{-# ANN fromList (PermitPatternMatches [''[]]) #-}
+{-# ANN fromList (PermitConstructions [''[],''Int]) #-}
 {-# NOINLINE fromList #-}
 fromList :: Int -> Int -> IO ()
 fromList value = withDrain $ \n -> Stream.fromList [n..n+value]
@@ -104,6 +108,8 @@ inspect $ 'fromList `hasNoType` ''SPEC
 -- elements we generate value/2 tuples and reduce each tuple's 'fromTuple'
 -- stream with a light 'sum' fold (avoiding a heavy, non-fusible 'concatMap'
 -- that would mask the cost of 'fromTuple').
+{-# ANN fromTuple (PermitPatternMatches [''[],''(,),''Int]) #-}
+{-# ANN fromTuple (PermitConstructions [''[],''Int,''(,)]) #-}
 {-# NOINLINE fromTuple #-}
 fromTuple :: Int -> Int -> IO ()
 fromTuple value = withDrain $ \n ->
@@ -118,6 +124,8 @@ inspect $ 'fromTuple `hasNoType` ''Fold.Step
 inspect $ 'fromTuple `hasNoType` ''SPEC
 #endif
 
+{-# ANN fromList_IsList (PermitPatternMatches [''[]]) #-}
+{-# ANN fromList_IsList (PermitConstructions [''[],''Int]) #-}
 {-# NOINLINE fromList_IsList #-}
 fromList_IsList :: Int -> Int -> IO ()
 fromList_IsList value = withDrainPure $ \n -> GHC.fromList [n..n+value]
@@ -129,6 +137,8 @@ inspect $ 'fromList_IsList `hasNoType` ''Fold.Step
 inspect $ 'fromList_IsList `hasNoType` ''SPEC
 #endif
 
+{-# ANN fromString_IsString (PermitPatternMatches [''[]]) #-}
+{-# ANN fromString_IsString (PermitConstructions [''[]]) #-}
 {-# NOINLINE fromString_IsString #-}
 fromString_IsString :: Int -> Int -> IO ()
 fromString_IsString value = withDrainPure $ \n ->
@@ -150,6 +160,7 @@ read_ReadInstance str =
         _ -> error "read_ReadInstance: no parse"
 
 -- For comparisons
+{-# ANN read_HaskellLists (PermitPatternMatches [''[],''(,)]) #-}
 {-# NOINLINE read_HaskellLists #-}
 read_HaskellLists :: String -> [Int]
 read_HaskellLists str =
@@ -166,6 +177,7 @@ instance NFData a => NFData (Stream Identity a) where
 -- Foldable Instance
 -------------------------------------------------------------------------------
 
+{-# ANN foldl'_Foldable (PermitConstructions [''Int]) #-}
 {-# NOINLINE foldl'_Foldable #-}
 foldl'_Foldable :: Int -> Int -> Int
 foldl'_Foldable value n =
@@ -176,6 +188,7 @@ inspect $ hasNoTypeClasses 'foldl'_Foldable
 inspect $ 'foldl'_Foldable `hasNoType` ''Stream.Step
 #endif
 
+{-# ANN foldr_Elem_Foldable CheckFusion #-}
 {-# NOINLINE foldr_Elem_Foldable #-}
 foldr_Elem_Foldable :: Int -> Int -> Bool
 foldr_Elem_Foldable value n =
@@ -190,6 +203,7 @@ inspect $ 'foldr_Elem_Foldable `hasNoType` ''Fold.Step
 inspect $ 'foldr_Elem_Foldable `hasNoType` ''SPEC
 #endif
 
+{-# ANN sum_Foldable (PermitConstructions [''Int]) #-}
 {-# NOINLINE sum_Foldable #-}
 sum_Foldable :: Int -> Int -> Int
 sum_Foldable value n =
@@ -202,6 +216,7 @@ inspect $ 'sum_Foldable `hasNoType` ''Fold.Step
 inspect $ 'sum_Foldable `hasNoType` ''SPEC
 #endif
 
+{-# ANN product_Foldable (PermitConstructions [''Int]) #-}
 {-# NOINLINE product_Foldable #-}
 product_Foldable :: Int -> Int -> Int
 product_Foldable value n =
@@ -219,6 +234,7 @@ _null_Foldable :: Int -> Int -> Bool
 _null_Foldable value n =
     Prelude.null (sourceUnfoldr value n :: Stream Identity Int)
 
+{-# ANN elem_Foldable CheckFusion #-}
 {-# NOINLINE elem_Foldable #-}
 elem_Foldable :: Int -> Int -> Bool
 elem_Foldable value n =
@@ -231,6 +247,7 @@ inspect $ 'elem_Foldable `hasNoType` ''Fold.Step
 inspect $ 'elem_Foldable `hasNoType` ''SPEC
 #endif
 
+{-# ANN notElem_Foldable CheckFusion #-}
 {-# NOINLINE notElem_Foldable #-}
 notElem_Foldable :: Int -> Int -> Bool
 notElem_Foldable value n =
@@ -243,6 +260,7 @@ inspect $ 'notElem_Foldable `hasNoType` ''Fold.Step
 inspect $ 'notElem_Foldable `hasNoType` ''SPEC
 #endif
 
+{-# ANN find_Foldable CheckFusion #-}
 {-# NOINLINE find_Foldable #-}
 find_Foldable :: Int -> Int -> Maybe Int
 find_Foldable value n =
@@ -255,6 +273,7 @@ inspect $ 'find_Foldable `hasNoType` ''Fold.Step
 inspect $ 'find_Foldable `hasNoType` ''SPEC
 #endif
 
+{-# ANN all_Foldable CheckFusion #-}
 {-# NOINLINE all_Foldable #-}
 all_Foldable :: Int -> Int -> Bool
 all_Foldable value n =
@@ -268,6 +287,7 @@ inspect $ 'all_Foldable `hasNoType` ''SPEC
 #endif
 
 {- HLINT ignore "Use any"-}
+{-# ANN any_Foldable CheckFusion #-}
 {-# NOINLINE any_Foldable #-}
 any_Foldable :: Int -> Int -> Bool
 any_Foldable value n =
@@ -281,6 +301,7 @@ inspect $ 'any_Foldable `hasNoType` ''SPEC
 #endif
 
 {- HLINT ignore "Use all"-}
+{-# ANN and_Foldable CheckFusion #-}
 {-# NOINLINE and_Foldable #-}
 and_Foldable :: Int -> Int -> Bool
 and_Foldable value n =
@@ -295,6 +316,7 @@ inspect $ 'and_Foldable `hasNoType` ''SPEC
 #endif
 
 {- HLINT ignore "Use any"-}
+{-# ANN or_Foldable CheckFusion #-}
 {-# NOINLINE or_Foldable #-}
 or_Foldable :: Int -> Int -> Bool
 or_Foldable value n =
@@ -308,6 +330,7 @@ inspect $ 'or_Foldable `hasNoType` ''Fold.Step
 inspect $ 'or_Foldable `hasNoType` ''SPEC
 #endif
 
+{-# ANN length_Foldable (PermitConstructions [''Int]) #-}
 {-# NOINLINE length_Foldable #-}
 length_Foldable :: Int -> Int -> Int
 length_Foldable value n =
@@ -320,6 +343,8 @@ inspect $ 'length_Foldable `hasNoType` ''Fold.Step
 inspect $ 'length_Foldable `hasNoType` ''SPEC
 #endif
 
+{-# ANN minimum_Foldable (PermitPatternMatches [''Maybe']) #-}
+{-# ANN minimum_Foldable (PermitConstructions [''Maybe',''Int]) #-}
 {-# NOINLINE minimum_Foldable #-}
 minimum_Foldable :: Int -> Int -> Int
 minimum_Foldable value n =
@@ -332,6 +357,7 @@ inspect $ 'minimum_Foldable `hasNoType` ''Fold.Step
 inspect $ 'minimum_Foldable `hasNoType` ''SPEC
 #endif
 
+{-# ANN min_OrdInstance CheckFusion #-}
 {-# NOINLINE min_OrdInstance #-}
 min_OrdInstance :: Int -> Int -> ()
 min_OrdInstance value n =
@@ -345,6 +371,8 @@ inspect $ 'min_OrdInstance `hasNoType` ''Fold.Step
 inspect $ 'min_OrdInstance `hasNoType` ''SPEC
 #endif
 
+{-# ANN maximum_Foldable (PermitPatternMatches [''Maybe']) #-}
+{-# ANN maximum_Foldable (PermitConstructions [''Maybe',''Int]) #-}
 {-# NOINLINE maximum_Foldable #-}
 maximum_Foldable :: Int -> Int -> Int
 maximum_Foldable value n =
@@ -357,6 +385,8 @@ inspect $ 'maximum_Foldable `hasNoType` ''Fold.Step
 inspect $ 'maximum_Foldable `hasNoType` ''SPEC
 #endif
 
+{-# ANN minimumBy_Foldable (PermitPatternMatches [''Maybe]) #-}
+{-# ANN minimumBy_Foldable (PermitConstructions [''Maybe,''Int]) #-}
 {-# NOINLINE minimumBy_Foldable #-}
 minimumBy_Foldable :: Int -> Int -> Int
 minimumBy_Foldable value n =
@@ -369,10 +399,13 @@ inspect $ 'minimumBy_Foldable `hasNoType` ''Fold.Step
 inspect $ 'minimumBy_Foldable `hasNoType` ''SPEC
 #endif
 
+{-# ANN minimumBy_List_Foldable CheckFusion #-}
 {-# NOINLINE minimumBy_List_Foldable #-}
 minimumBy_List_Foldable :: Int -> Int -> Int
 minimumBy_List_Foldable value n = F.minimumBy compare [1..value+n]
 
+{-# ANN maximumBy_Foldable (PermitPatternMatches [''Maybe]) #-}
+{-# ANN maximumBy_Foldable (PermitConstructions [''Maybe,''Int]) #-}
 {-# NOINLINE maximumBy_Foldable #-}
 maximumBy_Foldable :: Int -> Int -> Int
 maximumBy_Foldable value n =
@@ -385,6 +418,7 @@ inspect $ 'maximumBy_Foldable `hasNoType` ''Fold.Step
 inspect $ 'maximumBy_Foldable `hasNoType` ''SPEC
 #endif
 
+{-# ANN toList_Foldable (PermitConstructions [''[],''Int]) #-}
 {-# NOINLINE toList_Foldable #-}
 toList_Foldable :: Int -> Int -> [Int]
 toList_Foldable value n =
@@ -397,6 +431,7 @@ inspect $ 'toList_Foldable `hasNoType` ''Fold.Step
 inspect $ 'toList_Foldable `hasNoType` ''SPEC
 #endif
 
+{-# ANN mapM__Foldable CheckFusion #-}
 {-# NOINLINE mapM__Foldable #-}
 mapM__Foldable :: Int -> Int -> IO ()
 mapM__Foldable value n =
@@ -409,6 +444,7 @@ inspect $ 'mapM__Foldable `hasNoType` ''Fold.Step
 inspect $ 'mapM__Foldable `hasNoType` ''SPEC
 #endif
 
+{-# ANN sequence__Foldable CheckFusion #-}
 {-# NOINLINE sequence__Foldable #-}
 sequence__Foldable :: Int -> Int -> IO ()
 sequence__Foldable value n =
@@ -430,10 +466,17 @@ _msum_Foldable value n =
 -- Show instance
 -------------------------------------------------------------------------------
 
+{-# ANN show_ShowInstance (PermitPatternMatches [''Int]) #-}
+-- ''Stream is for the calls to the show method of the Show instance of
+-- Nested, which PermitCalls cannot name.
+{-# ANN show_ShowInstance (PermitConstructions
+    [''Int,''Step,''Stream]) #-}
+{-# ANN show_ShowInstance (PermitTypeClasses [''Show]) #-}
 {-# NOINLINE show_ShowInstance #-}
 show_ShowInstance :: Int -> Int -> IO String
 show_ShowInstance value = withPureStream value show
 
+{-# ANN show_HaskellLists CheckFusion #-}
 {-# NOINLINE show_HaskellLists #-}
 show_HaskellLists :: [Int] -> String
 show_HaskellLists = show
@@ -442,6 +485,7 @@ show_HaskellLists = show
 -- Eq and Ord instances
 -------------------------------------------------------------------------------
 
+{-# ANN eq_EqInstance CheckFusion #-}
 {-# NOINLINE eq_EqInstance #-}
 eq_EqInstance :: Int -> Int -> IO Bool
 eq_EqInstance value = withPureStream value $ \src -> src == src
@@ -453,6 +497,7 @@ inspect $ 'eq_EqInstance `hasNoType` ''Fold.Step
 inspect $ 'eq_EqInstance `hasNoType` ''SPEC
 #endif
 
+{-# ANN notEq_EqInstance CheckFusion #-}
 {-# NOINLINE notEq_EqInstance #-}
 notEq_EqInstance :: Int -> Int -> IO Bool
 notEq_EqInstance value = withPureStream value $ \src -> src /= src
@@ -464,6 +509,7 @@ inspect $ 'notEq_EqInstance `hasNoType` ''Fold.Step
 inspect $ 'notEq_EqInstance `hasNoType` ''SPEC
 #endif
 
+{-# ANN lt_OrdInstance CheckFusion #-}
 {-# NOINLINE lt_OrdInstance #-}
 lt_OrdInstance :: Int -> Int -> IO Bool
 lt_OrdInstance value = withPureStream value $ \src -> src < src
@@ -479,6 +525,8 @@ inspect $ 'lt_OrdInstance `hasNoType` ''SPEC
 -- Reductions
 -------------------------------------------------------------------------------
 
+{-# ANN uncons (PermitPatternMatches [''Step,''Int]) #-}
+{-# ANN uncons (PermitConstructions [''Int,''Step]) #-}
 {-# NOINLINE uncons #-}
 uncons :: Int -> Int -> IO ()
 uncons value = withStream value go
@@ -498,6 +546,8 @@ inspect $ 'uncons `hasNoType` ''Fold.Step
 inspect $ 'uncons `hasNoType` ''SPEC
 #endif
 
+{-# ANN foldBreak (PermitPatternMatches [''Step,''Int]) #-}
+{-# ANN foldBreak (PermitConstructions [''Int,''Step]) #-}
 {-# NOINLINE foldBreak #-}
 foldBreak :: Int -> Int -> IO ()
 foldBreak value = withStream value go
@@ -515,6 +565,7 @@ inspect $ 'foldBreak `hasNoType` ''Fold.Step
 inspect $ 'foldBreak `hasNoType` ''SPEC
 #endif
 
+{-# ANN foldrM_Elem CheckFusion #-}
 {-# NOINLINE foldrM_Elem #-}
 foldrM_Elem :: Int -> Int -> IO Bool
 foldrM_Elem value =
@@ -530,6 +581,7 @@ inspect $ 'foldrM_Elem `hasNoType` ''Fold.Step
 inspect $ 'foldrM_Elem `hasNoType` ''SPEC
 #endif
 
+{-# ANN foldrM_Elem_Identity CheckFusion #-}
 {-# NOINLINE foldrM_Elem_Identity #-}
 foldrM_Elem_Identity :: Int -> Int -> IO Bool
 foldrM_Elem_Identity value =
@@ -545,21 +597,25 @@ inspect $ 'foldrM_Elem_Identity `hasNoType` ''Fold.Step
 inspect $ 'foldrM_Elem_Identity `hasNoType` ''SPEC
 #endif
 
+{-# ANN foldrM_ToList (PermitConstructions [''[],''Int]) #-}
 {-# NOINLINE foldrM_ToList #-}
 foldrM_ToList :: Int -> Int -> IO [Int]
 foldrM_ToList value =
     withStream value $ S.foldrM (\x xs -> (x :) <$> xs) (return [])
 
+{-# ANN foldrM_ToList_Identity (PermitConstructions [''Int,''[]]) #-}
 {-# NOINLINE foldrM_ToList_Identity #-}
 foldrM_ToList_Identity :: Int -> Int -> IO [Int]
 foldrM_ToList_Identity value =
     withPureStream value
         (runIdentity . S.foldrM (\x xs -> (x :) <$> xs) (return []))
 
+{-# ANN foldl'_Reduce CheckFusion #-}
 {-# NOINLINE foldl'_Reduce #-}
 foldl'_Reduce :: Int -> Int -> IO Int
 foldl'_Reduce value = withStream value (S.foldl' (+) 0)
 
+{-# ANN foldl'_Reduce_Identity CheckFusion #-}
 {-# NOINLINE foldl'_Reduce_Identity #-}
 foldl'_Reduce_Identity :: Int -> Int -> IO Int
 foldl'_Reduce_Identity value =
@@ -570,11 +626,13 @@ inspect $ hasNoTypeClasses 'foldl'_Reduce_Identity
 inspect $ 'foldl'_Reduce_Identity `hasNoType` ''S.Step
 #endif
 
+{-# ANN foldlM'_Reduce CheckFusion #-}
 {-# NOINLINE foldlM'_Reduce #-}
 foldlM'_Reduce :: Int -> Int -> IO Int
 foldlM'_Reduce value =
     withStream value (S.foldlM' (\xs a -> return $ a + xs) (return 0))
 
+{-# ANN foldlM'_Reduce_Identity CheckFusion #-}
 {-# NOINLINE foldlM'_Reduce_Identity #-}
 foldlM'_Reduce_Identity :: Int -> Int -> IO Int
 foldlM'_Reduce_Identity value =
@@ -586,6 +644,7 @@ inspect $ hasNoTypeClasses 'foldlM'_Reduce_Identity
 inspect $ 'foldlM'_Reduce_Identity `hasNoType` ''S.Step
 #endif
 
+{-# ANN drain CheckFusion #-}
 {-# NOINLINE drain #-}
 drain :: Int -> Int -> IO ()
 drain value = withStream value S.drain
@@ -597,6 +656,7 @@ inspect $ 'drain `hasNoType` ''Fold.Step
 inspect $ 'drain `hasNoType` ''SPEC
 #endif
 
+{-# ANN drain_Identity CheckFusion #-}
 {-# NOINLINE drain_Identity #-}
 drain_Identity :: Int -> Int -> IO ()
 drain_Identity value = withPureStream value $ runIdentity . S.drain
@@ -604,45 +664,59 @@ drain_Identity value = withPureStream value $ runIdentity . S.drain
 -- This has unfused constructors but those are eliminated by SpecConstr rather
 -- than inlining, therefore force inlining has no use except that it issues a
 -- warning.
+{-# ANN drainN CheckFusion #-}
 {-# NOINLINE drainN #-}
 drainN :: Int -> Int -> IO ()
 drainN value = withStream value (S.fold (Fold.drainN value))
 
+{-# ANN foldl'_Build (PermitPatternMatches [''Int,''[],''SPEC]) #-}
+{-# ANN foldl'_Build (PermitConstructions [''Int,''[]]) #-}
 {-# NOINLINE foldl'_Build #-}
 foldl'_Build :: Int -> Int -> IO [Int]
 foldl'_Build value = withStream value (S.foldl' (flip (:)) [])
 
+{-# ANN foldl'_Build_Identity (PermitPatternMatches [''Int,''[],''SPEC]) #-}
+{-# ANN foldl'_Build_Identity (PermitConstructions [''Int,''[]]) #-}
 {-# NOINLINE foldl'_Build_Identity #-}
 foldl'_Build_Identity :: Int -> Int -> IO [Int]
 foldl'_Build_Identity value =
     withPureStream value (runIdentity . S.foldl' (flip (:)) [])
 
+{-# ANN foldlM'_Build (PermitPatternMatches [''Int,''[],''SPEC]) #-}
+{-# ANN foldlM'_Build (PermitConstructions [''Int,''[]]) #-}
 {-# NOINLINE foldlM'_Build #-}
 foldlM'_Build :: Int -> Int -> IO [Int]
 foldlM'_Build value =
     withStream value (S.foldlM' (\xs x -> return $ x : xs) (return []))
 
+{-# ANN foldlM'_Build_Identity (PermitPatternMatches [''Int,''[],''SPEC]) #-}
+{-# ANN foldlM'_Build_Identity (PermitConstructions [''Int,''[]]) #-}
 {-# NOINLINE foldlM'_Build_Identity #-}
 foldlM'_Build_Identity :: Int -> Int -> IO [Int]
 foldlM'_Build_Identity value =
     withPureStream value
         (runIdentity . S.foldlM' (\xs x -> return $ x : xs) (return []))
 
+{-# ANN foldrM_ToSum (PermitPatternMatches [''Int]) #-}
+{-# ANN foldrM_ToSum (PermitConstructions [''Int]) #-}
 {-# NOINLINE foldrM_ToSum #-}
 foldrM_ToSum :: Int -> Int -> IO Int
 foldrM_ToSum value =
     withStream value (S.foldrM (\x xs -> (x +) <$> xs) (return 0))
 
+{-# ANN foldrM_ToSum_Identity CheckFusion #-}
 {-# NOINLINE foldrM_ToSum_Identity #-}
 foldrM_ToSum_Identity :: Int -> Int -> IO Int
 foldrM_ToSum_Identity value =
     withPureStream value
         (runIdentity . S.foldrM (\x xs -> (x +) <$> xs) (return 0))
 
+{-# ANN toList_Stream (PermitConstructions [''[],''Int]) #-}
 {-# NOINLINE toList_Stream #-}
 toList_Stream :: Int -> Int -> IO [Int]
 toList_Stream value = withStream value S.toList
 
+{-# ANN eqBy_Identity CheckFusion #-}
 {-# NOINLINE eqBy_Identity #-}
 eqBy_Identity :: Int -> Int -> IO Bool
 eqBy_Identity value =
@@ -655,6 +729,7 @@ inspect $ 'eqBy_Identity `hasNoType` ''S.Step
 inspect $ 'eqBy_Identity `hasNoType` ''Fold.Step
 #endif
 
+{-# ANN cmpBy_Identity CheckFusion #-}
 {-# NOINLINE cmpBy_Identity #-}
 cmpBy_Identity :: Int -> Int -> IO Ordering
 cmpBy_Identity value =
@@ -667,10 +742,12 @@ inspect $ 'cmpBy_Identity `hasNoType` ''S.Step
 inspect $ 'cmpBy_Identity `hasNoType` ''Fold.Step
 #endif
 
+{-# ANN eqBy CheckFusion #-}
 {-# NOINLINE eqBy #-}
 eqBy :: Int -> Int -> IO Bool
 eqBy value = withStream value $ \src -> S.eqBy (==) src src
 
+{-# ANN cmpBy CheckFusion #-}
 {-# NOINLINE cmpBy #-}
 cmpBy :: Int -> Int -> IO Ordering
 cmpBy value = withStream value $ \src -> S.cmpBy compare src src
@@ -687,6 +764,7 @@ mapN n = composeN n $ fmap (+ 1)
 mapM :: MonadAsync m => Int -> Stream m Int -> m ()
 mapM n = composeN n $ Stream.mapM return
 
+{-# ANN fmap_x1 CheckFusion #-}
 {-# NOINLINE fmap_x1 #-}
 fmap_x1 :: Int -> Int -> IO ()
 fmap_x1 value = withStream value (mapN 1)
@@ -698,6 +776,7 @@ inspect $ 'fmap_x1 `hasNoType` ''FL.Step
 inspect $ 'fmap_x1 `hasNoType` ''SPEC
 #endif
 
+{-# ANN mapM_x1 CheckFusion #-}
 {-# NOINLINE mapM_x1 #-}
 mapM_x1 :: Int -> Int -> IO ()
 mapM_x1 value = withStream value (mapM 1)
@@ -709,6 +788,7 @@ inspect $ 'mapM_x1 `hasNoType` ''FL.Step
 inspect $ 'mapM_x1 `hasNoType` ''SPEC
 #endif
 
+{-# ANN fmap_x4 CheckFusion #-}
 {-# NOINLINE fmap_x4 #-}
 fmap_x4 :: Int -> Int -> IO ()
 fmap_x4 value = withStream value (mapN 4)
@@ -720,6 +800,7 @@ inspect $ 'fmap_x4 `hasNoType` ''FL.Step
 inspect $ 'fmap_x4 `hasNoType` ''SPEC
 #endif
 
+{-# ANN mapM_x4 CheckFusion #-}
 {-# NOINLINE mapM_x4 #-}
 mapM_x4 :: Int -> Int -> IO ()
 mapM_x4 value = withStream value (mapM 4)
@@ -743,6 +824,7 @@ _take_One n = composeN n $ Stream.take 1
 takeAll :: MonadIO m => Int -> Int -> Stream m Int -> m ()
 takeAll value n = composeN n $ Stream.take (value + 1)
 
+{-# ANN take_All_x1 CheckFusion #-}
 {-# NOINLINE take_All_x1 #-}
 take_All_x1 :: Int -> Int -> IO ()
 take_All_x1 value = withStream value (takeAll value 1)
@@ -754,6 +836,7 @@ inspect $ 'take_All_x1 `hasNoType` ''FL.Step
 inspect $ 'take_All_x1 `hasNoType` ''SPEC
 #endif
 
+{-# ANN take_All_x4 CheckFusion #-}
 {-# NOINLINE take_All_x4 #-}
 take_All_x4 :: Int -> Int -> IO ()
 take_All_x4 value = withStream value (takeAll value 4)
@@ -769,6 +852,7 @@ inspect $ 'take_All_x4 `hasNoType` ''SPEC
 takeWhileTrue :: MonadIO m => Int -> Int -> Stream m Int -> m ()
 takeWhileTrue value n = composeN n $ Stream.takeWhile (<= (value + 1))
 
+{-# ANN takeWhile_True_x1 CheckFusion #-}
 {-# NOINLINE takeWhile_True_x1 #-}
 takeWhile_True_x1 :: Int -> Int -> IO ()
 takeWhile_True_x1 value = withStream value (takeWhileTrue value 1)
@@ -780,6 +864,7 @@ inspect $ 'takeWhile_True_x1 `hasNoType` ''FL.Step
 inspect $ 'takeWhile_True_x1 `hasNoType` ''SPEC
 #endif
 
+{-# ANN takeWhile_True_x4 CheckFusion #-}
 {-# NOINLINE takeWhile_True_x4 #-}
 takeWhile_True_x4 :: Int -> Int -> IO ()
 takeWhile_True_x4 value = withStream value (takeWhileTrue value 4)
@@ -796,6 +881,7 @@ takeWhileMTrue :: MonadIO m => Int -> Int -> Stream m Int -> m ()
 takeWhileMTrue value n =
     composeN n $ Stream.takeWhileM (return . (<= (value + 1)))
 
+{-# ANN takeWhileM_True_x4 CheckFusion #-}
 {-# NOINLINE takeWhileM_True_x4 #-}
 takeWhileM_True_x4 :: Int -> Int -> IO ()
 takeWhileM_True_x4 value = withStream value (takeWhileMTrue value 4)

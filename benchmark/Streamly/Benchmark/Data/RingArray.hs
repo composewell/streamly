@@ -18,6 +18,7 @@ import qualified Streamly.Internal.Data.RingArray as RingArray
 import Control.DeepSeq (NFData)
 import Test.Tasty.Bench
 import Streamly.Benchmark.Common
+import Fusion.Plugin.Types
 
 import Prelude as P
 
@@ -29,10 +30,12 @@ benchIO name = bench name . nfIO
 -- Benchmark ops
 -------------------------------------------------------------------------------
 
+{-# ANN eqArrayN CheckFusion #-}
 {-# NOINLINE eqArrayN #-}
 eqArrayN :: (Int, Array.Array Int, RingArray.RingArray Int) -> IO Bool
 eqArrayN (value, arr, ring) = RingArray.eqArrayN ring arr value
 
+{-# ANN eqArray CheckFusion #-}
 {-# NOINLINE eqArray #-}
 eqArray :: (Array.Array Int, RingArray.RingArray Int) -> IO Bool
 eqArray (arr, ring) = RingArray.eqArray ring arr

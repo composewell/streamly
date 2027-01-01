@@ -13,12 +13,15 @@ module Stream.Nesting.LogicConcat (benchmarks) where
 
 import Streamly.Data.Stream (Stream)
 
+import qualified Streamly.Internal.Data.Producer as Producer
 import qualified Streamly.Internal.Data.Stream as Stream
 import qualified Streamly.Internal.Data.StreamK as StreamK
+import qualified Streamly.Internal.Data.SVar.Type as SVar
 
 import Test.Tasty.Bench
 import Stream.Type (benchIO)
 import Streamly.Benchmark.Common
+import Fusion.Plugin.Types
 import qualified Stream.Type as Type
 import Prelude hiding (concatMap, zipWith)
 
@@ -79,26 +82,60 @@ _schedForEqn maxVal input =
               Stream.schedForM input $ \y -> do
                 return $ Type.checkStream maxVal x y
 
+{-# ANN fairConcatFor_Bounded (PermitPatternMatches
+    [''Maybe,''Bool,''Int,''[],''Producer.InterleaveState
+    ,''Stream.EnumToState,''Stream.Step,''Stream.FairUnfoldState,''Stream]) #-}
+{-# ANN fairConcatFor_Bounded (PermitConstructions
+    [''Producer.InterleaveState,''Stream.EnumToState,''Int,''Maybe
+    ,''Stream.Step,''Stream,''(,),''[],''Stream.FairUnfoldState
+    ]) #-}
 {-# NOINLINE fairConcatFor_Bounded #-}
 fairConcatFor_Bounded :: Int -> Int -> IO ()
 fairConcatFor_Bounded maxVal n =
     fairConcatForEqn maxVal (Type.boundedInts maxVal n)
 
+{-# ANN fairConcatForK_Bounded (PermitPatternMatches
+    [''Maybe,''Bool,''Int,''[],''Producer.InterleaveState,''SVar.State
+    ,''Stream.EnumToState,''Stream.Step]) #-}
+{-# ANN fairConcatForK_Bounded (PermitConstructions
+    [''Maybe,''[],''Producer.InterleaveState,''Int,''Stream.EnumToState
+    ,''SVar.State,''Stream.Step,''(,)]) #-}
 {-# NOINLINE fairConcatForK_Bounded #-}
 fairConcatForK_Bounded :: Int -> Int -> IO ()
 fairConcatForK_Bounded maxVal n =
     fairConcatForEqnK maxVal (Type.boundedInts maxVal n)
 
+{-# ANN fairConcatFor_Infinite (PermitPatternMatches
+    [''Maybe,''Bool,''Int,''[],''Producer.InterleaveState
+    ,''Stream.EnumToState,''Stream.Step,''Stream.FairUnfoldState,''Stream]) #-}
+{-# ANN fairConcatFor_Infinite (PermitConstructions
+    [''Int,''Producer.InterleaveState,''Stream.EnumToState,''Maybe
+    ,''Stream.Step,''Stream,''(,),''[],''Stream.FairUnfoldState
+    ]) #-}
 {-# NOINLINE fairConcatFor_Infinite #-}
 fairConcatFor_Infinite :: Int -> Int -> IO ()
 fairConcatFor_Infinite maxVal n =
     fairConcatForEqn maxVal (Type.infiniteInts maxVal n)
 
+{-# ANN fairSchedFor_Bounded (PermitPatternMatches
+    [''Maybe,''Bool,''Int,''[],''Producer.InterleaveState
+    ,''Stream.EnumToState,''Stream.Step,''Stream.FairUnfoldState,''Stream]) #-}
+{-# ANN fairSchedFor_Bounded (PermitConstructions
+    [''Producer.InterleaveState,''Stream.EnumToState,''Int,''Maybe
+    ,''Stream.Step,''Stream,''(,),''[],''Stream.FairUnfoldState
+    ]) #-}
 {-# NOINLINE fairSchedFor_Bounded #-}
 fairSchedFor_Bounded :: Int -> Int -> IO ()
 fairSchedFor_Bounded maxVal n =
     fairSchedForEqn maxVal (Type.boundedInts maxVal n)
 
+{-# ANN fairSchedFor_Infinite (PermitPatternMatches
+    [''Maybe,''Bool,''Int,''[],''Producer.InterleaveState
+    ,''Stream.EnumToState,''Stream.Step,''Stream.FairUnfoldState,''Stream]) #-}
+{-# ANN fairSchedFor_Infinite (PermitConstructions
+    [''Int,''Producer.InterleaveState,''Stream.EnumToState,''Maybe
+    ,''Stream.Step,''Stream,''(,),''[],''Stream.FairUnfoldState
+    ]) #-}
 {-# NOINLINE fairSchedFor_Infinite #-}
 fairSchedFor_Infinite :: Int -> Int -> IO ()
 fairSchedFor_Infinite maxVal n =

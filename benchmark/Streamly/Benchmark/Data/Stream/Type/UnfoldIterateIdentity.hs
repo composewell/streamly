@@ -16,10 +16,21 @@ module Stream.Type.UnfoldIterateIdentity
     ) where
 
 import Data.Functor.Identity (Identity, runIdentity)
-import Streamly.Internal.Data.Stream (Stream)
+import GHC.Classes (IP)
+import GHC.Exts (lazy)
+import Streamly.Internal.Data.Fold (Frames, Top)
+import Streamly.Internal.Data.Stream
+    ( EventsStack
+    , Frontier
+    , InnerStack
+    , RefoldStack
+    , Stream
+    , UnfoldStack
+    )
 import Streamly.Internal.Data.Unfold (Unfold)
 
 import qualified Streamly.Internal.Data.Fold as Fold
+import qualified Streamly.Internal.Data.Producer as Producer
 import qualified Streamly.Internal.Data.Refold.Type as Refold
 import qualified Streamly.Internal.Data.Stream as Stream
 import qualified Streamly.Internal.Data.Unfold as Unfold
@@ -28,6 +39,7 @@ import Test.Tasty.Bench
 import Stream.Type.Basic (benchIO)
 import Stream.Type.Tree (Tree(..), kary, lambda)
 import Streamly.Benchmark.Common
+import Fusion.Plugin.Types
 
 -------------------------------------------------------------------------------
 -- Traversals
@@ -118,6 +130,10 @@ withRoot f n = return (f (n - 1))
 -- same reason as in "Stream.Type.UnfoldIterate": a boxed size can be unboxed
 -- again at every node, inside the traversal loop.
 
+{-# ANN unfoldIterateMaybe_BinaryTree_Identity (PermitPatternMatches
+    [''Producer.EnumToState,''Int,''InnerStack]) #-}
+{-# ANN unfoldIterateMaybe_BinaryTree_Identity (PermitConstructions
+    [''Producer.EnumToState,''InnerStack,''Int]) #-}
 {-# NOINLINE unfoldIterateMaybe_BinaryTree_Identity #-}
 unfoldIterateMaybe_BinaryTree_Identity :: Int -> Int -> IO Int
 unfoldIterateMaybe_BinaryTree_Identity !size n =
@@ -125,6 +141,10 @@ unfoldIterateMaybe_BinaryTree_Identity !size n =
         (runIterate Stream.unfoldIterateMaybe childrenEnum (kary 2 size))
         n
 
+{-# ANN unfoldIterateMaybe__BinaryTree_Identity (PermitPatternMatches
+    [''UnfoldStack,''Int,''Producer.EnumToState]) #-}
+{-# ANN unfoldIterateMaybe__BinaryTree_Identity (PermitConstructions
+    [''Producer.EnumToState,''UnfoldStack,''Int]) #-}
 {-# NOINLINE unfoldIterateMaybe__BinaryTree_Identity #-}
 unfoldIterateMaybe__BinaryTree_Identity :: Int -> Int -> IO Int
 unfoldIterateMaybe__BinaryTree_Identity !size n =
@@ -132,6 +152,10 @@ unfoldIterateMaybe__BinaryTree_Identity !size n =
         (runIterate Stream.unfoldIterateMaybe_ childrenEnum (kary 2 size))
         n
 
+{-# ANN wideDfsUnfoldIterate_BinaryTree_Identity (PermitPatternMatches
+    [''Frontier,''Int]) #-}
+{-# ANN wideDfsUnfoldIterate_BinaryTree_Identity (PermitConstructions
+    [''Int,''Frontier]) #-}
 {-# NOINLINE wideDfsUnfoldIterate_BinaryTree_Identity #-}
 wideDfsUnfoldIterate_BinaryTree_Identity :: Int -> Int -> IO Int
 wideDfsUnfoldIterate_BinaryTree_Identity !size n =
@@ -139,6 +163,10 @@ wideDfsUnfoldIterate_BinaryTree_Identity !size n =
         (runIterate Stream.wideDfsUnfoldIterate childrenEnum (kary 2 size))
         n
 
+{-# ANN wideDfsUnfoldIterateRev_BinaryTree_Identity (PermitPatternMatches
+    [''Int,''Frontier]) #-}
+{-# ANN wideDfsUnfoldIterateRev_BinaryTree_Identity (PermitConstructions
+    [''Int,''Frontier]) #-}
 {-# NOINLINE wideDfsUnfoldIterateRev_BinaryTree_Identity #-}
 wideDfsUnfoldIterateRev_BinaryTree_Identity :: Int -> Int -> IO Int
 wideDfsUnfoldIterateRev_BinaryTree_Identity !size n =
@@ -146,6 +174,10 @@ wideDfsUnfoldIterateRev_BinaryTree_Identity !size n =
         (runIterate Stream.wideDfsUnfoldIterateRev childrenEnum (kary 2 size))
         n
 
+{-# ANN bfsUnfoldIterateMaybe_BinaryTree_Identity (PermitPatternMatches
+    [''Int,''Frontier]) #-}
+{-# ANN bfsUnfoldIterateMaybe_BinaryTree_Identity (PermitConstructions
+    [''Int,''Frontier]) #-}
 {-# NOINLINE bfsUnfoldIterateMaybe_BinaryTree_Identity #-}
 bfsUnfoldIterateMaybe_BinaryTree_Identity :: Int -> Int -> IO Int
 bfsUnfoldIterateMaybe_BinaryTree_Identity !size n =
@@ -153,6 +185,10 @@ bfsUnfoldIterateMaybe_BinaryTree_Identity !size n =
         (runIterate Stream.bfsUnfoldIterateMaybe childrenEnum (kary 2 size))
         n
 
+{-# ANN bfsUnfoldIterateRev_BinaryTree_Identity (PermitPatternMatches
+    [''Int,''Frontier]) #-}
+{-# ANN bfsUnfoldIterateRev_BinaryTree_Identity (PermitConstructions
+    [''Int,''Frontier]) #-}
 {-# NOINLINE bfsUnfoldIterateRev_BinaryTree_Identity #-}
 bfsUnfoldIterateRev_BinaryTree_Identity :: Int -> Int -> IO Int
 bfsUnfoldIterateRev_BinaryTree_Identity !size n =
@@ -160,26 +196,42 @@ bfsUnfoldIterateRev_BinaryTree_Identity !size n =
         (runIterate Stream.bfsUnfoldIterateRev childrenEnum (kary 2 size))
         n
 
+{-# ANN foldUnfoldTreeWith_BinaryTree_Identity (PermitCalls ['lazy]) #-}
 {-# NOINLINE foldUnfoldTreeWith_BinaryTree_Identity #-}
 foldUnfoldTreeWith_BinaryTree_Identity :: Int -> Int -> IO Int
 foldUnfoldTreeWith_BinaryTree_Identity !size n =
     withRoot (runFoldUnfoldTreeWith childrenEnum (kary 2 size)) n
 
+{-# ANN foldUnfoldTree_BinaryTree_Identity (PermitCalls ['lazy]) #-}
 {-# NOINLINE foldUnfoldTree_BinaryTree_Identity #-}
 foldUnfoldTree_BinaryTree_Identity :: Int -> Int -> IO Int
 foldUnfoldTree_BinaryTree_Identity !size n =
     withRoot (runFoldUnfoldTree childrenEnum (kary 2 size)) n
 
+{-# ANN refoldUnfoldTree_BinaryTree_Identity (PermitPatternMatches
+    [''Producer.EnumToState,''Int,''RefoldStack]) #-}
+{-# ANN refoldUnfoldTree_BinaryTree_Identity (PermitConstructions
+    [''Producer.EnumToState,''RefoldStack,''Int]) #-}
 {-# NOINLINE refoldUnfoldTree_BinaryTree_Identity #-}
 refoldUnfoldTree_BinaryTree_Identity :: Int -> Int -> IO Int
 refoldUnfoldTree_BinaryTree_Identity !size n =
     withRoot (runRefoldUnfoldTree childrenEnum (kary 2 size)) n
 
+{-# ANN unfoldTreeEvents__BinaryTree_Identity (PermitPatternMatches
+    [''Frames,''Int,''Top,''Producer.EnumToState,''EventsStack,''Identity]) #-}
+{-# ANN unfoldTreeEvents__BinaryTree_Identity (PermitConstructions
+    [''Frames, ''Int, ''EventsStack, ''Producer.EnumToState]) #-}
+{-# ANN unfoldTreeEvents__BinaryTree_Identity (PermitTypeClasses [''IP]) #-}
+{-# ANN unfoldTreeEvents__BinaryTree_Identity (PermitCalls ['error]) #-}
 {-# NOINLINE unfoldTreeEvents__BinaryTree_Identity #-}
 unfoldTreeEvents__BinaryTree_Identity :: Int -> Int -> IO Int
 unfoldTreeEvents__BinaryTree_Identity !size n =
     withRoot (runUnfoldTreeEvents childrenEnum (kary 2 size)) n
 
+{-# ANN unfoldIterateMaybe_BinaryTree_Identity_FromList (PermitPatternMatches
+    [''[],''InnerStack,''Int]) #-}
+{-# ANN unfoldIterateMaybe_BinaryTree_Identity_FromList (PermitConstructions
+    [''[],''Int,''InnerStack]) #-}
 {-# NOINLINE unfoldIterateMaybe_BinaryTree_Identity_FromList #-}
 unfoldIterateMaybe_BinaryTree_Identity_FromList :: Int -> Int -> IO Int
 unfoldIterateMaybe_BinaryTree_Identity_FromList !size n =
@@ -187,6 +239,10 @@ unfoldIterateMaybe_BinaryTree_Identity_FromList !size n =
         (runIterate Stream.unfoldIterateMaybe childrenList (kary 2 size))
         n
 
+{-# ANN unfoldIterateMaybe__BinaryTree_Identity_FromList (PermitPatternMatches
+    [''[],''UnfoldStack,''Int]) #-}
+{-# ANN unfoldIterateMaybe__BinaryTree_Identity_FromList (PermitConstructions
+    [''[],''Int,''UnfoldStack]) #-}
 {-# NOINLINE unfoldIterateMaybe__BinaryTree_Identity_FromList #-}
 unfoldIterateMaybe__BinaryTree_Identity_FromList :: Int -> Int -> IO Int
 unfoldIterateMaybe__BinaryTree_Identity_FromList !size n =
@@ -194,6 +250,10 @@ unfoldIterateMaybe__BinaryTree_Identity_FromList !size n =
         (runIterate Stream.unfoldIterateMaybe_ childrenList (kary 2 size))
         n
 
+{-# ANN wideDfsUnfoldIterate_BinaryTree_Identity_FromList (PermitPatternMatches
+    [''Frontier,''[],''Int]) #-}
+{-# ANN wideDfsUnfoldIterate_BinaryTree_Identity_FromList (PermitConstructions
+    [''Int,''Frontier,''[]]) #-}
 {-# NOINLINE wideDfsUnfoldIterate_BinaryTree_Identity_FromList #-}
 wideDfsUnfoldIterate_BinaryTree_Identity_FromList :: Int -> Int -> IO Int
 wideDfsUnfoldIterate_BinaryTree_Identity_FromList !size n =
@@ -201,6 +261,10 @@ wideDfsUnfoldIterate_BinaryTree_Identity_FromList !size n =
         (runIterate Stream.wideDfsUnfoldIterate childrenList (kary 2 size))
         n
 
+{-# ANN wideDfsUnfoldIterateRev_BinaryTree_Identity_FromList
+    (PermitPatternMatches [''Int,''Frontier,''[]]) #-}
+{-# ANN wideDfsUnfoldIterateRev_BinaryTree_Identity_FromList
+    (PermitConstructions [''[],''Int,''Frontier]) #-}
 {-# NOINLINE wideDfsUnfoldIterateRev_BinaryTree_Identity_FromList #-}
 wideDfsUnfoldIterateRev_BinaryTree_Identity_FromList :: Int -> Int -> IO Int
 wideDfsUnfoldIterateRev_BinaryTree_Identity_FromList !size n =
@@ -208,6 +272,10 @@ wideDfsUnfoldIterateRev_BinaryTree_Identity_FromList !size n =
         (runIterate Stream.wideDfsUnfoldIterateRev childrenList (kary 2 size))
         n
 
+{-# ANN bfsUnfoldIterateMaybe_BinaryTree_Identity_FromList
+    (PermitPatternMatches [''Int,''Frontier,''[]]) #-}
+{-# ANN bfsUnfoldIterateMaybe_BinaryTree_Identity_FromList (PermitConstructions
+    [''[],''Int,''Frontier]) #-}
 {-# NOINLINE bfsUnfoldIterateMaybe_BinaryTree_Identity_FromList #-}
 bfsUnfoldIterateMaybe_BinaryTree_Identity_FromList :: Int -> Int -> IO Int
 bfsUnfoldIterateMaybe_BinaryTree_Identity_FromList !size n =
@@ -215,6 +283,10 @@ bfsUnfoldIterateMaybe_BinaryTree_Identity_FromList !size n =
         (runIterate Stream.bfsUnfoldIterateMaybe childrenList (kary 2 size))
         n
 
+{-# ANN bfsUnfoldIterateRev_BinaryTree_Identity_FromList (PermitPatternMatches
+    [''Int,''Frontier,''[]]) #-}
+{-# ANN bfsUnfoldIterateRev_BinaryTree_Identity_FromList (PermitConstructions
+    [''[],''Int,''Frontier]) #-}
 {-# NOINLINE bfsUnfoldIterateRev_BinaryTree_Identity_FromList #-}
 bfsUnfoldIterateRev_BinaryTree_Identity_FromList :: Int -> Int -> IO Int
 bfsUnfoldIterateRev_BinaryTree_Identity_FromList !size n =
@@ -222,26 +294,53 @@ bfsUnfoldIterateRev_BinaryTree_Identity_FromList !size n =
         (runIterate Stream.bfsUnfoldIterateRev childrenList (kary 2 size))
         n
 
+{-# ANN foldUnfoldTreeWith_BinaryTree_Identity_FromList (PermitPatternMatches
+    [''Int, ''[]]) #-}
+{-# ANN foldUnfoldTreeWith_BinaryTree_Identity_FromList (PermitConstructions
+    [''[],''Int]) #-}
+{-# ANN foldUnfoldTreeWith_BinaryTree_Identity_FromList (PermitCalls
+    ['lazy]) #-}
 {-# NOINLINE foldUnfoldTreeWith_BinaryTree_Identity_FromList #-}
 foldUnfoldTreeWith_BinaryTree_Identity_FromList :: Int -> Int -> IO Int
 foldUnfoldTreeWith_BinaryTree_Identity_FromList !size n =
     withRoot (runFoldUnfoldTreeWith childrenList (kary 2 size)) n
 
+{-# ANN foldUnfoldTree_BinaryTree_Identity_FromList (PermitPatternMatches
+    [''Int, ''[]]) #-}
+{-# ANN foldUnfoldTree_BinaryTree_Identity_FromList (PermitConstructions
+    [''[],''Int]) #-}
+{-# ANN foldUnfoldTree_BinaryTree_Identity_FromList (PermitCalls ['lazy]) #-}
 {-# NOINLINE foldUnfoldTree_BinaryTree_Identity_FromList #-}
 foldUnfoldTree_BinaryTree_Identity_FromList :: Int -> Int -> IO Int
 foldUnfoldTree_BinaryTree_Identity_FromList !size n =
     withRoot (runFoldUnfoldTree childrenList (kary 2 size)) n
 
+{-# ANN refoldUnfoldTree_BinaryTree_Identity_FromList (PermitPatternMatches
+    [''[],''RefoldStack,''Int]) #-}
+{-# ANN refoldUnfoldTree_BinaryTree_Identity_FromList (PermitConstructions
+    [''[],''Int,''RefoldStack]) #-}
 {-# NOINLINE refoldUnfoldTree_BinaryTree_Identity_FromList #-}
 refoldUnfoldTree_BinaryTree_Identity_FromList :: Int -> Int -> IO Int
 refoldUnfoldTree_BinaryTree_Identity_FromList !size n =
     withRoot (runRefoldUnfoldTree childrenList (kary 2 size)) n
 
+{-# ANN unfoldTreeEvents__BinaryTree_Identity_FromList (PermitPatternMatches
+    [''Frames,''Int,''Top,''[],''Identity,''EventsStack]) #-}
+{-# ANN unfoldTreeEvents__BinaryTree_Identity_FromList (PermitConstructions
+    [''[], ''Int, ''Frames, ''EventsStack]) #-}
+{-# ANN unfoldTreeEvents__BinaryTree_Identity_FromList (PermitTypeClasses
+    [''IP]) #-}
+{-# ANN unfoldTreeEvents__BinaryTree_Identity_FromList (PermitCalls
+    ['error]) #-}
 {-# NOINLINE unfoldTreeEvents__BinaryTree_Identity_FromList #-}
 unfoldTreeEvents__BinaryTree_Identity_FromList :: Int -> Int -> IO Int
 unfoldTreeEvents__BinaryTree_Identity_FromList !size n =
     withRoot (runUnfoldTreeEvents childrenList (kary 2 size)) n
 
+{-# ANN unfoldIterateMaybe_LambdaTree_Identity (PermitPatternMatches
+    [''Producer.EnumToState,''Int,''InnerStack]) #-}
+{-# ANN unfoldIterateMaybe_LambdaTree_Identity (PermitConstructions
+    [''Int,''Producer.EnumToState,''InnerStack]) #-}
 {-# NOINLINE unfoldIterateMaybe_LambdaTree_Identity #-}
 unfoldIterateMaybe_LambdaTree_Identity :: Int -> Int -> IO Int
 unfoldIterateMaybe_LambdaTree_Identity !size n =
@@ -249,6 +348,10 @@ unfoldIterateMaybe_LambdaTree_Identity !size n =
         (runIterate Stream.unfoldIterateMaybe childrenEnum (lambda size))
         n
 
+{-# ANN unfoldIterateMaybe__LambdaTree_Identity (PermitPatternMatches
+    [''UnfoldStack,''Int,''Producer.EnumToState]) #-}
+{-# ANN unfoldIterateMaybe__LambdaTree_Identity (PermitConstructions
+    [''Producer.EnumToState,''UnfoldStack,''Int]) #-}
 {-# NOINLINE unfoldIterateMaybe__LambdaTree_Identity #-}
 unfoldIterateMaybe__LambdaTree_Identity :: Int -> Int -> IO Int
 unfoldIterateMaybe__LambdaTree_Identity !size n =
@@ -256,6 +359,10 @@ unfoldIterateMaybe__LambdaTree_Identity !size n =
         (runIterate Stream.unfoldIterateMaybe_ childrenEnum (lambda size))
         n
 
+{-# ANN wideDfsUnfoldIterate_LambdaTree_Identity (PermitPatternMatches
+    [''Frontier,''Int]) #-}
+{-# ANN wideDfsUnfoldIterate_LambdaTree_Identity (PermitConstructions
+    [''Int,''Frontier]) #-}
 {-# NOINLINE wideDfsUnfoldIterate_LambdaTree_Identity #-}
 wideDfsUnfoldIterate_LambdaTree_Identity :: Int -> Int -> IO Int
 wideDfsUnfoldIterate_LambdaTree_Identity !size n =
@@ -263,6 +370,10 @@ wideDfsUnfoldIterate_LambdaTree_Identity !size n =
         (runIterate Stream.wideDfsUnfoldIterate childrenEnum (lambda size))
         n
 
+{-# ANN wideDfsUnfoldIterateRev_LambdaTree_Identity (PermitPatternMatches
+    [''Int,''Frontier]) #-}
+{-# ANN wideDfsUnfoldIterateRev_LambdaTree_Identity (PermitConstructions
+    [''Int,''Frontier]) #-}
 {-# NOINLINE wideDfsUnfoldIterateRev_LambdaTree_Identity #-}
 wideDfsUnfoldIterateRev_LambdaTree_Identity :: Int -> Int -> IO Int
 wideDfsUnfoldIterateRev_LambdaTree_Identity !size n =
@@ -270,6 +381,10 @@ wideDfsUnfoldIterateRev_LambdaTree_Identity !size n =
         (runIterate Stream.wideDfsUnfoldIterateRev childrenEnum (lambda size))
         n
 
+{-# ANN bfsUnfoldIterateMaybe_LambdaTree_Identity (PermitPatternMatches
+    [''Int,''Frontier]) #-}
+{-# ANN bfsUnfoldIterateMaybe_LambdaTree_Identity (PermitConstructions
+    [''Int,''Frontier]) #-}
 {-# NOINLINE bfsUnfoldIterateMaybe_LambdaTree_Identity #-}
 bfsUnfoldIterateMaybe_LambdaTree_Identity :: Int -> Int -> IO Int
 bfsUnfoldIterateMaybe_LambdaTree_Identity !size n =
@@ -277,6 +392,10 @@ bfsUnfoldIterateMaybe_LambdaTree_Identity !size n =
         (runIterate Stream.bfsUnfoldIterateMaybe childrenEnum (lambda size))
         n
 
+{-# ANN bfsUnfoldIterateRev_LambdaTree_Identity (PermitPatternMatches
+    [''Int,''Frontier]) #-}
+{-# ANN bfsUnfoldIterateRev_LambdaTree_Identity (PermitConstructions
+    [''Int,''Frontier]) #-}
 {-# NOINLINE bfsUnfoldIterateRev_LambdaTree_Identity #-}
 bfsUnfoldIterateRev_LambdaTree_Identity :: Int -> Int -> IO Int
 bfsUnfoldIterateRev_LambdaTree_Identity !size n =
@@ -284,26 +403,42 @@ bfsUnfoldIterateRev_LambdaTree_Identity !size n =
         (runIterate Stream.bfsUnfoldIterateRev childrenEnum (lambda size))
         n
 
+{-# ANN foldUnfoldTreeWith_LambdaTree_Identity (PermitCalls ['lazy]) #-}
 {-# NOINLINE foldUnfoldTreeWith_LambdaTree_Identity #-}
 foldUnfoldTreeWith_LambdaTree_Identity :: Int -> Int -> IO Int
 foldUnfoldTreeWith_LambdaTree_Identity !size n =
     withRoot (runFoldUnfoldTreeWith childrenEnum (lambda size)) n
 
+{-# ANN foldUnfoldTree_LambdaTree_Identity (PermitCalls ['lazy]) #-}
 {-# NOINLINE foldUnfoldTree_LambdaTree_Identity #-}
 foldUnfoldTree_LambdaTree_Identity :: Int -> Int -> IO Int
 foldUnfoldTree_LambdaTree_Identity !size n =
     withRoot (runFoldUnfoldTree childrenEnum (lambda size)) n
 
+{-# ANN refoldUnfoldTree_LambdaTree_Identity (PermitPatternMatches
+    [''Producer.EnumToState,''Int,''RefoldStack]) #-}
+{-# ANN refoldUnfoldTree_LambdaTree_Identity (PermitConstructions
+    [''Int,''Producer.EnumToState,''RefoldStack]) #-}
 {-# NOINLINE refoldUnfoldTree_LambdaTree_Identity #-}
 refoldUnfoldTree_LambdaTree_Identity :: Int -> Int -> IO Int
 refoldUnfoldTree_LambdaTree_Identity !size n =
     withRoot (runRefoldUnfoldTree childrenEnum (lambda size)) n
 
+{-# ANN unfoldTreeEvents__LambdaTree_Identity (PermitPatternMatches
+    [''Frames,''Int,''Top,''EventsStack,''Identity,''Producer.EnumToState]) #-}
+{-# ANN unfoldTreeEvents__LambdaTree_Identity (PermitConstructions
+    [''Frames, ''Int, ''Producer.EnumToState, ''EventsStack]) #-}
+{-# ANN unfoldTreeEvents__LambdaTree_Identity (PermitTypeClasses [''IP]) #-}
+{-# ANN unfoldTreeEvents__LambdaTree_Identity (PermitCalls ['error]) #-}
 {-# NOINLINE unfoldTreeEvents__LambdaTree_Identity #-}
 unfoldTreeEvents__LambdaTree_Identity :: Int -> Int -> IO Int
 unfoldTreeEvents__LambdaTree_Identity !size n =
     withRoot (runUnfoldTreeEvents childrenEnum (lambda size)) n
 
+{-# ANN unfoldIterateMaybe_LambdaTree_Identity_FromList (PermitPatternMatches
+    [''[],''InnerStack,''Int]) #-}
+{-# ANN unfoldIterateMaybe_LambdaTree_Identity_FromList (PermitConstructions
+    [''[],''Int,''InnerStack]) #-}
 {-# NOINLINE unfoldIterateMaybe_LambdaTree_Identity_FromList #-}
 unfoldIterateMaybe_LambdaTree_Identity_FromList :: Int -> Int -> IO Int
 unfoldIterateMaybe_LambdaTree_Identity_FromList !size n =
@@ -311,6 +446,10 @@ unfoldIterateMaybe_LambdaTree_Identity_FromList !size n =
         (runIterate Stream.unfoldIterateMaybe childrenList (lambda size))
         n
 
+{-# ANN unfoldIterateMaybe__LambdaTree_Identity_FromList (PermitPatternMatches
+    [''[],''UnfoldStack,''Int]) #-}
+{-# ANN unfoldIterateMaybe__LambdaTree_Identity_FromList (PermitConstructions
+    [''[],''Int,''UnfoldStack]) #-}
 {-# NOINLINE unfoldIterateMaybe__LambdaTree_Identity_FromList #-}
 unfoldIterateMaybe__LambdaTree_Identity_FromList :: Int -> Int -> IO Int
 unfoldIterateMaybe__LambdaTree_Identity_FromList !size n =
@@ -318,6 +457,10 @@ unfoldIterateMaybe__LambdaTree_Identity_FromList !size n =
         (runIterate Stream.unfoldIterateMaybe_ childrenList (lambda size))
         n
 
+{-# ANN wideDfsUnfoldIterate_LambdaTree_Identity_FromList (PermitPatternMatches
+    [''Frontier,''[],''Int]) #-}
+{-# ANN wideDfsUnfoldIterate_LambdaTree_Identity_FromList (PermitConstructions
+    [''[],''Int,''Frontier]) #-}
 {-# NOINLINE wideDfsUnfoldIterate_LambdaTree_Identity_FromList #-}
 wideDfsUnfoldIterate_LambdaTree_Identity_FromList :: Int -> Int -> IO Int
 wideDfsUnfoldIterate_LambdaTree_Identity_FromList !size n =
@@ -325,6 +468,10 @@ wideDfsUnfoldIterate_LambdaTree_Identity_FromList !size n =
         (runIterate Stream.wideDfsUnfoldIterate childrenList (lambda size))
         n
 
+{-# ANN wideDfsUnfoldIterateRev_LambdaTree_Identity_FromList
+    (PermitPatternMatches [''Int,''Frontier,''[]]) #-}
+{-# ANN wideDfsUnfoldIterateRev_LambdaTree_Identity_FromList
+    (PermitConstructions [''[],''Int,''Frontier]) #-}
 {-# NOINLINE wideDfsUnfoldIterateRev_LambdaTree_Identity_FromList #-}
 wideDfsUnfoldIterateRev_LambdaTree_Identity_FromList :: Int -> Int -> IO Int
 wideDfsUnfoldIterateRev_LambdaTree_Identity_FromList !size n =
@@ -332,6 +479,10 @@ wideDfsUnfoldIterateRev_LambdaTree_Identity_FromList !size n =
         (runIterate Stream.wideDfsUnfoldIterateRev childrenList (lambda size))
         n
 
+{-# ANN bfsUnfoldIterateMaybe_LambdaTree_Identity_FromList
+    (PermitPatternMatches [''Int,''Frontier,''[]]) #-}
+{-# ANN bfsUnfoldIterateMaybe_LambdaTree_Identity_FromList (PermitConstructions
+    [''[],''Int,''Frontier]) #-}
 {-# NOINLINE bfsUnfoldIterateMaybe_LambdaTree_Identity_FromList #-}
 bfsUnfoldIterateMaybe_LambdaTree_Identity_FromList :: Int -> Int -> IO Int
 bfsUnfoldIterateMaybe_LambdaTree_Identity_FromList !size n =
@@ -339,6 +490,10 @@ bfsUnfoldIterateMaybe_LambdaTree_Identity_FromList !size n =
         (runIterate Stream.bfsUnfoldIterateMaybe childrenList (lambda size))
         n
 
+{-# ANN bfsUnfoldIterateRev_LambdaTree_Identity_FromList (PermitPatternMatches
+    [''Int,''Frontier,''[]]) #-}
+{-# ANN bfsUnfoldIterateRev_LambdaTree_Identity_FromList (PermitConstructions
+    [''[],''Int,''Frontier]) #-}
 {-# NOINLINE bfsUnfoldIterateRev_LambdaTree_Identity_FromList #-}
 bfsUnfoldIterateRev_LambdaTree_Identity_FromList :: Int -> Int -> IO Int
 bfsUnfoldIterateRev_LambdaTree_Identity_FromList !size n =
@@ -346,21 +501,44 @@ bfsUnfoldIterateRev_LambdaTree_Identity_FromList !size n =
         (runIterate Stream.bfsUnfoldIterateRev childrenList (lambda size))
         n
 
+{-# ANN foldUnfoldTreeWith_LambdaTree_Identity_FromList (PermitPatternMatches
+    [''Int, ''[]]) #-}
+{-# ANN foldUnfoldTreeWith_LambdaTree_Identity_FromList (PermitConstructions
+    [''[],''Int]) #-}
+{-# ANN foldUnfoldTreeWith_LambdaTree_Identity_FromList (PermitCalls
+    ['lazy]) #-}
 {-# NOINLINE foldUnfoldTreeWith_LambdaTree_Identity_FromList #-}
 foldUnfoldTreeWith_LambdaTree_Identity_FromList :: Int -> Int -> IO Int
 foldUnfoldTreeWith_LambdaTree_Identity_FromList !size n =
     withRoot (runFoldUnfoldTreeWith childrenList (lambda size)) n
 
+{-# ANN foldUnfoldTree_LambdaTree_Identity_FromList (PermitPatternMatches
+    [''Int, ''[]]) #-}
+{-# ANN foldUnfoldTree_LambdaTree_Identity_FromList (PermitConstructions
+    [''[],''Int]) #-}
+{-# ANN foldUnfoldTree_LambdaTree_Identity_FromList (PermitCalls ['lazy]) #-}
 {-# NOINLINE foldUnfoldTree_LambdaTree_Identity_FromList #-}
 foldUnfoldTree_LambdaTree_Identity_FromList :: Int -> Int -> IO Int
 foldUnfoldTree_LambdaTree_Identity_FromList !size n =
     withRoot (runFoldUnfoldTree childrenList (lambda size)) n
 
+{-# ANN refoldUnfoldTree_LambdaTree_Identity_FromList (PermitPatternMatches
+    [''[],''RefoldStack,''Int]) #-}
+{-# ANN refoldUnfoldTree_LambdaTree_Identity_FromList (PermitConstructions
+    [''[],''Int,''RefoldStack]) #-}
 {-# NOINLINE refoldUnfoldTree_LambdaTree_Identity_FromList #-}
 refoldUnfoldTree_LambdaTree_Identity_FromList :: Int -> Int -> IO Int
 refoldUnfoldTree_LambdaTree_Identity_FromList !size n =
     withRoot (runRefoldUnfoldTree childrenList (lambda size)) n
 
+{-# ANN unfoldTreeEvents__LambdaTree_Identity_FromList (PermitPatternMatches
+    [''Frames,''Int,''Top,''[],''Identity,''EventsStack]) #-}
+{-# ANN unfoldTreeEvents__LambdaTree_Identity_FromList (PermitConstructions
+    [''Frames, ''Int, ''[], ''EventsStack]) #-}
+{-# ANN unfoldTreeEvents__LambdaTree_Identity_FromList (PermitTypeClasses
+    [''IP]) #-}
+{-# ANN unfoldTreeEvents__LambdaTree_Identity_FromList (PermitCalls
+    ['error]) #-}
 {-# NOINLINE unfoldTreeEvents__LambdaTree_Identity_FromList #-}
 unfoldTreeEvents__LambdaTree_Identity_FromList :: Int -> Int -> IO Int
 unfoldTreeEvents__LambdaTree_Identity_FromList !size n =

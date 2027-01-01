@@ -33,7 +33,7 @@ import qualified Streamly.Internal.Data.Producer as Producer
 #endif
 
 import Data.Monoid (Sum(..))
-import Streamly.Internal.Data.Stream (Stream)
+import Streamly.Internal.Data.Stream (EnumToState, Stream, Step)
 import Streamly.Data.Unfold (Unfold)
 
 import qualified Streamly.Internal.Data.Fold as FL
@@ -47,6 +47,7 @@ import qualified Stream.Common as Common
 import Stream.Common hiding (benchIO)
 import Stream.Type.Basic (benchIO, withStream)
 import Streamly.Benchmark.Common
+import Fusion.Plugin.Types
 import Prelude hiding (concatMap, zipWith)
 
 -------------------------------------------------------------------------------
@@ -57,6 +58,7 @@ import Prelude hiding (concatMap, zipWith)
 -- Appending
 -------------------------------------------------------------------------------
 
+{-# ANN append_x2 CheckFusion #-}
 {-# NOINLINE append_x2 #-}
 append_x2 :: Int -> Int -> IO ()
 append_x2 count n =
@@ -73,6 +75,7 @@ inspect $ 'append_x2 `hasNoType` ''S.Step
 inspect $ 'append_x2 `hasNoType` ''Fold.Step
 #endif
 
+{-# ANN append_x4 CheckFusion #-}
 {-# NOINLINE append_x4 #-}
 append_x4 :: Int -> Int -> IO ()
 append_x4 count n =
@@ -97,6 +100,7 @@ inspect $ 'append_x4 `hasNoType` ''Fold.Step
 -- Branching
 -------------------------------------------------------------------------------
 
+{-# ANN ifThenElse CheckFusion #-}
 {-# NOINLINE ifThenElse #-}
 ifThenElse :: Int -> Int -> IO ()
 ifThenElse count n =
@@ -118,6 +122,7 @@ inspect $ 'ifThenElse `hasNoType` ''Fold.Step
 -- Zipping
 -------------------------------------------------------------------------------
 
+{-# ANN zipWith CheckFusion #-}
 {-# NOINLINE zipWith #-}
 zipWith :: Int -> Int -> IO ()
 zipWith value n =
@@ -130,6 +135,7 @@ inspect $ 'zipWith `hasNoType` ''SPEC
 inspect $ 'zipWith `hasNoType` ''Fold.Step
 #endif
 
+{-# ANN zipWithM CheckFusion #-}
 {-# NOINLINE zipWithM #-}
 zipWithM :: Int -> Int -> IO ()
 zipWithM value n =
@@ -158,6 +164,9 @@ sourceConcatMapStreams :: Monad m => Int -> Int -> Int
 sourceConcatMapStreams outer inner start =
     fmap (sourceUnfoldr inner) $ sourceUnfoldr outer start
 
+{-# ANN concatMap (PermitPatternMatches [''Int,''Step]) #-}
+{-# ANN concatMap (PermitConstructions
+    [''Int,''Step]) #-}
 {-# NOINLINE concatMap #-}
 concatMap :: Int -> Int -> Int -> IO ()
 concatMap outer inner n =
@@ -172,6 +181,11 @@ inspect $ 'concatMap `hasNoType` ''SPEC
 inspect $ 'concatMap `hasNoType` ''Fold.Step
 #endif
 
+{-# ANN concatMapM_x2 (PermitPatternMatches
+    [''Either,''(,),''Bool,''Int,''Step,''Stream]) #-}
+{-# ANN concatMapM_x2 (PermitConstructions
+    [''Int,''Step,''Either,''(,),''Stream
+    ]) #-}
 {-# NOINLINE concatMapM_x2 #-}
 concatMapM_x2 :: Int -> Int -> IO ()
 concatMapM_x2 value = withStream value $ \s ->
@@ -180,6 +194,11 @@ concatMapM_x2 value = withStream value $ \s ->
             pure $ Stream.concatMapM (\y ->
                 pure $ Stream.fromPure $ x + y) s) s
 
+{-# ANN concatMapM_x3 (PermitPatternMatches
+    [''Either,''(,),''Bool,''Int,''Step,''Stream]) #-}
+{-# ANN concatMapM_x3 (PermitConstructions
+    [''Int,''Step,''Either,''Stream,''(,)
+    ]) #-}
 {-# NOINLINE concatMapM_x3 #-}
 concatMapM_x3 :: Int -> Int -> IO ()
 concatMapM_x3 value = withStream value $ \s ->
@@ -189,6 +208,8 @@ concatMapM_x3 value = withStream value $ \s ->
                 pure $ Stream.concatMapM (\z ->
                     pure $ Stream.fromPure $ x + y + z) s) s) s
 
+{-# ANN unfoldEach_FromStream (PermitPatternMatches [''Int,''Step]) #-}
+{-# ANN unfoldEach_FromStream (PermitConstructions [''Int,''Step]) #-}
 {-# NOINLINE unfoldEach_FromStream #-}
 unfoldEach_FromStream :: Int -> Int -> Int -> IO ()
 unfoldEach_FromStream outer inner n =
@@ -200,6 +221,9 @@ unfoldEach_FromStream outer inner n =
 
     cmap f = Stream.unfoldEach (UF.lmap f UF.fromStream)
 
+{-# ANN concatMapM (PermitPatternMatches [''Int,''Step]) #-}
+{-# ANN concatMapM (PermitConstructions
+    [''Int,''Step]) #-}
 {-# NOINLINE concatMapM #-}
 concatMapM :: Int -> Int -> Int -> IO ()
 concatMapM outer inner n =
@@ -207,6 +231,9 @@ concatMapM outer inner n =
         (return . sourceUnfoldrM inner)
         (sourceUnfoldrM outer n)
 
+{-# ANN concatEffect (PermitPatternMatches [''Int,''Step]) #-}
+{-# ANN concatEffect (PermitConstructions
+    [''Step,''Int]) #-}
 {-# NOINLINE concatEffect #-}
 concatEffect :: Int -> Int -> IO ()
 concatEffect count n =
@@ -221,11 +248,18 @@ inspect $ 'concatEffect `hasNoType` ''Fold.Step
 
 -- concatMap Streams
 
+{-# ANN concatMap_Streams_Singleton (PermitPatternMatches
+    [''Bool,''Step]) #-}
+{-# ANN concatMap_Streams_Singleton (PermitConstructions
+    [''Int,''Step]) #-}
 {-# NOINLINE concatMap_Streams_Singleton #-}
 concatMap_Streams_Singleton :: Int -> Int -> IO ()
 concatMap_Streams_Singleton value =
     (drain . S.concatMap id . sourceConcatMapSingletonStreams value)
 
+{-# ANN concatMap_Streams (PermitPatternMatches [''Int,''Step]) #-}
+{-# ANN concatMap_Streams (PermitConstructions
+    [''Int,''Step]) #-}
 {-# NOINLINE concatMap_Streams #-}
 concatMap_Streams :: Int -> Int -> Int -> IO ()
 concatMap_Streams outer inner =
@@ -241,11 +275,15 @@ sumConcatMap3 :: (Int -> Stream IO Int) -> Int -> Int -> IO Int
 sumConcatMap3 f outer n =
     S.fold FL.sum $ S.concatMap f (sourceUnfoldr outer n)
 
+{-# ANN concatMap_FromList (PermitPatternMatches [''[],''Int]) #-}
+{-# ANN concatMap_FromList (PermitConstructions [''[],''Int]) #-}
 {-# NOINLINE concatMap_FromList #-}
 concatMap_FromList :: Int -> Int -> IO Int
 concatMap_FromList outer n =
     sumConcatMap3 (\x -> S.fromList [x, x + 1, x + 2]) outer n
 
+{-# ANN concatMap_Cons (PermitPatternMatches [''Maybe,''Bool,''Step,''Int]) #-}
+{-# ANN concatMap_Cons (PermitConstructions [''Step,''Int]) #-}
 {-# NOINLINE concatMap_Cons #-}
 concatMap_Cons :: Int -> Int -> IO Int
 concatMap_Cons outer n =
@@ -254,6 +292,8 @@ concatMap_Cons outer n =
 
 -- The state of the inner stream is the index of the next element. The step
 -- function captures the outer element, the inner stream does not fuse.
+{-# ANN concatMap_Generate (PermitPatternMatches [''Int,''Step]) #-}
+{-# ANN concatMap_Generate (PermitConstructions [''Int,''Step]) #-}
 {-# NOINLINE concatMap_Generate #-}
 concatMap_Generate :: Int -> Int -> IO Int
 concatMap_Generate outer n =
@@ -283,12 +323,18 @@ stepIndex3 (Index3 x i) =
             2 -> S.Yield (x + 2) (Index3 x 3)
             _ -> S.Stop
 
+{-# ANN concatMap_Index (PermitPatternMatches [''Index3]) #-}
+{-# ANN concatMap_Index (PermitConstructions [''Index3]) #-}
 {-# NOINLINE concatMap_Index #-}
 concatMap_Index :: Int -> Int -> IO Int
 concatMap_Index outer n =
     sumConcatMap3
         (\x -> S.Stream (\_ st -> stepIndex3 st) (Index3 x 0)) outer n
 
+{-# ANN concatMap_Enumerate (PermitPatternMatches
+    [''EnumToState,''Int,''Step]) #-}
+{-# ANN concatMap_Enumerate (PermitConstructions
+    [''Step,''EnumToState,''Int]) #-}
 {-# NOINLINE concatMap_Enumerate #-}
 concatMap_Enumerate :: Int -> Int -> IO Int
 concatMap_Enumerate outer n =
@@ -299,17 +345,20 @@ sumUnfoldEach3 :: Unfold IO Int Int -> Int -> Int -> IO Int
 sumUnfoldEach3 unf outer n =
     S.fold FL.sum $ S.unfoldEach unf (sourceUnfoldr outer n)
 
+{-# ANN unfoldEach_FromList CheckFusion #-}
 {-# NOINLINE unfoldEach_FromList #-}
 unfoldEach_FromList :: Int -> Int -> IO Int
 unfoldEach_FromList outer n =
     sumUnfoldEach3 (UF.lmap (\x -> [x, x + 1, x + 2]) UF.fromList) outer n
 
+{-# ANN unfoldEach_Enumerate CheckFusion #-}
 {-# NOINLINE unfoldEach_Enumerate #-}
 unfoldEach_Enumerate :: Int -> Int -> IO Int
 unfoldEach_Enumerate outer n =
     sumUnfoldEach3 (UF.lmap (\x -> (x, x + 2)) UF.enumerateFromTo) outer n
 
 -- The index-state stream of concatMap_Index as an Unfold.
+{-# ANN unfoldEach_Index CheckFusion #-}
 {-# NOINLINE unfoldEach_Index #-}
 unfoldEach_Index :: Int -> Int -> IO Int
 unfoldEach_Index outer n =
@@ -317,6 +366,7 @@ unfoldEach_Index outer n =
 
 -- A range without the overflow handling of enumerateFromTo: it does not
 -- terminate if the end of the range is maxBound.
+{-# ANN unfoldEach_Unfoldr CheckFusion #-}
 {-# NOINLINE unfoldEach_Unfoldr #-}
 unfoldEach_Unfoldr :: Int -> Int -> IO Int
 unfoldEach_Unfoldr outer n =
@@ -328,6 +378,9 @@ unfoldEach_Unfoldr outer n =
 
 -- concatMap unfoldr/unfoldr
 
+{-# ANN concatMap_Pure (PermitPatternMatches [''Int,''Step]) #-}
+{-# ANN concatMap_Pure (PermitConstructions
+    [''Int,''Step]) #-}
 {-# NOINLINE concatMap_Pure #-}
 concatMap_Pure :: Int -> Int -> Int -> IO ()
 concatMap_Pure outer inner n =
@@ -358,6 +411,8 @@ sourceUnfoldrMUnfold size start = UF.unfoldrM step
               then Just (i, i + 1)
               else Nothing
 
+{-# ANN unfoldEach (PermitPatternMatches [''Int]) #-}
+{-# ANN unfoldEach (PermitConstructions [''Int]) #-}
 {-# NOINLINE unfoldEach #-}
 unfoldEach :: Int -> Int -> Int -> IO ()
 unfoldEach outer inner start = drain $
@@ -372,6 +427,8 @@ inspect $ 'unfoldEach `hasNoType` ''S.Step
 inspect $ 'unfoldEach `hasNoType` ''Fold.Step
 #endif
 
+{-# ANN unfoldEach_CarryInput (PermitPatternMatches [''Int]) #-}
+{-# ANN unfoldEach_CarryInput (PermitConstructions [''Int]) #-}
 {-# NOINLINE unfoldEach_CarryInput #-}
 unfoldEach_CarryInput :: Int -> Int -> Int -> IO ()
 unfoldEach_CarryInput outer inner start = drain $
@@ -386,6 +443,8 @@ inspect $ 'unfoldEach_CarryInput `hasNoType` ''Fold.Step
 inspect $ 'unfoldEach_CarryInput `hasNoType` ''SPEC
 #endif
 
+{-# ANN unfoldEach_CarryInput_x3 (PermitPatternMatches [''Int]) #-}
+{-# ANN unfoldEach_CarryInput_x3 (PermitConstructions [''Int]) #-}
 {-# NOINLINE unfoldEach_CarryInput_x3 #-}
 unfoldEach_CarryInput_x3 :: Int -> Int -> IO ()
 unfoldEach_CarryInput_x3 linearCount start = drain $ do
@@ -406,6 +465,7 @@ inspect $ 'unfoldEach_CarryInput_x3 `hasNoType` ''Fold.Step
 inspect $ 'unfoldEach_CarryInput_x3 `hasNoType` ''SPEC
 #endif
 
+{-# ANN unfoldCross (PermitPatternMatches [''Int]) #-}
 {-# NOINLINE unfoldCross #-}
 unfoldCross :: Int -> Int -> Int -> IO ()
 unfoldCross outer inner start = drain $
@@ -427,6 +487,7 @@ inspect $ 'unfoldCross `hasNoType` ''SPEC
 -- Fold Many
 -------------------------------------------------------------------------------
 
+{-# ANN foldMany CheckFusion #-}
 {-# NOINLINE foldMany #-}
 foldMany :: Int -> Int -> IO ()
 foldMany value =
@@ -444,6 +505,7 @@ inspect $ 'foldMany `hasNoType` ''FL.Step
 inspect $ 'foldMany `hasNoType` ''SPEC
 #endif
 
+{-# ANN foldManyPost CheckFusion #-}
 {-# NOINLINE foldManyPost #-}
 foldManyPost :: Int -> Int -> IO ()
 foldManyPost value =
@@ -461,6 +523,7 @@ inspect $ 'foldManyPost `hasNoType` ''FL.Step
 inspect $ 'foldManyPost `hasNoType` ''SPEC
 #endif
 
+{-# ANN refoldMany CheckFusion #-}
 {-# NOINLINE refoldMany #-}
 refoldMany :: Int -> Int -> IO ()
 refoldMany value =
@@ -478,6 +541,8 @@ inspect $ 'refoldMany `hasNoType` ''FL.Step
 inspect $ 'refoldMany `hasNoType` ''SPEC
 #endif
 
+{-# ANN refoldIterateM (PermitPatternMatches [''Int]) #-}
+{-# ANN refoldIterateM (PermitConstructions [''Int]) #-}
 {-# NOINLINE refoldIterateM #-}
 refoldIterateM :: Int -> Int -> IO ()
 refoldIterateM value =

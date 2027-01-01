@@ -31,9 +31,11 @@ module Streamly.Benchmark.Data.Parser.Alternative
 
 import Control.Applicative ((<|>))
 import Control.DeepSeq (NFData(..))
+import GHC.Classes (IP)
 import Streamly.Internal.Data.Fold (Fold(..))
 import Streamly.Internal.Data.Parser
-    (ParseError(..), Parser(..), Initial(..), Step(..), Final(..))
+    ( ParseError(..), Parser(..), Initial(..), Step(..), Final(..)
+    , AltParseState, SeqAState)
 import Streamly.Internal.Data.Stream (Stream)
 import System.Random (randomRIO)
 import Test.Tasty.Bench (Benchmark, bench, nfIO)
@@ -45,6 +47,7 @@ import qualified Streamly.Internal.Data.Parser as PR
 import qualified Streamly.Data.Stream as Stream
 
 import Streamly.Benchmark.Common
+import Fusion.Plugin.Types
 
 #ifdef INSPECTION
 import GHC.Types (SPEC(..))
@@ -66,6 +69,7 @@ withStream value f = f . streamUnfoldrM value
 -- Parsers
 -------------------------------------------------------------------------------
 
+{-# ANN splitMany_WordBy (PermitPatternMatches [''()]) #-}
 {-# NOINLINE splitMany_WordBy #-}
 splitMany_WordBy :: Int -> Int -> IO (Either ParseError ())
 splitMany_WordBy value =
@@ -82,6 +86,7 @@ inspect $ 'splitMany_WordBy `hasNoType` ''SPEC
 inspect $ 'splitMany_WordBy `hasNoType` ''PR.Fused3
 #endif
 
+{-# ANN splitMany_Satisfy CheckFusion #-}
 {-# NOINLINE splitMany_Satisfy #-}
 splitMany_Satisfy :: Int -> Int -> IO (Either ParseError Int)
 splitMany_Satisfy value =
@@ -97,6 +102,7 @@ inspect $ 'splitMany_Satisfy `hasNoType` ''SPEC
 inspect $ 'splitMany_Satisfy `hasNoType` ''PR.Fused3
 #endif
 
+{-# ANN splitSome CheckFusion #-}
 {-# NOINLINE splitSome #-}
 splitSome :: Int -> Int -> IO (Either ParseError Int)
 splitSome value =
@@ -112,12 +118,16 @@ inspect $ 'splitSome `hasNoType` ''SPEC
 inspect $ 'splitSome `hasNoType` ''PR.Fused3
 #endif
 
+{-# ANN many_AlternativeInstance (PermitPatternMatches [''[]]) #-}
+{-# ANN many_AlternativeInstance (PermitConstructions [''[], ''Int]) #-}
 {-# NOINLINE many_AlternativeInstance #-}
 many_AlternativeInstance :: Int -> Int -> IO Int
 many_AlternativeInstance value start = do
     x <- withStream value (Stream.parse (AP.many (PR.satisfy (> 0)))) start
     return $ Prelude.length x
 
+{-# ANN some_AlternativeInstance (PermitPatternMatches [''[]]) #-}
+{-# ANN some_AlternativeInstance (PermitConstructions [''[], ''Int]) #-}
 {-# NOINLINE some_AlternativeInstance #-}
 some_AlternativeInstance :: Int -> Int -> IO Int
 some_AlternativeInstance value start = do
@@ -151,6 +161,11 @@ takeWhileFail predicate (Fold fstep finitial _ ffinal) =
 
     extract s = fmap (FDone 0) (ffinal s)
 
+{-# ANN alt_x2 (PermitPatternMatches
+    [''[], ''Int, ''(,)]) #-}
+{-# ANN alt_x2 (PermitConstructions [''[], ''Int, ''(,)]) #-}
+{-# ANN alt_x2 (PermitTypeClasses [''IP]) #-}
+{-# ANN alt_x2 (PermitCalls ['error]) #-}
 {-# NOINLINE alt_x2 #-}
 alt_x2 :: Int -> Int -> IO (Either ParseError ())
 alt_x2 value =
@@ -171,6 +186,12 @@ inspect $ 'alt_x2 `hasNoType` ''FL.Step
 #endif
 
 {- HLINT ignore "Evaluate"-}
+{-# ANN alt_AlternativeInstance_x4 (PermitPatternMatches
+    [''[], ''Int, ''(,)]) #-}
+{-# ANN alt_AlternativeInstance_x4 (PermitConstructions
+    [''[], ''Int, ''(,)]) #-}
+{-# ANN alt_AlternativeInstance_x4 (PermitTypeClasses [''IP]) #-}
+{-# ANN alt_AlternativeInstance_x4 (PermitCalls ['error]) #-}
 {-# NOINLINE alt_AlternativeInstance_x4 #-}
 alt_AlternativeInstance_x4 :: Int -> Int -> IO (Either ParseError ())
 alt_AlternativeInstance_x4 value =
@@ -182,6 +203,12 @@ alt_AlternativeInstance_x4 value =
             <|> PR.dropWhile (<= value)
             )
 
+{-# ANN alt_AlternativeInstance_x8 (PermitPatternMatches
+    [''[], ''Int, ''(,)]) #-}
+{-# ANN alt_AlternativeInstance_x8 (PermitConstructions
+    [''[], ''Int, ''(,)]) #-}
+{-# ANN alt_AlternativeInstance_x8 (PermitTypeClasses [''IP]) #-}
+{-# ANN alt_AlternativeInstance_x8 (PermitCalls ['error]) #-}
 {-# NOINLINE alt_AlternativeInstance_x8 #-}
 alt_AlternativeInstance_x8 :: Int -> Int -> IO (Either ParseError ())
 alt_AlternativeInstance_x8 value =
@@ -197,6 +224,12 @@ alt_AlternativeInstance_x8 value =
             <|> PR.dropWhile (<= value)
             )
 
+{-# ANN alt_AlternativeInstance_x16 (PermitPatternMatches
+    [''[], ''Int, ''(,)]) #-}
+{-# ANN alt_AlternativeInstance_x16 (PermitConstructions
+    [''[], ''Int, ''(,)]) #-}
+{-# ANN alt_AlternativeInstance_x16 (PermitTypeClasses [''IP]) #-}
+{-# ANN alt_AlternativeInstance_x16 (PermitCalls ['error]) #-}
 {-# NOINLINE alt_AlternativeInstance_x16 #-}
 alt_AlternativeInstance_x16 :: Int -> Int -> IO (Either ParseError ())
 alt_AlternativeInstance_x16 value =
@@ -219,6 +252,12 @@ alt_AlternativeInstance_x16 value =
             <|> PR.dropWhile (<= value)
             )
 
+{-# ANN alt_ParseMany_x2 (PermitPatternMatches
+    [''[], ''(,), ''AltParseState, ''SeqAState, ''Int]) #-}
+{-# ANN alt_ParseMany_x2 (PermitConstructions
+    [''[], ''Int, ''AltParseState, ''(,)]) #-}
+{-# ANN alt_ParseMany_x2 (PermitTypeClasses [''IP]) #-}
+{-# ANN alt_ParseMany_x2 (PermitCalls ['error]) #-}
 {-# NOINLINE alt_ParseMany_x2 #-}
 alt_ParseMany_x2 :: Int -> Int -> IO ()
 alt_ParseMany_x2 value =
@@ -279,6 +318,15 @@ longestAllAny value =
 -- choice using the "Alternative" instance with direct style parser type has
 -- quadratic performance complexity.
 --
+{-# ANN asum (PermitPatternMatches
+    [ ''AltParseState, ''Int, ''Parser, ''Initial, ''Step, ''Final, ''[], ''IO
+    , ''(,)
+    ]) #-}
+{-# ANN asum (PermitConstructions
+    [ ''Final, ''AltParseState, ''Initial, ''Step, ''Parser, ''[], ''Int
+    , ''(,), ''Either]) #-}
+{-# ANN asum (PermitTypeClasses [''IP]) #-}
+{-# ANN asum (PermitCalls ['error, 'undefined]) #-}
 {-# NOINLINE asum #-}
 asum :: Int -> Int -> IO (Either ParseError Int)
 asum value =

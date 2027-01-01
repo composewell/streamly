@@ -22,21 +22,22 @@ module Stream.Eliminate (benchmarks) where
 import Control.Monad ((>=>), when)
 import Data.Functor.Identity (Identity(..), runIdentity)
 import Data.Maybe (isJust)
+import GHC.Types (SPEC(..))
 
 import qualified Streamly.Internal.Data.Fold as Fold
 
 #ifdef INSPECTION
-import GHC.Types (SPEC(..))
 import Test.Inspection
 #endif
 
 import Stream.Common hiding (benchIO)
 import Stream.Type (benchIO, withStream, withPureStream)
-import Streamly.Internal.Data.Stream (Stream)
+import Streamly.Internal.Data.Stream (Stream, Step)
 import qualified Streamly.Internal.Data.Stream as S
 
 import Test.Tasty.Bench
 import Streamly.Benchmark.Common
+import Fusion.Plugin.Types
 import Prelude hiding (length, sum, or, and, any, all, notElem, elem, (!!),
     lookup, repeat, minimum, maximum, product, last, mapM_, init, tail)
 import qualified Prelude
@@ -49,6 +50,7 @@ import qualified Prelude
 -- Reductions
 -------------------------------------------------------------------------------
 
+{-# ANN init CheckFusion #-}
 {-# NOINLINE init #-}
 init :: Int -> Int -> IO ()
 init value = withStream value (S.init >=> Prelude.mapM_ S.drain)
@@ -60,6 +62,7 @@ inspect $ 'init `hasNoType` ''Fold.Step
 inspect $ 'init `hasNoType` ''SPEC
 #endif
 
+{-# ANN mapM_ CheckFusion #-}
 {-# NOINLINE mapM_ #-}
 mapM_ :: Int -> Int -> IO ()
 mapM_ value = withStream value (S.mapM_ (\_ -> return ()))
@@ -71,6 +74,7 @@ inspect $ 'mapM_ `hasNoType` ''Fold.Step
 inspect $ 'mapM_ `hasNoType` ''SPEC
 #endif
 
+{-# ANN last CheckFusion #-}
 {-# NOINLINE last #-}
 last :: Int -> Int -> IO (Maybe Int)
 last value = withStream value S.last
@@ -82,6 +86,7 @@ inspect $ 'last `hasNoType` ''Fold.Step
 inspect $ 'last `hasNoType` ''SPEC
 #endif
 
+{-# ANN foldl1' CheckFusion #-}
 {-# NOINLINE foldl1' #-}
 foldl1' :: Int -> Int -> IO (Maybe Int)
 foldl1' value = withStream value (S.fold (Fold.foldl1' (+)))
@@ -93,6 +98,7 @@ inspect $ 'foldl1' `hasNoType` ''S.Step
 
 -- NOTE: eta expansion is required to eliminate the pattern match on S.Step
 -- type. Step is included to avoid accidental eta reduction.
+{-# ANN foldl1'_Identity CheckFusion #-}
 {-# NOINLINE foldl1'_Identity #-}
 foldl1'_Identity :: Int -> Int -> IO (Maybe Int)
 foldl1'_Identity value n =
@@ -103,6 +109,7 @@ inspect $ hasNoTypeClasses 'foldl1'_Identity
 inspect $ 'foldl1'_Identity `hasNoType` ''S.Step
 #endif
 
+{-# ANN elem CheckFusion #-}
 {-# NOINLINE elem #-}
 elem :: Int -> Int -> IO Bool
 elem value = withStream value (S.elem (value + 1))
@@ -114,6 +121,7 @@ inspect $ 'elem `hasNoType` ''Fold.Step
 inspect $ 'elem `hasNoType` ''SPEC
 #endif
 
+{-# ANN notElem CheckFusion #-}
 {-# NOINLINE notElem #-}
 notElem :: Int -> Int -> IO Bool
 notElem value = withStream value (S.notElem (value + 1))
@@ -125,6 +133,7 @@ inspect $ 'notElem `hasNoType` ''Fold.Step
 inspect $ 'notElem `hasNoType` ''SPEC
 #endif
 
+{-# ANN length CheckFusion #-}
 {-# NOINLINE length #-}
 length :: Int -> Int -> IO Int
 length value = withStream value (S.fold Fold.length)
@@ -136,6 +145,7 @@ inspect $ 'length `hasNoType` ''Fold.Step
 inspect $ 'length `hasNoType` ''SPEC
 #endif
 
+{-# ANN all CheckFusion #-}
 {-# NOINLINE all #-}
 all :: Int -> Int -> IO Bool
 all value = withStream value (S.all (<= (value + 1)))
@@ -147,6 +157,7 @@ inspect $ 'all `hasNoType` ''Fold.Step
 inspect $ 'all `hasNoType` ''SPEC
 #endif
 
+{-# ANN any CheckFusion #-}
 {-# NOINLINE any #-}
 any :: Int -> Int -> IO Bool
 any value = withStream value (S.any (> (value + 1)))
@@ -158,6 +169,7 @@ inspect $ 'any `hasNoType` ''Fold.Step
 inspect $ 'any `hasNoType` ''SPEC
 #endif
 
+{-# ANN and CheckFusion #-}
 {-# NOINLINE and #-}
 and :: Int -> Int -> IO Bool
 and value = withStream value (S.fold Fold.and . S.map (<= (value + 1)))
@@ -169,6 +181,7 @@ inspect $ 'and `hasNoType` ''Fold.Step
 inspect $ 'and `hasNoType` ''SPEC
 #endif
 
+{-# ANN or CheckFusion #-}
 {-# NOINLINE or #-}
 or :: Int -> Int -> IO Bool
 or value = withStream value (S.fold Fold.or . S.map (> (value + 1)))
@@ -180,6 +193,7 @@ inspect $ 'or `hasNoType` ''Fold.Step
 inspect $ 'or `hasNoType` ''SPEC
 #endif
 
+{-# ANN find CheckFusion #-}
 {-# NOINLINE find #-}
 find :: Int -> Int -> IO (Maybe Int)
 find value = withStream value (S.find (== (value + 1)))
@@ -191,6 +205,7 @@ inspect $ 'find `hasNoType` ''Fold.Step
 inspect $ 'find `hasNoType` ''SPEC
 #endif
 
+{-# ANN findM CheckFusion #-}
 {-# NOINLINE findM #-}
 findM :: Int -> Int -> IO (Maybe Int)
 findM value = withStream value (S.findM (\z -> return $ z == (value + 1)))
@@ -202,6 +217,7 @@ inspect $ 'findM `hasNoType` ''Fold.Step
 inspect $ 'findM `hasNoType` ''SPEC
 #endif
 
+{-# ANN maximum CheckFusion #-}
 {-# NOINLINE maximum #-}
 maximum :: Int -> Int -> IO (Maybe Int)
 maximum value = withStream value S.maximum
@@ -213,6 +229,7 @@ inspect $ 'maximum `hasNoType` ''Fold.Step
 inspect $ 'maximum `hasNoType` ''SPEC
 #endif
 
+{-# ANN minimum CheckFusion #-}
 {-# NOINLINE minimum #-}
 minimum :: Int -> Int -> IO (Maybe Int)
 minimum value = withStream value S.minimum
@@ -224,6 +241,7 @@ inspect $ 'minimum `hasNoType` ''Fold.Step
 inspect $ 'minimum `hasNoType` ''SPEC
 #endif
 
+{-# ANN sum CheckFusion #-}
 {-# NOINLINE sum #-}
 sum :: Int -> Int -> IO Int
 sum value = withStream value (S.fold Fold.sum)
@@ -235,6 +253,7 @@ inspect $ 'sum `hasNoType` ''Fold.Step
 inspect $ 'sum `hasNoType` ''SPEC
 #endif
 
+{-# ANN product CheckFusion #-}
 {-# NOINLINE product #-}
 product :: Int -> Int -> IO Int
 product value = withStream value (S.fold Fold.product)
@@ -246,6 +265,7 @@ inspect $ 'product `hasNoType` ''Fold.Step
 inspect $ 'product `hasNoType` ''SPEC
 #endif
 
+{-# ANN minimumBy CheckFusion #-}
 {-# NOINLINE minimumBy #-}
 minimumBy :: Int -> Int -> IO (Maybe Int)
 minimumBy value = withStream value (S.minimumBy compare)
@@ -257,6 +277,7 @@ inspect $ 'minimumBy `hasNoType` ''Fold.Step
 inspect $ 'minimumBy `hasNoType` ''SPEC
 #endif
 
+{-# ANN maximumBy CheckFusion #-}
 {-# NOINLINE maximumBy #-}
 maximumBy :: Int -> Int -> IO (Maybe Int)
 maximumBy value = withStream value (S.maximumBy compare)
@@ -268,6 +289,7 @@ inspect $ 'maximumBy `hasNoType` ''Fold.Step
 inspect $ 'maximumBy `hasNoType` ''SPEC
 #endif
 
+{-# ANN the CheckFusion #-}
 {-# NOINLINE the #-}
 the :: Int -> Int -> IO (Maybe Int)
 the value = S.the . repeat value
@@ -279,6 +301,7 @@ inspect $ 'the `hasNoType` ''Fold.Step
 inspect $ 'the `hasNoType` ''SPEC
 #endif
 
+{-# ANN indexOp CheckFusion #-}
 {-# NOINLINE indexOp #-}
 indexOp :: Int -> Int -> IO (Maybe Int)
 indexOp value = withStream value (S.!! value)
@@ -290,6 +313,7 @@ inspect $ 'indexOp `hasNoType` ''Fold.Step
 inspect $ 'indexOp `hasNoType` ''SPEC
 #endif
 
+{-# ANN lookupNever CheckFusion #-}
 {-# NOINLINE lookupNever #-}
 lookupNever :: Int -> Int -> IO (Maybe Int)
 lookupNever value =
@@ -302,16 +326,23 @@ inspect $ 'lookupNever `hasNoType` ''Fold.Step
 inspect $ 'lookupNever `hasNoType` ''SPEC
 #endif
 
+{-# ANN toListRev (PermitPatternMatches [''SPEC, ''[], ''Int]) #-}
+{-# ANN toListRev (PermitConstructions [''Int,''[]]) #-}
 {-# NOINLINE toListRev #-}
 toListRev :: Int -> Int -> IO [Int]
 toListRev value = withStream value S.toListRev
 
 -- NOTE: this is a Fold benchmark, used here only for comparison with toListRev
+{-# ANN toStreamRev (PermitPatternMatches [''SPEC, ''[], ''Int]) #-}
+{-# ANN toStreamRev (PermitConstructions
+    [''Int,''[],''Step]) #-}
 {-# NOINLINE toStreamRev #-}
 toStreamRev :: Int -> Int -> IO (Stream Identity Int)
 toStreamRev value = withStream value (S.fold Fold.toStreamRev)
 
 -- NOTE: this is a Fold benchmark, used here only for comparison with ToList
+{-# ANN toStream (PermitPatternMatches [''[]]) #-}
+{-# ANN toStream (PermitConstructions [''Int,''[],''Step]) #-}
 {-# NOINLINE toStream #-}
 toStream :: Int -> Int -> IO (Stream Identity Int)
 toStream value = withStream value (S.fold Fold.toStream)
@@ -320,6 +351,7 @@ toStream value = withStream value (S.fold Fold.toStream)
 -- Multi-stream folds
 -------------------------------------------------------------------------------
 
+{-# ANN isPrefixOf CheckFusion #-}
 {-# NOINLINE isPrefixOf #-}
 isPrefixOf :: Int -> Int -> IO Bool
 isPrefixOf value = withStream value (\src -> S.isPrefixOf src src)
@@ -331,6 +363,7 @@ inspect $ 'isPrefixOf `hasNoType` ''Fold.Step
 inspect $ 'isPrefixOf `hasNoType` ''SPEC
 #endif
 
+{-# ANN isSubsequenceOf CheckFusion #-}
 {-# NOINLINE isSubsequenceOf #-}
 isSubsequenceOf :: Int -> Int -> IO Bool
 isSubsequenceOf value = withStream value (\src -> S.isSubsequenceOf src src)
@@ -342,6 +375,7 @@ inspect $ 'isSubsequenceOf `hasNoType` ''Fold.Step
 inspect $ 'isSubsequenceOf `hasNoType` ''SPEC
 #endif
 
+{-# ANN stripPrefix CheckFusion #-}
 {-# NOINLINE stripPrefix #-}
 stripPrefix :: Int -> Int -> IO ()
 stripPrefix value = withStream value (\src -> do
@@ -359,11 +393,16 @@ inspect $ 'stripPrefix `hasNoType` ''SPEC
 -- Iterating using tail
 -------------------------------------------------------------------------------
 
+{-# ANN tail_Iterated (PermitPatternMatches [''Int,''Step]) #-}
+{-# ANN tail_Iterated (PermitConstructions [''Int,''Step]) #-}
 {-# NOINLINE tail_Iterated #-}
 tail_Iterated :: Int -> Int -> IO ()
 tail_Iterated value = withStream value go
     where go s = S.tail s >>= Prelude.mapM_ go
 
+{-# ANN tail_Null_Head_Iterated (PermitPatternMatches [''Int,''Step]) #-}
+{-# ANN tail_Null_Head_Iterated (PermitConstructions
+    [''Int,''Step]) #-}
 {-# NOINLINE tail_Null_Head_Iterated #-}
 tail_Null_Head_Iterated :: Int -> Int -> IO ()
 tail_Null_Head_Iterated value = withStream value go
@@ -374,6 +413,9 @@ tail_Null_Head_Iterated value = withStream value go
             _ <- S.head s
             S.tail s >>= Prelude.mapM_ go
 
+{-# ANN tail_Null_Iterated (PermitPatternMatches [''Int,''Step]) #-}
+{-# ANN tail_Null_Iterated (PermitConstructions
+    [''Int,''Step]) #-}
 {-# NOINLINE tail_Null_Iterated #-}
 tail_Null_Iterated :: Int -> Int -> IO ()
 tail_Null_Iterated value = withStream value go
@@ -382,6 +424,9 @@ tail_Null_Iterated value = withStream value go
         r <- S.null s
         when (not r) $ S.tail s >>= Prelude.mapM_ go
 
+{-# ANN tail_Head_Iterated (PermitPatternMatches [''Int,''Step]) #-}
+{-# ANN tail_Head_Iterated (PermitConstructions
+    [''Int,''Step]) #-}
 {-# NOINLINE tail_Head_Iterated #-}
 tail_Head_Iterated :: Int -> Int -> IO ()
 tail_Head_Iterated value = withStream value go

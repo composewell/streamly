@@ -11,7 +11,7 @@ module Stream.Type.ConcatIterate
     ( benchmarks
     ) where
 
-import Streamly.Internal.Data.Stream (Stream)
+import Streamly.Internal.Data.Stream (ConcatStack, Step, Stream)
 
 import qualified Streamly.Data.Fold as Fold
 import qualified Streamly.Internal.Data.Stream as Stream
@@ -20,6 +20,7 @@ import Test.Tasty.Bench
 import Stream.Type.Basic (benchIO)
 import Stream.Type.Tree (Tree(..), kary, lambda, comb, kcomb)
 import Streamly.Benchmark.Common
+import Fusion.Plugin.Types
 
 -------------------------------------------------------------------------------
 -- Traversals
@@ -53,151 +54,306 @@ runConcat iter tree =
 -- again at every node, inside the traversal loop, which saves and restores
 -- the live variables of the loop around the unboxing.
 
+{-# ANN concatIterate_BinaryTree (PermitPatternMatches
+    [''Bool,''Step,''Int,''Stream.EnumToState,''[],''Stream]) #-}
+{-# ANN concatIterate_BinaryTree (PermitConstructions
+    [''Int,''Step,''Stream.EnumToState,''[]
+    ,''Stream]) #-}
 {-# NOINLINE concatIterate_BinaryTree #-}
 concatIterate_BinaryTree :: Int -> Int -> IO Int
 concatIterate_BinaryTree !size _ =
     runConcat Stream.concatIterate (kary 2 size)
 
+{-# ANN concatIterate__BinaryTree (PermitPatternMatches
+    [''Bool,''Stream.EnumToState,''Int,''Step,''Maybe,''ConcatStack
+    ,''Stream]) #-}
+{-# ANN concatIterate__BinaryTree (PermitConstructions
+    [''Maybe,''Int,''Step,''Stream.EnumToState,''Stream
+    ,''ConcatStack]) #-}
 {-# NOINLINE concatIterate__BinaryTree #-}
 concatIterate__BinaryTree :: Int -> Int -> IO Int
 concatIterate__BinaryTree !size _ =
     runConcat Stream.concatIterate_ (kary 2 size)
 
+{-# ANN wideDfsConcatIterate_BinaryTree (PermitPatternMatches
+    [''[],''Stream.EnumToState,''Int,''Stream,''Step,''Maybe,''Bool]) #-}
+{-# ANN wideDfsConcatIterate_BinaryTree (PermitConstructions
+    [''[],''Maybe,''Int,''Step,''Stream.EnumToState
+    ,''Stream]) #-}
 {-# NOINLINE wideDfsConcatIterate_BinaryTree #-}
 wideDfsConcatIterate_BinaryTree :: Int -> Int -> IO Int
 wideDfsConcatIterate_BinaryTree !size _ =
     runConcat Stream.wideDfsConcatIterate (kary 2 size)
 
+{-# ANN wideDfsConcatIterateRev_BinaryTree (PermitPatternMatches
+    [''Bool,''Step,''Int,''[],''Stream.EnumToState,''Stream]) #-}
+{-# ANN wideDfsConcatIterateRev_BinaryTree (PermitConstructions
+    [''Int,''Step,''Stream.EnumToState,''[]
+    ,''Stream]) #-}
 {-# NOINLINE wideDfsConcatIterateRev_BinaryTree #-}
 wideDfsConcatIterateRev_BinaryTree :: Int -> Int -> IO Int
 wideDfsConcatIterateRev_BinaryTree !size _ =
     runConcat Stream.wideDfsConcatIterateRev (kary 2 size)
 
+{-# ANN bfsConcatIterate_BinaryTree (PermitPatternMatches
+    [''Bool,''Step,''Int,''[],''Stream.EnumToState,''Stream]) #-}
+{-# ANN bfsConcatIterate_BinaryTree (PermitConstructions
+    [''Int,''Step,''Stream.EnumToState,''[]
+    ,''Stream]) #-}
 {-# NOINLINE bfsConcatIterate_BinaryTree #-}
 bfsConcatIterate_BinaryTree :: Int -> Int -> IO Int
 bfsConcatIterate_BinaryTree !size _ =
     runConcat Stream.bfsConcatIterate (kary 2 size)
 
+{-# ANN bfsConcatIterateRev_BinaryTree (PermitPatternMatches
+    [''Bool,''Step,''Int,''[],''Stream.EnumToState,''Stream]) #-}
+{-# ANN bfsConcatIterateRev_BinaryTree (PermitConstructions
+    [''Int,''Step,''Stream.EnumToState,''[]
+    ,''Stream]) #-}
 {-# NOINLINE bfsConcatIterateRev_BinaryTree #-}
 bfsConcatIterateRev_BinaryTree :: Int -> Int -> IO Int
 bfsConcatIterateRev_BinaryTree !size _ =
     runConcat Stream.bfsConcatIterateRev (kary 2 size)
 
+{-# ANN concatIterate_Kary1000Tree (PermitPatternMatches
+    [''Bool,''Step,''Int,''Stream.EnumToState,''[],''Stream]) #-}
+{-# ANN concatIterate_Kary1000Tree (PermitConstructions
+    [''Int,''Step,''Stream.EnumToState,''[]
+    ,''Stream]) #-}
 {-# NOINLINE concatIterate_Kary1000Tree #-}
 concatIterate_Kary1000Tree :: Int -> Int -> IO Int
 concatIterate_Kary1000Tree !size _ =
     runConcat Stream.concatIterate (kary 1000 size)
 
+{-# ANN concatIterate__Kary1000Tree (PermitPatternMatches
+    [''Bool,''Stream.EnumToState,''Int,''Step,''Maybe,''ConcatStack
+    ,''Stream]) #-}
+{-# ANN concatIterate__Kary1000Tree (PermitConstructions
+    [''Maybe,''Int,''Step,''Stream.EnumToState,''Stream
+    ,''ConcatStack]) #-}
 {-# NOINLINE concatIterate__Kary1000Tree #-}
 concatIterate__Kary1000Tree :: Int -> Int -> IO Int
 concatIterate__Kary1000Tree !size _ =
     runConcat Stream.concatIterate_ (kary 1000 size)
 
+{-# ANN wideDfsConcatIterate_Kary1000Tree (PermitPatternMatches
+    [''[],''Stream.EnumToState,''Int,''Stream,''Step,''Maybe,''Bool]) #-}
+{-# ANN wideDfsConcatIterate_Kary1000Tree (PermitConstructions
+    [''[],''Maybe,''Int,''Step,''Stream.EnumToState
+    ,''Stream]) #-}
 {-# NOINLINE wideDfsConcatIterate_Kary1000Tree #-}
 wideDfsConcatIterate_Kary1000Tree :: Int -> Int -> IO Int
 wideDfsConcatIterate_Kary1000Tree !size _ =
     runConcat Stream.wideDfsConcatIterate (kary 1000 size)
 
+{-# ANN wideDfsConcatIterateRev_Kary1000Tree (PermitPatternMatches
+    [''Bool,''Step,''Int,''[],''Stream.EnumToState,''Stream]) #-}
+{-# ANN wideDfsConcatIterateRev_Kary1000Tree (PermitConstructions
+    [''Int,''Step,''Stream.EnumToState,''[]
+    ,''Stream]) #-}
 {-# NOINLINE wideDfsConcatIterateRev_Kary1000Tree #-}
 wideDfsConcatIterateRev_Kary1000Tree :: Int -> Int -> IO Int
 wideDfsConcatIterateRev_Kary1000Tree !size _ =
     runConcat Stream.wideDfsConcatIterateRev (kary 1000 size)
 
+{-# ANN bfsConcatIterate_Kary1000Tree (PermitPatternMatches
+    [''Bool,''Step,''Int,''[],''Stream.EnumToState,''Stream]) #-}
+{-# ANN bfsConcatIterate_Kary1000Tree (PermitConstructions
+    [''Int,''Step,''Stream.EnumToState,''[]
+    ,''Stream]) #-}
 {-# NOINLINE bfsConcatIterate_Kary1000Tree #-}
 bfsConcatIterate_Kary1000Tree :: Int -> Int -> IO Int
 bfsConcatIterate_Kary1000Tree !size _ =
     runConcat Stream.bfsConcatIterate (kary 1000 size)
 
+{-# ANN bfsConcatIterateRev_Kary1000Tree (PermitPatternMatches
+    [''Bool,''Step,''Int,''[],''Stream.EnumToState,''Stream]) #-}
+{-# ANN bfsConcatIterateRev_Kary1000Tree (PermitConstructions
+    [''Int,''Step,''Stream.EnumToState,''[]
+    ,''Stream]) #-}
 {-# NOINLINE bfsConcatIterateRev_Kary1000Tree #-}
 bfsConcatIterateRev_Kary1000Tree :: Int -> Int -> IO Int
 bfsConcatIterateRev_Kary1000Tree !size _ =
     runConcat Stream.bfsConcatIterateRev (kary 1000 size)
 
+{-# ANN concatIterate_LambdaTree (PermitPatternMatches
+    [''Stream.EnumToState,''Int,''Bool,''Step,''[],''Stream]) #-}
+{-# ANN concatIterate_LambdaTree (PermitConstructions
+    [''Int,''Stream.EnumToState,''Step,''[]
+    ,''Stream]) #-}
 {-# NOINLINE concatIterate_LambdaTree #-}
 concatIterate_LambdaTree :: Int -> Int -> IO Int
 concatIterate_LambdaTree !size _ =
     runConcat Stream.concatIterate (lambda size)
 
+{-# ANN concatIterate__LambdaTree (PermitPatternMatches
+    [''Int,''Stream.EnumToState,''Bool,''Step,''ConcatStack,''Stream
+    ,''Maybe]) #-}
+{-# ANN concatIterate__LambdaTree (PermitConstructions
+    [''Int,''Step,''Stream.EnumToState,''Maybe,''Stream
+    ,''ConcatStack]) #-}
 {-# NOINLINE concatIterate__LambdaTree #-}
 concatIterate__LambdaTree :: Int -> Int -> IO Int
 concatIterate__LambdaTree !size _ =
     runConcat Stream.concatIterate_ (lambda size)
 
+{-# ANN wideDfsConcatIterate_LambdaTree (PermitPatternMatches
+    [''[],''Int,''Stream.EnumToState,''Stream,''Step,''Maybe,''Bool]) #-}
+{-# ANN wideDfsConcatIterate_LambdaTree (PermitConstructions
+    [''[],''Int,''Step,''Stream.EnumToState,''Maybe,''Stream
+    ]) #-}
 {-# NOINLINE wideDfsConcatIterate_LambdaTree #-}
 wideDfsConcatIterate_LambdaTree :: Int -> Int -> IO Int
 wideDfsConcatIterate_LambdaTree !size _ =
     runConcat Stream.wideDfsConcatIterate (lambda size)
 
+{-# ANN wideDfsConcatIterateRev_LambdaTree (PermitPatternMatches
+    [''Stream.EnumToState,''Int,''Bool,''Step,''[],''Stream]) #-}
+{-# ANN wideDfsConcatIterateRev_LambdaTree (PermitConstructions
+    [''Int,''Stream.EnumToState,''Step,''Stream
+    ,''[]]) #-}
 {-# NOINLINE wideDfsConcatIterateRev_LambdaTree #-}
 wideDfsConcatIterateRev_LambdaTree :: Int -> Int -> IO Int
 wideDfsConcatIterateRev_LambdaTree !size _ =
     runConcat Stream.wideDfsConcatIterateRev (lambda size)
 
+{-# ANN bfsConcatIterate_LambdaTree (PermitPatternMatches
+    [''Stream.EnumToState,''Int,''Bool,''Step,''[],''Stream]) #-}
+{-# ANN bfsConcatIterate_LambdaTree (PermitConstructions
+    [''Int,''Stream.EnumToState,''Step,''Stream
+    ,''[]]) #-}
 {-# NOINLINE bfsConcatIterate_LambdaTree #-}
 bfsConcatIterate_LambdaTree :: Int -> Int -> IO Int
 bfsConcatIterate_LambdaTree !size _ =
     runConcat Stream.bfsConcatIterate (lambda size)
 
+{-# ANN bfsConcatIterateRev_LambdaTree (PermitPatternMatches
+    [''Stream.EnumToState,''Int,''Bool,''Step,''[],''Stream]) #-}
+{-# ANN bfsConcatIterateRev_LambdaTree (PermitConstructions
+    [''Int,''Stream.EnumToState,''Step,''Stream
+    ,''[]]) #-}
 {-# NOINLINE bfsConcatIterateRev_LambdaTree #-}
 bfsConcatIterateRev_LambdaTree :: Int -> Int -> IO Int
 bfsConcatIterateRev_LambdaTree !size _ =
     runConcat Stream.bfsConcatIterateRev (lambda size)
 
+{-# ANN concatIterate_CombTree (PermitPatternMatches
+    [''Stream.EnumToState,''Int,''Bool,''Step,''[],''Stream]) #-}
+{-# ANN concatIterate_CombTree (PermitConstructions
+    [''Int,''Stream.EnumToState,''Step,''[]
+    ,''Stream]) #-}
 {-# NOINLINE concatIterate_CombTree #-}
 concatIterate_CombTree :: Int -> Int -> IO Int
 concatIterate_CombTree !size _ =
     runConcat Stream.concatIterate (comb size)
 
+{-# ANN concatIterate__CombTree (PermitPatternMatches
+    [''Int,''Stream.EnumToState,''Bool,''Step,''ConcatStack,''Stream
+    ,''Maybe]) #-}
+{-# ANN concatIterate__CombTree (PermitConstructions
+    [''Int,''Step,''Stream.EnumToState,''Maybe,''Stream
+    ,''ConcatStack]) #-}
 {-# NOINLINE concatIterate__CombTree #-}
 concatIterate__CombTree :: Int -> Int -> IO Int
 concatIterate__CombTree !size _ =
     runConcat Stream.concatIterate_ (comb size)
 
+{-# ANN wideDfsConcatIterate_CombTree (PermitPatternMatches
+    [''[],''Int,''Stream.EnumToState,''Stream,''Step,''Maybe,''Bool]) #-}
+{-# ANN wideDfsConcatIterate_CombTree (PermitConstructions
+    [''[],''Int,''Step,''Stream.EnumToState,''Maybe,''Stream
+    ]) #-}
 {-# NOINLINE wideDfsConcatIterate_CombTree #-}
 wideDfsConcatIterate_CombTree :: Int -> Int -> IO Int
 wideDfsConcatIterate_CombTree !size _ =
     runConcat Stream.wideDfsConcatIterate (comb size)
 
+{-# ANN wideDfsConcatIterateRev_CombTree (PermitPatternMatches
+    [''Stream.EnumToState,''Int,''Bool,''Step,''[],''Stream]) #-}
+{-# ANN wideDfsConcatIterateRev_CombTree (PermitConstructions
+    [''Int,''Stream.EnumToState,''Step,''Stream
+    ,''[]]) #-}
 {-# NOINLINE wideDfsConcatIterateRev_CombTree #-}
 wideDfsConcatIterateRev_CombTree :: Int -> Int -> IO Int
 wideDfsConcatIterateRev_CombTree !size _ =
     runConcat Stream.wideDfsConcatIterateRev (comb size)
 
+{-# ANN bfsConcatIterate_CombTree (PermitPatternMatches
+    [''Stream.EnumToState,''Int,''Bool,''Step,''[],''Stream]) #-}
+{-# ANN bfsConcatIterate_CombTree (PermitConstructions
+    [''Int,''Stream.EnumToState,''Step,''Stream
+    ,''[]]) #-}
 {-# NOINLINE bfsConcatIterate_CombTree #-}
 bfsConcatIterate_CombTree :: Int -> Int -> IO Int
 bfsConcatIterate_CombTree !size _ =
     runConcat Stream.bfsConcatIterate (comb size)
 
+{-# ANN bfsConcatIterateRev_CombTree (PermitPatternMatches
+    [''Stream.EnumToState,''Int,''Bool,''Step,''[],''Stream]) #-}
+{-# ANN bfsConcatIterateRev_CombTree (PermitConstructions
+    [''Int,''Stream.EnumToState,''Step,''Stream
+    ,''[]]) #-}
 {-# NOINLINE bfsConcatIterateRev_CombTree #-}
 bfsConcatIterateRev_CombTree :: Int -> Int -> IO Int
 bfsConcatIterateRev_CombTree !size _ =
     runConcat Stream.bfsConcatIterateRev (comb size)
 
+{-# ANN concatIterate_Comb10Tree (PermitPatternMatches
+    [''Bool,''Step,''Int,''Stream.EnumToState,''[],''Stream]) #-}
+{-# ANN concatIterate_Comb10Tree (PermitConstructions
+    [''Int,''Step,''Stream.EnumToState,''[]
+    ,''Stream]) #-}
 {-# NOINLINE concatIterate_Comb10Tree #-}
 concatIterate_Comb10Tree :: Int -> Int -> IO Int
 concatIterate_Comb10Tree !size _ =
     runConcat Stream.concatIterate (kcomb 10 16 size)
 
+{-# ANN concatIterate__Comb10Tree (PermitPatternMatches
+    [''Bool,''Stream.EnumToState,''Int,''Step,''Maybe,''ConcatStack
+    ,''Stream]) #-}
+{-# ANN concatIterate__Comb10Tree (PermitConstructions
+    [''Maybe,''Int,''Step,''Stream.EnumToState,''Stream
+    ,''ConcatStack]) #-}
 {-# NOINLINE concatIterate__Comb10Tree #-}
 concatIterate__Comb10Tree :: Int -> Int -> IO Int
 concatIterate__Comb10Tree !size _ =
     runConcat Stream.concatIterate_ (kcomb 10 16 size)
 
+{-# ANN wideDfsConcatIterate_Comb10Tree (PermitPatternMatches
+    [''[],''Stream.EnumToState,''Int,''Stream,''Step,''Maybe,''Bool]) #-}
+{-# ANN wideDfsConcatIterate_Comb10Tree (PermitConstructions
+    [''[],''Maybe,''Int,''Step,''Stream.EnumToState
+    ,''Stream]) #-}
 {-# NOINLINE wideDfsConcatIterate_Comb10Tree #-}
 wideDfsConcatIterate_Comb10Tree :: Int -> Int -> IO Int
 wideDfsConcatIterate_Comb10Tree !size _ =
     runConcat Stream.wideDfsConcatIterate (kcomb 10 16 size)
 
+{-# ANN wideDfsConcatIterateRev_Comb10Tree (PermitPatternMatches
+    [''Bool,''Step,''Int,''[],''Stream.EnumToState,''Stream]) #-}
+{-# ANN wideDfsConcatIterateRev_Comb10Tree (PermitConstructions
+    [''Int,''Step,''Stream.EnumToState,''[]
+    ,''Stream]) #-}
 {-# NOINLINE wideDfsConcatIterateRev_Comb10Tree #-}
 wideDfsConcatIterateRev_Comb10Tree :: Int -> Int -> IO Int
 wideDfsConcatIterateRev_Comb10Tree !size _ =
     runConcat Stream.wideDfsConcatIterateRev (kcomb 10 16 size)
 
+{-# ANN bfsConcatIterate_Comb10Tree (PermitPatternMatches
+    [''Bool,''Step,''Int,''[],''Stream.EnumToState,''Stream]) #-}
+{-# ANN bfsConcatIterate_Comb10Tree (PermitConstructions
+    [''Int,''Step,''Stream.EnumToState,''[]
+    ,''Stream]) #-}
 {-# NOINLINE bfsConcatIterate_Comb10Tree #-}
 bfsConcatIterate_Comb10Tree :: Int -> Int -> IO Int
 bfsConcatIterate_Comb10Tree !size _ =
     runConcat Stream.bfsConcatIterate (kcomb 10 16 size)
 
+{-# ANN bfsConcatIterateRev_Comb10Tree (PermitPatternMatches
+    [''Bool,''Step,''Int,''[],''Stream.EnumToState,''Stream]) #-}
+{-# ANN bfsConcatIterateRev_Comb10Tree (PermitConstructions
+    [''Int,''Step,''Stream.EnumToState,''[]
+    ,''Stream]) #-}
 {-# NOINLINE bfsConcatIterateRev_Comb10Tree #-}
 bfsConcatIterateRev_Comb10Tree :: Int -> Int -> IO Int
 bfsConcatIterateRev_Comb10Tree !size _ =

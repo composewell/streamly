@@ -31,9 +31,11 @@ import Control.DeepSeq (NFData(..))
 #if __GLASGOW_HASKELL__ >= 810
 import Data.Kind (Type)
 #endif
+import GHC.Types (SPEC)
 import System.Random (randomRIO)
 import Prelude hiding (read)
 
+import Streamly.Data.MutByteArray (MutByteArray)
 import Streamly.Internal.Data.MutArray (MutArray)
 
 import qualified Streamly.Internal.Data.Array as Array
@@ -43,6 +45,7 @@ import qualified Streamly.Internal.Data.Stream as Stream
 
 import Test.Tasty.Bench
 import Streamly.Benchmark.Common hiding (benchPureSrc)
+import Fusion.Plugin.Types
 
 #if __GLASGOW_HASKELL__ >= 810
 type Stream :: Type -> Type
@@ -92,10 +95,15 @@ sourceUnfoldrM value n = Stream.unfoldrM step n
 
 -- sourceIntFromTo is also the helper behind withArray, so it stays INLINE and
 -- the benchmark gets its own NOINLINE wrapper.
+{-# ANN createOf (PermitPatternMatches
+    [''Int,''IO,''SPEC]) #-}
+{-# ANN createOf (PermitConstructions
+    [''MutArray]) #-}
 {-# NOINLINE createOf #-}
 createOf :: Int -> Int -> IO (Stream Int)
 createOf = sourceIntFromTo
 
+{-# ANN createOf_Unfoldr CheckFusion #-}
 {-# NOINLINE createOf_Unfoldr #-}
 createOf_Unfoldr :: Int -> Int -> IO (Stream Int)
 createOf_Unfoldr value n =
@@ -105,20 +113,28 @@ createOf_Unfoldr value n =
             else Just (cnt, cnt + 1)
     in Stream.fold (MArray.createOf value) $ Stream.unfoldr step n
 
+{-# ANN createOf_FromList (PermitPatternMatches
+    [''[],''Int]) #-}
+{-# ANN createOf_FromList (PermitConstructions
+    [''Int,''[]]) #-}
 {-# NOINLINE createOf_FromList #-}
 createOf_FromList :: Int -> Int -> IO (Stream Int)
 createOf_FromList value n =
     Stream.fold (MArray.createOf value) $ Stream.fromList [n .. n + value]
 
+{-# ANN createOf_UnfoldrM CheckFusion #-}
 {-# NOINLINE createOf_UnfoldrM #-}
 createOf_UnfoldrM :: Int -> Int -> IO (Stream Int)
 createOf_UnfoldrM value =
     withStream value (Stream.fold (MArray.createOf value))
 
+{-# ANN fromListN (PermitPatternMatches [''[],''Int]) #-}
+{-# ANN fromListN (PermitConstructions [''[],''Int]) #-}
 {-# NOINLINE fromListN #-}
 fromListN :: Int -> Int -> IO (Stream Int)
 fromListN value n = MArray.fromListN value [n..n + value]
 
+{-# ANN create CheckFusion #-}
 {-# NOINLINE create #-}
 create :: Int -> Int -> IO (Stream Int)
 create value n =
@@ -128,25 +144,36 @@ create value n =
 -- In-place transformation
 -------------------------------------------------------------------------------
 
+{-# ANN partitionBy_LT (PermitPatternMatches
+    [''Int,''Maybe,''(,)]) #-}
+{-# ANN partitionBy_LT (PermitConstructions
+    [''Maybe,''(,),''Int]) #-}
 {-# NOINLINE partitionBy_LT #-}
 partitionBy_LT ::
     Stream Int -> Int -> Int -> IO (Stream Int, Stream Int)
 partitionBy_LT array pivot _ = MArray.partitionBy (< pivot) array
 
+{-# ANN partitionBy_GT (PermitPatternMatches
+    [''Int,''Maybe,''(,)]) #-}
+{-# ANN partitionBy_GT (PermitConstructions
+    [''Maybe,''(,),''Int]) #-}
 {-# NOINLINE partitionBy_GT #-}
 partitionBy_GT ::
     Stream Int -> Int -> Int -> IO (Stream Int, Stream Int)
 partitionBy_GT array pivot _ = MArray.partitionBy (> pivot) array
 
+{-# ANN dropAround_GT (PermitPatternMatches [''MutByteArray]) #-}
 {-# NOINLINE dropAround_GT #-}
 dropAround_GT :: Stream Int -> Int -> Int -> IO (Stream Int)
 dropAround_GT array pivot _ = MArray.dropAround (> pivot) array
 
+{-# ANN dropAround_NotEq (PermitPatternMatches [''MutByteArray]) #-}
 {-# NOINLINE dropAround_NotEq #-}
 dropAround_NotEq :: Stream Int -> Int -> Int -> IO (Stream Int)
 dropAround_NotEq array pivot _ =
     MArray.dropAround (\x -> x < pivot || x > pivot) array
 
+{-# ANN modifyIndices CheckFusion #-}
 {-# NOINLINE modifyIndices #-}
 modifyIndices :: Stream Int -> Array.Array Int -> Int -> IO ()
 modifyIndices array indices _ =
@@ -157,22 +184,36 @@ modifyIndices array indices _ =
 -- Elimination
 -------------------------------------------------------------------------------
 
+{-# ANN reader (PermitPatternMatches
+    [''MutArray,''Int,''IO]) #-}
+{-# ANN reader (PermitConstructions
+    [''MutArray]) #-}
 {-# NOINLINE reader #-}
 reader :: Int -> Int -> IO ()
 reader value = withArray value $ drain . Stream.unfold MArray.reader
 
+{-# ANN readerRev (PermitPatternMatches
+    [''MutArray,''Int,''IO]) #-}
+{-# ANN readerRev (PermitConstructions
+    [''MutArray]) #-}
 {-# NOINLINE readerRev #-}
 readerRev :: Int -> Int -> IO ()
 readerRev value = withArray value $ drain . Stream.unfold MArray.readerRev
 
+{-# ANN read CheckFusion #-}
 {-# NOINLINE read #-}
 read :: Int -> Int -> IO ()
 read value = withArray value $ drain . MArray.read
 
+{-# ANN readRev CheckFusion #-}
 {-# NOINLINE readRev #-}
 readRev :: Int -> Int -> IO ()
 readRev value = withArray value $ drain . MArray.readRev
 
+{-# ANN foldl'_Reader (PermitPatternMatches
+    [''MutArray,''Int,''IO]) #-}
+{-# ANN foldl'_Reader (PermitConstructions
+    [''Int,''MutArray]) #-}
 {-# NOINLINE foldl'_Reader #-}
 foldl'_Reader :: Int -> Int -> IO Int
 foldl'_Reader value =

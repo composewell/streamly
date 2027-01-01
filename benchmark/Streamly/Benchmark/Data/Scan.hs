@@ -34,6 +34,7 @@ import qualified Streamly.Internal.Data.Stream as Stream
 
 import Test.Tasty.Bench
 import Streamly.Benchmark.Common
+import Fusion.Plugin.Types
 
 #ifdef INSPECTION
 import GHC.Types (SPEC(..))
@@ -101,6 +102,7 @@ teeWith n =
         (Scan.teeWith (+) (Scan.functionM (\x -> return (x + 1)))
          (Scan.functionM (\x -> return (x + 2))))
 
+{-# ANN functionM_x1 CheckFusion #-}
 {-# NOINLINE functionM_x1 #-}
 functionM_x1 :: Int -> Int -> IO ()
 functionM_x1 value = withStream value (functionM 1)
@@ -113,6 +115,7 @@ inspect $ 'functionM_x1 `hasNoType` ''FL.Step
 inspect $ 'functionM_x1 `hasNoType` ''SPEC
 #endif
 
+{-# ANN compose_x1 CheckFusion #-}
 {-# NOINLINE compose_x1 #-}
 compose_x1 :: Int -> Int -> IO ()
 compose_x1 value = withStream value (compose 1)
@@ -125,6 +128,7 @@ inspect $ 'compose_x1 `hasNoType` ''FL.Step
 inspect $ 'compose_x1 `hasNoType` ''SPEC
 #endif
 
+{-# ANN teeWith_x1 CheckFusion #-}
 {-# NOINLINE teeWith_x1 #-}
 teeWith_x1 :: Int -> Int -> IO ()
 teeWith_x1 value = withStream value (teeWith 1)
@@ -137,6 +141,7 @@ inspect $ 'teeWith_x1 `hasNoType` ''FL.Step
 inspect $ 'teeWith_x1 `hasNoType` ''SPEC
 #endif
 
+{-# ANN functionM_x4 CheckFusion #-}
 {-# NOINLINE functionM_x4 #-}
 functionM_x4 :: Int -> Int -> IO ()
 functionM_x4 value = withStream value (functionM 4)
@@ -149,6 +154,7 @@ inspect $ 'functionM_x4 `hasNoType` ''FL.Step
 inspect $ 'functionM_x4 `hasNoType` ''SPEC
 #endif
 
+{-# ANN compose_x4 CheckFusion #-}
 {-# NOINLINE compose_x4 #-}
 compose_x4 :: Int -> Int -> IO ()
 compose_x4 value = withStream value (compose 4)
@@ -161,6 +167,7 @@ inspect $ 'compose_x4 `hasNoType` ''FL.Step
 inspect $ 'compose_x4 `hasNoType` ''SPEC
 #endif
 
+{-# ANN teeWith_x4 CheckFusion #-}
 {-# NOINLINE teeWith_x4 #-}
 teeWith_x4 :: Int -> Int -> IO ()
 teeWith_x4 value = withStream value (teeWith 4)

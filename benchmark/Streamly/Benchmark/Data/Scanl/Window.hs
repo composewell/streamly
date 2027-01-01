@@ -11,6 +11,7 @@ module Scanl.Window (benchmarks) where
 
 import qualified Streamly.Internal.Data.Scanl as Scanl
 
+import Fusion.Plugin.Types
 import Scanl.Type
     (benchIO, withPostscanl, withPostscanlDesc, withPostscanlDouble)
 import Streamly.Benchmark.Common
@@ -20,62 +21,106 @@ import Test.Tasty.Bench
 -- benchmarks
 -------------------------------------------------------------------------------
 
+{-# ANN windowMinimum_Double (PermitPatternMatches
+    [''Bool,''Double,''Int]) #-}
+{-# ANN windowMinimum_Double (PermitConstructions
+    [''Int,''Double]) #-}
 {-# NOINLINE windowMinimum_Double #-}
 windowMinimum_Double :: Int -> Int -> Int -> IO ()
 windowMinimum_Double win n = withPostscanlDouble n (Scanl.windowMinimum win)
 
+{-# ANN windowMinimum_Int (PermitPatternMatches [''Int]) #-}
+{-# ANN windowMinimum_Int (PermitConstructions
+    [''Int]) #-}
 {-# NOINLINE windowMinimum_Int #-}
 windowMinimum_Int :: Int -> Int -> Int -> IO ()
 windowMinimum_Int win n = withPostscanl n (Scanl.windowMinimum win)
 
+{-# ANN windowMinimum_IntDesc (PermitPatternMatches [''Int]) #-}
+{-# ANN windowMinimum_IntDesc (PermitConstructions
+    [''Int]) #-}
 {-# NOINLINE windowMinimum_IntDesc #-}
 windowMinimum_IntDesc :: Int -> Int -> Int -> IO ()
 windowMinimum_IntDesc win n = withPostscanlDesc n (Scanl.windowMinimum win)
 
+{-# ANN windowMaximum_Double (PermitPatternMatches
+    [''Bool,''Double,''Int]) #-}
+{-# ANN windowMaximum_Double (PermitConstructions
+    [''Int,''Double]) #-}
 {-# NOINLINE windowMaximum_Double #-}
 windowMaximum_Double :: Int -> Int -> Int -> IO ()
 windowMaximum_Double win n = withPostscanlDouble n (Scanl.windowMaximum win)
 
+{-# ANN windowMaximum_IntDesc (PermitPatternMatches [''Int]) #-}
+{-# ANN windowMaximum_IntDesc (PermitConstructions
+    [''Int]) #-}
 {-# NOINLINE windowMaximum_IntDesc #-}
 windowMaximum_IntDesc :: Int -> Int -> Int -> IO ()
 windowMaximum_IntDesc win n = withPostscanlDesc n (Scanl.windowMaximum win)
 
+{-# ANN windowRange_Double (PermitPatternMatches
+    [''Bool,''Double,''Int]) #-}
+{-# ANN windowRange_Double (PermitConstructions
+    [''Int,''Double]) #-}
 {-# NOINLINE windowRange_Double #-}
 windowRange_Double :: Int -> Int -> Int -> IO ()
 windowRange_Double win n = withPostscanlDouble n (Scanl.windowRange win)
 
+{-# ANN windowRange_IntDesc (PermitPatternMatches [''Int]) #-}
+{-# ANN windowRange_IntDesc (PermitConstructions
+    [''Int]) #-}
 {-# NOINLINE windowRange_IntDesc #-}
 windowRange_IntDesc :: Int -> Int -> Int -> IO ()
 windowRange_IntDesc win n = withPostscanlDesc n (Scanl.windowRange win)
 
+{-# ANN incrSum_Double (PermitPatternMatches [''Bool,''Double]) #-}
+{-# ANN incrSum_Double (PermitConstructions
+    [''Double]) #-}
 {-# NOINLINE incrSum_Double #-}
 incrSum_Double :: Int -> Int -> Int -> IO ()
 incrSum_Double win n = withPostscanlDouble n (Scanl.incrScan win Scanl.incrSum)
 
+{-# ANN incrSum_Double_Cumulative (PermitPatternMatches
+    [''Bool,''Double]) #-}
+{-# ANN incrSum_Double_Cumulative (PermitConstructions [''Double]) #-}
 {-# NOINLINE incrSum_Double_Cumulative #-}
 incrSum_Double_Cumulative :: Int -> Int -> IO ()
 incrSum_Double_Cumulative n =
     withPostscanlDouble n (Scanl.cumulativeScan Scanl.incrSum)
 
+{-# ANN incrSum_Int CheckFusion #-}
 {-# NOINLINE incrSum_Int #-}
 incrSum_Int :: Int -> Int -> Int -> IO ()
 incrSum_Int win n = withPostscanl n (Scanl.incrScan win Scanl.incrSumInt)
 
+{-# ANN incrMean_Double (PermitPatternMatches [''Bool,''Double]) #-}
+{-# ANN incrMean_Double (PermitConstructions
+    [''Double]) #-}
 {-# NOINLINE incrMean_Double #-}
 incrMean_Double :: Int -> Int -> Int -> IO ()
 incrMean_Double win n =
     withPostscanlDouble n (Scanl.incrScan win Scanl.incrMean)
 
+{-# ANN incrMean_Double_Cumulative (PermitPatternMatches
+    [''Bool,''Double]) #-}
+{-# ANN incrMean_Double_Cumulative (PermitConstructions [''Double]) #-}
 {-# NOINLINE incrMean_Double_Cumulative #-}
 incrMean_Double_Cumulative :: Int -> Int -> IO ()
 incrMean_Double_Cumulative n =
     withPostscanlDouble n (Scanl.cumulativeScan Scanl.incrMean)
 
+{-# ANN incrPowerSum_Double (PermitPatternMatches
+    [''Bool,''Double]) #-}
+{-# ANN incrPowerSum_Double (PermitConstructions
+    [''Double]) #-}
 {-# NOINLINE incrPowerSum_Double #-}
 incrPowerSum_Double :: Int -> Int -> Int -> IO ()
 incrPowerSum_Double win n =
     withPostscanlDouble n (Scanl.incrScan win (Scanl.incrPowerSum 2))
 
+{-# ANN incrPowerSum_Double_Cumulative (PermitPatternMatches
+    [''Bool,''Double]) #-}
+{-# ANN incrPowerSum_Double_Cumulative (PermitConstructions [''Double]) #-}
 {-# NOINLINE incrPowerSum_Double_Cumulative #-}
 incrPowerSum_Double_Cumulative :: Int -> Int -> IO ()
 incrPowerSum_Double_Cumulative n =

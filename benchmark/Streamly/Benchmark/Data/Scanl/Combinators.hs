@@ -28,15 +28,21 @@
 -- Streamly.Internal.Data.Scanl.Combinators.
 module Scanl.Combinators (benchmarks) where
 
+import GHC.Types (SPEC(..))
+import Control.Monad.IO.Class (MonadIO)
 import Data.Monoid (Sum(..))
+import Streamly.Data.MutArray (MutArray)
+import Streamly.Internal.Data.MutArray (snocWithRealloc)
+import Streamly.Data.MutByteArray (Unbox)
 import Streamly.Internal.Data.Scanl (Scanl)
-import Streamly.Internal.Data.Stream (Stream)
+import Streamly.Internal.Data.Stream (Stream, ScanState)
 
 import qualified Streamly.Internal.Data.Fold as FL
 import qualified Streamly.Internal.Data.Pipe as Pipe
 import qualified Streamly.Internal.Data.Scanl as Scanl
 import qualified Streamly.Internal.Data.Stream as Stream
 
+import Fusion.Plugin.Types
 import Scanl.Type (benchIO, withStream, withPostscanl, withPostscanlMap)
 import Streamly.Benchmark.Common
 import Test.Tasty.Bench
@@ -44,7 +50,6 @@ import Prelude hiding (sum, product, mconcat, foldMap, unzip)
 
 #ifdef INSPECTION
 import Streamly.Internal.Data.Stream (Step(..))
-import GHC.Types (SPEC(..))
 import Test.Inspection
 #endif
 
@@ -60,6 +65,7 @@ oddEven x = if odd x then Left x else Right x
 -- Semigroups and monoids
 -------------------------------------------------------------------------------
 
+{-# ANN sconcat CheckFusion #-}
 {-# NOINLINE sconcat #-}
 sconcat :: Int -> Int -> IO ()
 sconcat n = withPostscanlMap n Sum (Scanl.sconcat (Sum 0))
@@ -70,6 +76,7 @@ inspect $ 'sconcat `hasNoType` ''FL.Step
 inspect $ 'sconcat `hasNoType` ''SPEC
 #endif
 
+{-# ANN mconcat CheckFusion #-}
 {-# NOINLINE mconcat #-}
 mconcat :: Int -> Int -> IO ()
 mconcat n = withPostscanlMap n Sum Scanl.mconcat
@@ -80,6 +87,7 @@ inspect $ 'mconcat `hasNoType` ''FL.Step
 inspect $ 'mconcat `hasNoType` ''SPEC
 #endif
 
+{-# ANN foldMap CheckFusion #-}
 {-# NOINLINE foldMap #-}
 foldMap :: Int -> Int -> IO ()
 foldMap n = withPostscanl n (Scanl.foldMap Sum)
@@ -90,6 +98,7 @@ inspect $ 'foldMap `hasNoType` ''FL.Step
 inspect $ 'foldMap `hasNoType` ''SPEC
 #endif
 
+{-# ANN foldMapM CheckFusion #-}
 {-# NOINLINE foldMapM #-}
 foldMapM :: Int -> Int -> IO ()
 foldMapM n = withPostscanl n (Scanl.foldMapM (return . Sum))
@@ -104,6 +113,7 @@ inspect $ 'foldMapM `hasNoType` ''SPEC
 -- Reducers
 -------------------------------------------------------------------------------
 
+{-# ANN drainMapM CheckFusion #-}
 {-# NOINLINE drainMapM #-}
 drainMapM :: Int -> Int -> IO ()
 drainMapM n = withPostscanl n (Scanl.drainMapM return)
@@ -114,6 +124,7 @@ inspect $ 'drainMapM `hasNoType` ''FL.Step
 inspect $ 'drainMapM `hasNoType` ''SPEC
 #endif
 
+{-# ANN the CheckFusion #-}
 {-# NOINLINE the #-}
 the :: Int -> Int -> IO ()
 the n = withPostscanlMap n (const (1 :: Int)) Scanl.the
@@ -124,6 +135,7 @@ inspect $ 'the `hasNoType` ''FL.Step
 inspect $ 'the `hasNoType` ''SPEC
 #endif
 
+{-# ANN mean CheckFusion #-}
 {-# NOINLINE mean #-}
 mean :: Int -> Int -> IO ()
 mean n = withPostscanlMap n (fromIntegral :: Int -> Double) Scanl.mean
@@ -134,6 +146,7 @@ inspect $ 'mean `hasNoType` ''FL.Step
 inspect $ 'mean `hasNoType` ''SPEC
 #endif
 
+{-# ANN rollingHash CheckFusion #-}
 {-# NOINLINE rollingHash #-}
 rollingHash :: Int -> Int -> IO ()
 rollingHash n = withPostscanl n Scanl.rollingHash
@@ -144,6 +157,7 @@ inspect $ 'rollingHash `hasNoType` ''FL.Step
 inspect $ 'rollingHash `hasNoType` ''SPEC
 #endif
 
+{-# ANN rollingHashWithSalt CheckFusion #-}
 {-# NOINLINE rollingHashWithSalt #-}
 rollingHashWithSalt :: Int -> Int -> IO ()
 rollingHashWithSalt n =
@@ -155,6 +169,7 @@ inspect $ 'rollingHashWithSalt `hasNoType` ''FL.Step
 inspect $ 'rollingHashWithSalt `hasNoType` ''SPEC
 #endif
 
+{-# ANN rollingHashFirstN CheckFusion #-}
 {-# NOINLINE rollingHashFirstN #-}
 rollingHashFirstN :: Int -> Int -> IO ()
 rollingHashFirstN n = withPostscanl n (Scanl.rollingHashFirstN n)
@@ -164,6 +179,7 @@ inspect $ 'rollingHashFirstN `hasNoType` ''Step
 inspect $ 'rollingHashFirstN `hasNoType` ''SPEC
 #endif
 
+{-# ANN sum CheckFusion #-}
 {-# NOINLINE sum #-}
 sum :: Int -> Int -> IO ()
 sum n = withPostscanl n Scanl.sum
@@ -174,6 +190,7 @@ inspect $ 'sum `hasNoType` ''FL.Step
 inspect $ 'sum `hasNoType` ''SPEC
 #endif
 
+{-# ANN product CheckFusion #-}
 {-# NOINLINE product #-}
 product :: Int -> Int -> IO ()
 product n = withPostscanl n Scanl.product
@@ -188,6 +205,7 @@ inspect $ 'product `hasNoType` ''SPEC
 -- Scanners
 -------------------------------------------------------------------------------
 
+{-# ANN indexingWith CheckFusion #-}
 {-# NOINLINE indexingWith #-}
 indexingWith :: Int -> Int -> IO ()
 indexingWith n = withPostscanl n (Scanl.indexingWith 0 (+ 1))
@@ -198,6 +216,7 @@ inspect $ 'indexingWith `hasNoType` ''FL.Step
 inspect $ 'indexingWith `hasNoType` ''SPEC
 #endif
 
+{-# ANN indexing CheckFusion #-}
 {-# NOINLINE indexing #-}
 indexing :: Int -> Int -> IO ()
 indexing n = withPostscanl n Scanl.indexing
@@ -208,6 +227,7 @@ inspect $ 'indexing `hasNoType` ''FL.Step
 inspect $ 'indexing `hasNoType` ''SPEC
 #endif
 
+{-# ANN indexingRev CheckFusion #-}
 {-# NOINLINE indexingRev #-}
 indexingRev :: Int -> Int -> IO ()
 indexingRev n = withPostscanl n (Scanl.indexingRev n)
@@ -218,6 +238,7 @@ inspect $ 'indexingRev `hasNoType` ''FL.Step
 inspect $ 'indexingRev `hasNoType` ''SPEC
 #endif
 
+{-# ANN rollingMap CheckFusion #-}
 {-# NOINLINE rollingMap #-}
 rollingMap :: Int -> Int -> IO ()
 rollingMap n = withPostscanl n (Scanl.rollingMap (\_ x -> x))
@@ -228,6 +249,7 @@ inspect $ 'rollingMap `hasNoType` ''FL.Step
 inspect $ 'rollingMap `hasNoType` ''SPEC
 #endif
 
+{-# ANN rollingMapM CheckFusion #-}
 {-# NOINLINE rollingMapM #-}
 rollingMapM :: Int -> Int -> IO ()
 rollingMapM n = withPostscanl n (Scanl.rollingMapM (\_ x -> return x))
@@ -242,6 +264,7 @@ inspect $ 'rollingMapM `hasNoType` ''SPEC
 -- Filters
 -------------------------------------------------------------------------------
 
+{-# ANN deleteBy CheckFusion #-}
 {-# NOINLINE deleteBy #-}
 deleteBy :: Int -> Int -> IO ()
 deleteBy n = withPostscanl n (Scanl.deleteBy (==) 0)
@@ -252,6 +275,7 @@ inspect $ 'deleteBy `hasNoType` ''FL.Step
 inspect $ 'deleteBy `hasNoType` ''SPEC
 #endif
 
+{-# ANN uniqBy CheckFusion #-}
 {-# NOINLINE uniqBy #-}
 uniqBy :: Int -> Int -> IO ()
 uniqBy n = withPostscanl n (Scanl.uniqBy (==))
@@ -262,6 +286,7 @@ inspect $ 'uniqBy `hasNoType` ''FL.Step
 inspect $ 'uniqBy `hasNoType` ''SPEC
 #endif
 
+{-# ANN uniq CheckFusion #-}
 {-# NOINLINE uniq #-}
 uniq :: Int -> Int -> IO ()
 uniq n = withPostscanl n Scanl.uniq
@@ -272,6 +297,7 @@ inspect $ 'uniq `hasNoType` ''FL.Step
 inspect $ 'uniq `hasNoType` ''SPEC
 #endif
 
+{-# ANN findIndices CheckFusion #-}
 {-# NOINLINE findIndices #-}
 findIndices :: Int -> Int -> IO ()
 findIndices n = withPostscanl n (Scanl.findIndices (== n))
@@ -282,6 +308,7 @@ inspect $ 'findIndices `hasNoType` ''FL.Step
 inspect $ 'findIndices `hasNoType` ''SPEC
 #endif
 
+{-# ANN elemIndices CheckFusion #-}
 {-# NOINLINE elemIndices #-}
 elemIndices :: Int -> Int -> IO ()
 elemIndices n = withPostscanl n (Scanl.elemIndices n)
@@ -296,6 +323,7 @@ inspect $ 'elemIndices `hasNoType` ''SPEC
 -- Multi-element scans
 -------------------------------------------------------------------------------
 
+{-# ANN drainN CheckFusion #-}
 {-# NOINLINE drainN #-}
 drainN :: Int -> Int -> IO ()
 drainN n = withPostscanl n (Scanl.drainN n)
@@ -310,6 +338,7 @@ inspect $ 'drainN `hasNoType` ''SPEC
 -- Trimmers
 -------------------------------------------------------------------------------
 
+{-# ANN takingEndByM CheckFusion #-}
 {-# NOINLINE takingEndByM #-}
 takingEndByM :: Int -> Int -> IO ()
 takingEndByM n = withPostscanl n (Scanl.takingEndByM (return . (>= n)))
@@ -320,6 +349,7 @@ inspect $ 'takingEndByM `hasNoType` ''FL.Step
 inspect $ 'takingEndByM `hasNoType` ''SPEC
 #endif
 
+{-# ANN takingEndBy CheckFusion #-}
 {-# NOINLINE takingEndBy #-}
 takingEndBy :: Int -> Int -> IO ()
 takingEndBy n = withPostscanl n (Scanl.takingEndBy (>= n))
@@ -330,6 +360,7 @@ inspect $ 'takingEndBy `hasNoType` ''FL.Step
 inspect $ 'takingEndBy `hasNoType` ''SPEC
 #endif
 
+{-# ANN takingEndByM_ CheckFusion #-}
 {-# NOINLINE takingEndByM_ #-}
 takingEndByM_ :: Int -> Int -> IO ()
 takingEndByM_ n = withPostscanl n (Scanl.takingEndByM_ (return . (>= n)))
@@ -340,6 +371,7 @@ inspect $ 'takingEndByM_ `hasNoType` ''FL.Step
 inspect $ 'takingEndByM_ `hasNoType` ''SPEC
 #endif
 
+{-# ANN takingEndBy_ CheckFusion #-}
 {-# NOINLINE takingEndBy_ #-}
 takingEndBy_ :: Int -> Int -> IO ()
 takingEndBy_ n = withPostscanl n (Scanl.takingEndBy_ (>= n))
@@ -350,6 +382,7 @@ inspect $ 'takingEndBy_ `hasNoType` ''FL.Step
 inspect $ 'takingEndBy_ `hasNoType` ''SPEC
 #endif
 
+{-# ANN droppingWhileM CheckFusion #-}
 {-# NOINLINE droppingWhileM #-}
 droppingWhileM :: Int -> Int -> IO ()
 droppingWhileM n = withPostscanl n (Scanl.droppingWhileM (return . (<= n)))
@@ -360,6 +393,7 @@ inspect $ 'droppingWhileM `hasNoType` ''FL.Step
 inspect $ 'droppingWhileM `hasNoType` ''SPEC
 #endif
 
+{-# ANN droppingWhile CheckFusion #-}
 {-# NOINLINE droppingWhile #-}
 droppingWhile :: Int -> Int -> IO ()
 droppingWhile n = withPostscanl n (Scanl.droppingWhile (<= n))
@@ -374,6 +408,7 @@ inspect $ 'droppingWhile `hasNoType` ''SPEC
 -- Scanning input
 -------------------------------------------------------------------------------
 
+{-# ANN compose CheckFusion #-}
 {-# NOINLINE compose #-}
 compose :: Int -> Int -> IO ()
 compose n = withPostscanl n (Scanl.compose Scanl.sum Scanl.drain)
@@ -383,6 +418,7 @@ inspect $ 'compose `hasNoType` ''Step
 inspect $ 'compose `hasNoType` ''SPEC
 #endif
 
+{-# ANN composeMany CheckFusion #-}
 {-# NOINLINE composeMany #-}
 composeMany :: Int -> Int -> IO ()
 composeMany n =
@@ -393,6 +429,7 @@ inspect $ 'composeMany `hasNoType` ''Step
 inspect $ 'composeMany `hasNoType` ''SPEC
 #endif
 
+{-# ANN pipe CheckFusion #-}
 {-# NOINLINE pipe #-}
 pipe :: Int -> Int -> IO ()
 pipe n =
@@ -404,6 +441,7 @@ inspect $ 'pipe `hasNoType` ''FL.Step
 inspect $ 'pipe `hasNoType` ''SPEC
 #endif
 
+{-# ANN indexed CheckFusion #-}
 {-# NOINLINE indexed #-}
 indexed :: Int -> Int -> IO ()
 indexed n = withPostscanl n (Scanl.indexed Scanl.length)
@@ -417,6 +455,7 @@ inspect $ 'indexed `hasNoType` ''SPEC
 -- Filtering input
 -------------------------------------------------------------------------------
 
+{-# ANN mapMaybeM CheckFusion #-}
 {-# NOINLINE mapMaybeM #-}
 mapMaybeM :: Int -> Int -> IO ()
 mapMaybeM n =
@@ -431,6 +470,7 @@ inspect $ 'mapMaybeM `hasNoType` ''FL.Step
 inspect $ 'mapMaybeM `hasNoType` ''SPEC
 #endif
 
+{-# ANN mapMaybe CheckFusion #-}
 {-# NOINLINE mapMaybe #-}
 mapMaybe :: Int -> Int -> IO ()
 mapMaybe n =
@@ -443,6 +483,7 @@ inspect $ 'mapMaybe `hasNoType` ''FL.Step
 inspect $ 'mapMaybe `hasNoType` ''SPEC
 #endif
 
+{-# ANN sampleFromthen CheckFusion #-}
 {-# NOINLINE sampleFromthen #-}
 sampleFromthen :: Int -> Int -> IO ()
 sampleFromthen n = withPostscanl n (Scanl.sampleFromthen 0 2 Scanl.drain)
@@ -456,6 +497,7 @@ inspect $ 'sampleFromthen `hasNoType` ''SPEC
 -- Parallel distribution
 -------------------------------------------------------------------------------
 
+{-# ANN tee CheckFusion #-}
 {-# NOINLINE tee #-}
 tee :: Int -> Int -> IO ()
 tee n = withPostscanl n (Scanl.tee Scanl.sum Scanl.length)
@@ -466,6 +508,7 @@ inspect $ 'tee `hasNoType` ''FL.Step
 inspect $ 'tee `hasNoType` ''SPEC
 #endif
 
+{-# ANN distribute CheckFusion #-}
 {-# NOINLINE distribute #-}
 distribute :: Int -> Int -> IO ()
 distribute n = withPostscanl n (Scanl.distribute [Scanl.sum, Scanl.length])
@@ -474,6 +517,7 @@ distribute n = withPostscanl n (Scanl.distribute [Scanl.sum, Scanl.length])
 -- Unzipping
 -------------------------------------------------------------------------------
 
+{-# ANN unzip CheckFusion #-}
 {-# NOINLINE unzip #-}
 unzip :: Int -> Int -> IO ()
 unzip n = withPostscanlMap n (\a -> (a, a)) (Scanl.unzip Scanl.sum Scanl.length)
@@ -484,6 +528,7 @@ inspect $ 'unzip `hasNoType` ''FL.Step
 inspect $ 'unzip `hasNoType` ''SPEC
 #endif
 
+{-# ANN unzipWith CheckFusion #-}
 {-# NOINLINE unzipWith #-}
 unzipWith :: Int -> Int -> IO ()
 unzipWith n =
@@ -495,6 +540,7 @@ inspect $ 'unzipWith `hasNoType` ''FL.Step
 inspect $ 'unzipWith `hasNoType` ''SPEC
 #endif
 
+{-# ANN unzipWithM CheckFusion #-}
 {-# NOINLINE unzipWithM #-}
 unzipWithM :: Int -> Int -> IO ()
 unzipWithM n =
@@ -511,6 +557,7 @@ inspect $ 'unzipWithM `hasNoType` ''SPEC
 -- Partitioning
 -------------------------------------------------------------------------------
 
+{-# ANN partitionByM CheckFusion #-}
 {-# NOINLINE partitionByM #-}
 partitionByM :: Int -> Int -> IO ()
 partitionByM n =
@@ -523,6 +570,7 @@ inspect $ 'partitionByM `hasNoType` ''FL.Step
 inspect $ 'partitionByM `hasNoType` ''SPEC
 #endif
 
+{-# ANN partitionBy CheckFusion #-}
 {-# NOINLINE partitionBy #-}
 partitionBy :: Int -> Int -> IO ()
 partitionBy n =
@@ -534,6 +582,7 @@ inspect $ 'partitionBy `hasNoType` ''FL.Step
 inspect $ 'partitionBy `hasNoType` ''SPEC
 #endif
 
+{-# ANN partition CheckFusion #-}
 {-# NOINLINE partition #-}
 partition :: Int -> Int -> IO ()
 partition n =
@@ -549,10 +598,14 @@ inspect $ 'partition `hasNoType` ''SPEC
 -- O(n) heap: building structures
 -------------------------------------------------------------------------------
 
+{-# ANN toListRev (PermitPatternMatches [''SPEC,''Int,''ScanState]) #-}
+{-# ANN toListRev (PermitConstructions
+    [''Int,''ScanState,''[]]) #-}
 {-# NOINLINE toListRev #-}
 toListRev :: Int -> Int -> IO ()
 toListRev n = withPostscanl n Scanl.toListRev
 
+{-# ANN toStream (PermitConstructions [''Int,''[]]) #-}
 {-# NOINLINE toStream #-}
 toStream :: Int -> Int -> IO ()
 toStream n =
@@ -560,6 +613,9 @@ toStream n =
         $ Stream.fold FL.drain
         . Stream.postscanl (Scanl.toStream :: Scanl IO Int (Stream IO Int))
 
+{-# ANN toStreamRev (PermitPatternMatches [''SPEC,''Int,''ScanState]) #-}
+{-# ANN toStreamRev (PermitConstructions
+    [''Int,''ScanState,''[]]) #-}
 {-# NOINLINE toStreamRev #-}
 toStreamRev :: Int -> Int -> IO ()
 toStreamRev n =
@@ -567,18 +623,34 @@ toStreamRev n =
         $ Stream.fold FL.drain
         . Stream.postscanl (Scanl.toStreamRev :: Scanl IO Int (Stream IO Int))
 
+{-# ANN topBy (PermitPatternMatches [''Int,''MutArray]) #-}
+{-# ANN topBy (PermitConstructions [''Int]) #-}
+{-# ANN topBy (PermitTypeClasses [''MonadIO,''Unbox]) #-}
+{-# ANN topBy (PermitCalls ['snocWithRealloc]) #-}
 {-# NOINLINE topBy #-}
 topBy :: Int -> Int -> IO ()
 topBy n = withPostscanl n (Scanl.topBy compare 10)
 
+{-# ANN top (PermitPatternMatches [''Int,''MutArray]) #-}
+{-# ANN top (PermitConstructions [''Int]) #-}
+{-# ANN top (PermitTypeClasses [''MonadIO,''Unbox]) #-}
+{-# ANN top (PermitCalls ['snocWithRealloc]) #-}
 {-# NOINLINE top #-}
 top :: Int -> Int -> IO ()
 top n = withPostscanl n (Scanl.top 10)
 
+{-# ANN bottomBy (PermitPatternMatches [''Int,''MutArray]) #-}
+{-# ANN bottomBy (PermitConstructions [''Int]) #-}
+{-# ANN bottomBy (PermitTypeClasses [''MonadIO,''Unbox]) #-}
+{-# ANN bottomBy (PermitCalls ['snocWithRealloc]) #-}
 {-# NOINLINE bottomBy #-}
 bottomBy :: Int -> Int -> IO ()
 bottomBy n = withPostscanl n (Scanl.bottomBy compare 10)
 
+{-# ANN bottom (PermitPatternMatches [''Int,''MutArray]) #-}
+{-# ANN bottom (PermitConstructions [''Int]) #-}
+{-# ANN bottom (PermitTypeClasses [''MonadIO,''Unbox]) #-}
+{-# ANN bottom (PermitCalls ['snocWithRealloc]) #-}
 {-# NOINLINE bottom #-}
 bottom :: Int -> Int -> IO ()
 bottom n = withPostscanl n (Scanl.bottom 10)

@@ -34,6 +34,7 @@ import qualified Streamly.Internal.Data.Stream as Stream
 
 import Test.Tasty.Bench
 import Streamly.Benchmark.Common
+import Fusion.Plugin.Types
 import Prelude hiding (mapM)
 
 #ifdef INSPECTION
@@ -102,6 +103,7 @@ teeMerge n =
         (Pipe.mapM (\x -> return (x + 1)) `Pipe.teeMerge`
          Pipe.mapM (\x -> return (x + 2)))
 
+{-# ANN mapM_x1 CheckFusion #-}
 {-# NOINLINE mapM_x1 #-}
 mapM_x1 :: Int -> Int -> IO ()
 mapM_x1 value = withStream value (mapM 1)
@@ -114,6 +116,7 @@ inspect $ 'mapM_x1 `hasNoType` ''FL.Step
 inspect $ 'mapM_x1 `hasNoType` ''SPEC
 #endif
 
+{-# ANN compose_x1 CheckFusion #-}
 {-# NOINLINE compose_x1 #-}
 compose_x1 :: Int -> Int -> IO ()
 compose_x1 value = withStream value (compose 1)
@@ -126,6 +129,7 @@ inspect $ 'compose_x1 `hasNoType` ''FL.Step
 inspect $ 'compose_x1 `hasNoType` ''SPEC
 #endif
 
+{-# ANN teeMerge_x1 CheckFusion #-}
 {-# NOINLINE teeMerge_x1 #-}
 teeMerge_x1 :: Int -> Int -> IO ()
 teeMerge_x1 value = withStream value (teeMerge 1)
@@ -141,6 +145,7 @@ inspect $ 'teeMerge_x1 `hasNoType` ''SPEC
 -- XXX this takes 1 GB memory to compile
 -- pipeZip :: Int -> IO ()
 
+{-# ANN mapM_x4 CheckFusion #-}
 {-# NOINLINE mapM_x4 #-}
 mapM_x4 :: Int -> Int -> IO ()
 mapM_x4 value = withStream value (mapM 4)
@@ -153,6 +158,7 @@ inspect $ 'mapM_x4 `hasNoType` ''FL.Step
 inspect $ 'mapM_x4 `hasNoType` ''SPEC
 #endif
 
+{-# ANN compose_x4 CheckFusion #-}
 {-# NOINLINE compose_x4 #-}
 compose_x4 :: Int -> Int -> IO ()
 compose_x4 value = withStream value (compose 4)
@@ -166,6 +172,7 @@ inspect $ 'compose_x4 `hasNoType` ''SPEC
 #endif
 
 -- XXX requires @-fspec-constr-recursive=16@.
+{-# ANN teeMerge_x4 CheckFusion #-}
 {-# NOINLINE teeMerge_x4 #-}
 teeMerge_x4 :: Int -> Int -> IO ()
 teeMerge_x4 value = withStream value (teeMerge 4)

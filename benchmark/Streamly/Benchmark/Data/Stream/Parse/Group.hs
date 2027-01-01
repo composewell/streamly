@@ -28,12 +28,16 @@ import GHC.Types (SPEC(..))
 import Data.Bits (shiftR)
 import Data.Monoid (Sum(..))
 
+import Streamly.Internal.Data.Fold (Tuple'Fused)
+import Streamly.Internal.Data.Stream (GroupByState)
+
 import qualified Stream.Common as Common
 import qualified Streamly.Internal.Data.Fold as FL
 import qualified Streamly.Internal.Data.Stream as S
 
 import Test.Tasty.Bench
 import Streamly.Benchmark.Common
+import Fusion.Plugin.Types
 import Stream.Type (benchIO, withStream)
 
 -------------------------------------------------------------------------------
@@ -41,6 +45,9 @@ import Stream.Type (benchIO, withStream)
 -------------------------------------------------------------------------------
 
 -- XXX use errorWithoutStackTrace to get rid of IP/srcLoc/CallStack
+{-# ANN groupsWhile_LT (PermitPatternMatches [''Int,''GroupByState]) #-}
+{-# ANN groupsWhile_LT (PermitConstructions
+    [''Int,''GroupByState]) #-}
 {-# NOINLINE groupsWhile_LT #-}
 groupsWhile_LT :: Int -> Int -> IO ()
 groupsWhile_LT value =
@@ -54,6 +61,9 @@ inspect $ 'groupsWhile_LT `hasNoType` ''FL.Step
 inspect $ 'groupsWhile_LT `hasNoType` ''SPEC
 #endif
 
+{-# ANN groupsWhile_Eq (PermitPatternMatches [''Int,''GroupByState]) #-}
+{-# ANN groupsWhile_Eq (PermitConstructions
+    [''Int,''GroupByState]) #-}
 {-# NOINLINE groupsWhile_Eq #-}
 groupsWhile_Eq :: Int -> Int -> IO ()
 groupsWhile_Eq value =
@@ -67,6 +77,10 @@ inspect $ 'groupsWhile_Eq `hasNoType` ''FL.Step
 inspect $ 'groupsWhile_Eq `hasNoType` ''SPEC
 #endif
 
+{-# ANN groupsRollingBy_LT (PermitPatternMatches
+    [''Int,''GroupByState,''S.Step]) #-}
+{-# ANN groupsRollingBy_LT (PermitConstructions
+    [''GroupByState,''Int,''S.Step]) #-}
 {-# NOINLINE groupsRollingBy_LT #-}
 groupsRollingBy_LT :: Int -> Int -> IO ()
 groupsRollingBy_LT value =
@@ -87,6 +101,10 @@ sumInt :: Monad m => FL.Fold m Int Int
 sumInt = FL.foldl' (+) 0
 
 -- Groups of 16 equal elements.
+{-# ANN groupsWhile_Eq16 (PermitPatternMatches
+    [''Int,''GroupByState]) #-}
+{-# ANN groupsWhile_Eq16 (PermitConstructions
+    [''Int,''GroupByState]) #-}
 {-# NOINLINE groupsWhile_Eq16 #-}
 groupsWhile_Eq16 :: Int -> Int -> IO Int
 groupsWhile_Eq16 value =
@@ -98,6 +116,10 @@ inspect $ hasNoTypeClasses 'groupsWhile_Eq16
 inspect $ 'groupsWhile_Eq16 `hasNoType` ''FL.Step
 #endif
 
+{-# ANN groupsRollingBy_Eq (PermitPatternMatches
+    [''Int,''GroupByState,''S.Step]) #-}
+{-# ANN groupsRollingBy_Eq (PermitConstructions
+    [''GroupByState,''Int,''S.Step]) #-}
 {-# NOINLINE groupsRollingBy_Eq #-}
 groupsRollingBy_Eq :: Int -> Int -> IO ()
 groupsRollingBy_Eq value =
@@ -111,6 +133,8 @@ inspect $ 'groupsRollingBy_Eq `hasNoType` ''FL.Step
 inspect $ 'groupsRollingBy_Eq `hasNoType` ''SPEC
 #endif
 
+{-# ANN foldIterateM (PermitPatternMatches [''Int,''Tuple'Fused]) #-}
+{-# ANN foldIterateM (PermitConstructions [''Int,''Tuple'Fused]) #-}
 {-# NOINLINE foldIterateM #-}
 foldIterateM :: Int -> Int -> IO ()
 foldIterateM value =

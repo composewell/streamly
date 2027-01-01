@@ -23,10 +23,10 @@ module Stream.Nesting.Basic (benchmarks) where
 #ifdef INSPECTION
 import qualified Streamly.Internal.Data.Fold as Fold
 import qualified Streamly.Internal.Data.Producer as Producer
-import GHC.Types (SPEC(..))
 import Test.Inspection
 #endif
 
+import GHC.Types (SPEC(..))
 import qualified Streamly.Internal.Data.Unfold as UF
 import qualified Streamly.Internal.Data.Stream as S
 import qualified Streamly.Internal.Data.Stream as Stream
@@ -35,7 +35,9 @@ import Test.Tasty.Bench
 import Stream.Common hiding (benchIO)
 import Stream.Type (benchIO)
 import Streamly.Benchmark.Common
+import Fusion.Plugin.Types
 import Prelude hiding (concatMap, zipWith)
+import Streamly.Internal.Data.Producer (InterleaveEachState)
 
 -------------------------------------------------------------------------------
 -- Multi-Stream
@@ -45,7 +47,10 @@ import Prelude hiding (concatMap, zipWith)
 -- Appending
 -------------------------------------------------------------------------------
 
+{-# ANN interleave (PermitPatternMatches [''Int]) #-}
+{-# ANN interleave (PermitConstructions [''Int]) #-}
 {-# NOINLINE interleave #-}
+{-# ANN interleave DumpCore #-}
 interleave :: Int -> Int -> IO ()
 interleave count n =
     drain $
@@ -61,6 +66,8 @@ inspect $ 'interleave `hasNoType` ''S.Step
 inspect $ 'interleave `hasNoType` ''Fold.Step
 #endif
 
+{-# ANN roundRobin (PermitPatternMatches [''Int]) #-}
+{-# ANN roundRobin (PermitConstructions [''Int]) #-}
 {-# NOINLINE roundRobin #-}
 roundRobin :: Int -> Int -> IO ()
 roundRobin count n =
@@ -81,6 +88,8 @@ inspect $ 'roundRobin `hasNoType` ''Fold.Step
 -- Merging
 -------------------------------------------------------------------------------
 
+{-# ANN mergeBy (PermitPatternMatches [''Int]) #-}
+{-# ANN mergeBy (PermitConstructions [''Int]) #-}
 {-# NOINLINE mergeBy #-}
 mergeBy :: Int -> Int -> IO ()
 mergeBy count n =
@@ -97,6 +106,8 @@ inspect $ 'mergeBy `hasNoType` ''SPEC
 inspect $ 'mergeBy `hasNoType` ''Fold.Step
 #endif
 
+{-# ANN mergeByM (PermitPatternMatches [''Int]) #-}
+{-# ANN mergeByM (PermitConstructions [''Int]) #-}
 {-# NOINLINE mergeByM #-}
 mergeByM :: Int -> Int -> IO ()
 mergeByM count n =
@@ -132,6 +143,8 @@ sourceUnfoldrMUF count = UF.unfoldrM step
             then Nothing
             else Just (cnt, (cnt + 1, start))
 
+{-# ANN bfsUnfoldEach (PermitPatternMatches [''Int,''[],''(,)]) #-}
+{-# ANN bfsUnfoldEach (PermitConstructions [''Int,''[],''(,)]) #-}
 {-# NOINLINE bfsUnfoldEach #-}
 bfsUnfoldEach :: Int -> Int -> Int -> IO ()
 bfsUnfoldEach outer inner n =
@@ -147,6 +160,11 @@ inspect $ 'bfsUnfoldEach `hasNoType` ''Fold.Step
 inspect $ 'bfsUnfoldEach `hasNoType` ''SPEC
 #endif
 
+{-# ANN altBfsUnfoldEach (PermitPatternMatches
+    [''Int,''SPEC,''InterleaveEachState,''[],''(,)]) #-}
+{-# ANN altBfsUnfoldEach (PermitConstructions
+    [''[],''Int,''InterleaveEachState,''(,)
+    ]) #-}
 {-# NOINLINE altBfsUnfoldEach #-}
 altBfsUnfoldEach :: Int -> Int -> Int -> IO ()
 altBfsUnfoldEach outer inner n =
@@ -162,6 +180,8 @@ inspect $ 'altBfsUnfoldEach `hasNoType` ''Fold.Step
 -- inspect $ 'altBfsUnfoldEach `hasNoType` ''SPEC
 #endif
 
+{-# ANN unfoldSched (PermitPatternMatches [''(,),''Int,''[]]) #-}
+{-# ANN unfoldSched (PermitConstructions [''Int,''[],''(,)]) #-}
 {-# NOINLINE unfoldSched #-}
 unfoldSched :: Int -> Int -> Int -> IO ()
 unfoldSched outer inner n =

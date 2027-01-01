@@ -40,8 +40,11 @@ import qualified Streamly.Internal.Data.Parser as PR
 import qualified Streamly.Data.Stream as Stream
 
 import Streamly.Benchmark.Common
+import Fusion.Plugin.Types
+import Streamly.Internal.Data.Tuple.Strict (Tuple')
 
 #ifdef INSPECTION
+import GHC.Classes (IP)
 import GHC.Types (SPEC(..))
 import Test.Inspection
 
@@ -61,6 +64,8 @@ withStream value f = f . streamUnfoldrM value
 -- Parsers
 -------------------------------------------------------------------------------
 
+{-# ANN sepBy_Words (PermitPatternMatches [''Int, ''(), ''[]]) #-}
+{-# ANN sepBy_Words (PermitConstructions [''[], ''Int]) #-}
 {-# NOINLINE sepBy_Words #-}
 sepBy_Words :: Int -> Int -> IO (Either ParseError ())
 sepBy_Words value = withStream value $ Stream.parse (wrds even Fold.drain)
@@ -76,6 +81,7 @@ inspect $ 'sepBy_Words `hasNoType` ''SPEC
 inspect $ 'sepBy_Words `hasNoType` ''PR.SepByState
 #endif
 
+{-# ANN sepByAll_Words (PermitPatternMatches [''()]) #-}
 {-# NOINLINE sepByAll_Words #-}
 sepByAll_Words :: Int -> Int -> IO (Either ParseError ())
 sepByAll_Words value = withStream value $ Stream.parse (wrds even Fold.drain)
@@ -92,12 +98,16 @@ inspect $ 'sepByAll_Words `hasNoType` ''PR.DeintercalateAllState
 #endif
 
 -- Returning a list to compare with the sepBy1 in ParserK
+{-# ANN sepBy1_Satisfy (PermitPatternMatches [''[]]) #-}
+{-# ANN sepBy1_Satisfy (PermitConstructions [''[], ''Int]) #-}
 {-# NOINLINE sepBy1_Satisfy #-}
 sepBy1_Satisfy :: Int -> Int -> IO (Either ParseError [Int])
 sepBy1_Satisfy value =
     withStream value $
         Stream.parse (PR.sepBy1 (PR.satisfy odd) (PR.satisfy even) Fold.toList)
 
+{-# ANN sepBy1_Words (PermitPatternMatches [''Int, ''(), ''[]]) #-}
+{-# ANN sepBy1_Words (PermitConstructions [''[], ''Int]) #-}
 {-# NOINLINE sepBy1_Words #-}
 sepBy1_Words :: Int -> Int -> IO (Either ParseError ())
 sepBy1_Words value = withStream value $ Stream.parse (wrds even Fold.drain)
@@ -113,6 +123,9 @@ inspect $ 'sepBy1_Words `hasNoType` ''SPEC
 inspect $ 'sepBy1_Words `hasNoType` ''PR.SepBy1State
 #endif
 
+{-# ANN deintercalate (PermitPatternMatches [''(), ''Int, ''[], ''Tuple']) #-}
+{-# ANN deintercalate (PermitConstructions
+    [''[], ''Int, ''Tuple']) #-}
 {-# NOINLINE deintercalate #-}
 deintercalate :: Int -> Int -> IO (Either ParseError ())
 deintercalate value = withStream value $ Stream.parse (partition even)
@@ -134,6 +147,9 @@ inspect $ 'deintercalate `hasNoType` ''SPEC
 inspect $ 'deintercalate `hasNoType` ''PR.DeintercalateState
 #endif
 
+{-# ANN deintercalate1 (PermitPatternMatches [''(), ''Int, ''[], ''Tuple']) #-}
+{-# ANN deintercalate1 (PermitConstructions
+    [''[], ''Int, ''Tuple']) #-}
 {-# NOINLINE deintercalate1 #-}
 deintercalate1 :: Int -> Int -> IO (Either ParseError ())
 deintercalate1 value = withStream value $ Stream.parse (partition even)
@@ -155,6 +171,7 @@ inspect $ 'deintercalate1 `hasNoType` ''SPEC
 inspect $ 'deintercalate1 `hasNoType` ''PR.Deintercalate1State
 #endif
 
+{-# ANN deintercalateAll (PermitPatternMatches [''()]) #-}
 {-# NOINLINE deintercalateAll #-}
 deintercalateAll :: Int -> Int -> IO (Either ParseError ())
 deintercalateAll value = withStream value $ Stream.parse (partition even)
@@ -177,6 +194,11 @@ inspect $ 'deintercalateAll `hasNoType` ''PR.DeintercalateAllState
 #endif
 
 #ifdef INSPECTION
+{-# ANN manyTill (PermitPatternMatches
+    [''[], ''Int, ''(,)]) #-}
+{-# ANN manyTill (PermitConstructions
+    [''[], ''Int, ''Either, ''(,), ''IP]) #-}
+{-# ANN manyTill (PermitTypeClasses [''IP]) #-}
 
 -- XXX NOINLINE makes the inspection tests fail and INLINE makes non-inspection
 -- build fail.

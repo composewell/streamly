@@ -30,7 +30,7 @@ import GHC.Types (SPEC(..))
 import Control.DeepSeq (NFData(..))
 import Control.Monad.IO.Class (MonadIO(..))
 import GHC.Generics (Generic)
-import Streamly.Internal.Data.Stream (Stream)
+import Streamly.Internal.Data.Stream (Stream, Step, DropWhileState, ScanState)
 
 import qualified Stream.Common as Common
 import qualified Streamly.Internal.Data.Fold as FL
@@ -40,6 +40,8 @@ import qualified Streamly.Internal.Data.Stream as Stream
 
 import Test.Tasty.Bench
 import Streamly.Benchmark.Common
+import Fusion.Plugin.Types
+import Streamly.Internal.Data.SVar.Type (State)
 import Stream.Common hiding (benchIO)
 import Stream.Type (benchIO, withStream)
 import Prelude hiding (tail)
@@ -68,6 +70,7 @@ iterateSource g count len n = f count (sourceUnfoldrM len n)
 scanl'_fmap :: MonadIO m => Int -> Stream m Int -> m ()
 scanl'_fmap n = composeN n $ fmap (subtract 1) . Common.scanl' (+) 0
 
+{-# ANN scanl'_fmap_x1 CheckFusion #-}
 {-# NOINLINE scanl'_fmap_x1 #-}
 scanl'_fmap_x1 :: Int -> Int -> IO ()
 scanl'_fmap_x1 value = withStream value (scanl'_fmap 1)
@@ -80,6 +83,7 @@ inspect $ 'scanl'_fmap_x1 `hasNoType` ''FL.Step
 inspect $ 'scanl'_fmap_x1 `hasNoType` ''SPEC
 #endif
 
+{-# ANN scanl'_fmap_x2 CheckFusion #-}
 {-# NOINLINE scanl'_fmap_x2 #-}
 scanl'_fmap_x2 :: Int -> Int -> IO ()
 scanl'_fmap_x2 value = withStream value (scanl'_fmap 2)
@@ -92,6 +96,7 @@ inspect $ 'scanl'_fmap_x2 `hasNoType` ''FL.Step
 inspect $ 'scanl'_fmap_x2 `hasNoType` ''SPEC
 #endif
 
+{-# ANN scanl'_fmap_x4 CheckFusion #-}
 {-# NOINLINE scanl'_fmap_x4 #-}
 scanl'_fmap_x4 :: Int -> Int -> IO ()
 scanl'_fmap_x4 value = withStream value (scanl'_fmap 4)
@@ -108,6 +113,7 @@ inspect $ 'scanl'_fmap_x4 `hasNoType` ''SPEC
 drop_fmap :: MonadIO m => Int -> Stream m Int -> m ()
 drop_fmap n = composeN n $ fmap (subtract 1) . S.drop 1
 
+{-# ANN drop_fmap_x1 CheckFusion #-}
 {-# NOINLINE drop_fmap_x1 #-}
 drop_fmap_x1 :: Int -> Int -> IO ()
 drop_fmap_x1 value = withStream value (drop_fmap 1)
@@ -119,6 +125,7 @@ inspect $ 'drop_fmap_x1 `hasNoType` ''FL.Step
 inspect $ 'drop_fmap_x1 `hasNoType` ''SPEC
 #endif
 
+{-# ANN drop_fmap_x2 CheckFusion #-}
 {-# NOINLINE drop_fmap_x2 #-}
 drop_fmap_x2 :: Int -> Int -> IO ()
 drop_fmap_x2 value = withStream value (drop_fmap 2)
@@ -130,6 +137,7 @@ inspect $ 'drop_fmap_x2 `hasNoType` ''FL.Step
 inspect $ 'drop_fmap_x2 `hasNoType` ''SPEC
 #endif
 
+{-# ANN drop_fmap_x4 CheckFusion #-}
 {-# NOINLINE drop_fmap_x4 #-}
 drop_fmap_x4 :: Int -> Int -> IO ()
 drop_fmap_x4 value = withStream value (drop_fmap 4)
@@ -145,6 +153,7 @@ inspect $ 'drop_fmap_x4 `hasNoType` ''SPEC
 drop_scanl' :: MonadIO m => Int -> Stream m Int -> m ()
 drop_scanl' n = composeN n $ Common.scanl' (+) 0 . S.drop 1
 
+{-# ANN drop_scanl'_x1 CheckFusion #-}
 {-# NOINLINE drop_scanl'_x1 #-}
 drop_scanl'_x1 :: Int -> Int -> IO ()
 drop_scanl'_x1 value = withStream value (drop_scanl' 1)
@@ -157,6 +166,7 @@ inspect $ 'drop_scanl'_x1 `hasNoType` ''FL.Step
 inspect $ 'drop_scanl'_x1 `hasNoType` ''SPEC
 #endif
 
+{-# ANN drop_scanl'_x2 CheckFusion #-}
 {-# NOINLINE drop_scanl'_x2 #-}
 drop_scanl'_x2 :: Int -> Int -> IO ()
 drop_scanl'_x2 value = withStream value (drop_scanl' 2)
@@ -169,6 +179,7 @@ inspect $ 'drop_scanl'_x2 `hasNoType` ''FL.Step
 inspect $ 'drop_scanl'_x2 `hasNoType` ''SPEC
 #endif
 
+{-# ANN drop_scanl'_x4 CheckFusion #-}
 {-# NOINLINE drop_scanl'_x4 #-}
 drop_scanl'_x4 :: Int -> Int -> IO ()
 drop_scanl'_x4 value = withStream value (drop_scanl' 4)
@@ -185,6 +196,7 @@ inspect $ 'drop_scanl'_x4 `hasNoType` ''SPEC
 take_drop :: MonadIO m => Int -> Int -> Stream m Int -> m ()
 take_drop value n = composeN n $ S.drop 1 . S.take (value + 1)
 
+{-# ANN take_drop_x1 CheckFusion #-}
 {-# NOINLINE take_drop_x1 #-}
 take_drop_x1 :: Int -> Int -> IO ()
 take_drop_x1 value = withStream value (take_drop value 1)
@@ -196,6 +208,7 @@ inspect $ 'take_drop_x1 `hasNoType` ''FL.Step
 inspect $ 'take_drop_x1 `hasNoType` ''SPEC
 #endif
 
+{-# ANN take_drop_x2 CheckFusion #-}
 {-# NOINLINE take_drop_x2 #-}
 take_drop_x2 :: Int -> Int -> IO ()
 take_drop_x2 value = withStream value (take_drop value 2)
@@ -207,6 +220,7 @@ inspect $ 'take_drop_x2 `hasNoType` ''FL.Step
 inspect $ 'take_drop_x2 `hasNoType` ''SPEC
 #endif
 
+{-# ANN take_drop_x4 CheckFusion #-}
 {-# NOINLINE take_drop_x4 #-}
 take_drop_x4 :: Int -> Int -> IO ()
 take_drop_x4 value = withStream value (take_drop value 4)
@@ -222,6 +236,7 @@ inspect $ 'take_drop_x4 `hasNoType` ''SPEC
 take_scanl' :: MonadIO m => Int -> Int -> Stream m Int -> m ()
 take_scanl' value n = composeN n $ Common.scanl' (+) 0 . S.take (value + 1)
 
+{-# ANN take_scanl'_x1 CheckFusion #-}
 {-# NOINLINE take_scanl'_x1 #-}
 take_scanl'_x1 :: Int -> Int -> IO ()
 take_scanl'_x1 value = withStream value (take_scanl' value 1)
@@ -234,6 +249,7 @@ inspect $ 'take_scanl'_x1 `hasNoType` ''FL.Step
 inspect $ 'take_scanl'_x1 `hasNoType` ''SPEC
 #endif
 
+{-# ANN take_scanl'_x2 CheckFusion #-}
 {-# NOINLINE take_scanl'_x2 #-}
 take_scanl'_x2 :: Int -> Int -> IO ()
 take_scanl'_x2 value = withStream value (take_scanl' value 2)
@@ -246,6 +262,7 @@ inspect $ 'take_scanl'_x2 `hasNoType` ''FL.Step
 inspect $ 'take_scanl'_x2 `hasNoType` ''SPEC
 #endif
 
+{-# ANN take_scanl'_x4 CheckFusion #-}
 {-# NOINLINE take_scanl'_x4 #-}
 take_scanl'_x4 :: Int -> Int -> IO ()
 take_scanl'_x4 value = withStream value (take_scanl' value 4)
@@ -262,6 +279,7 @@ inspect $ 'take_scanl'_x4 `hasNoType` ''SPEC
 take_fmap :: MonadIO m => Int -> Int -> Stream m Int -> m ()
 take_fmap value n = composeN n $ fmap (subtract 1) . S.take (value + 1)
 
+{-# ANN take_fmap_x1 CheckFusion #-}
 {-# NOINLINE take_fmap_x1 #-}
 take_fmap_x1 :: Int -> Int -> IO ()
 take_fmap_x1 value = withStream value (take_fmap value 1)
@@ -273,6 +291,7 @@ inspect $ 'take_fmap_x1 `hasNoType` ''FL.Step
 inspect $ 'take_fmap_x1 `hasNoType` ''SPEC
 #endif
 
+{-# ANN take_fmap_x2 CheckFusion #-}
 {-# NOINLINE take_fmap_x2 #-}
 take_fmap_x2 :: Int -> Int -> IO ()
 take_fmap_x2 value = withStream value (take_fmap value 2)
@@ -284,6 +303,7 @@ inspect $ 'take_fmap_x2 `hasNoType` ''FL.Step
 inspect $ 'take_fmap_x2 `hasNoType` ''SPEC
 #endif
 
+{-# ANN take_fmap_x4 CheckFusion #-}
 {-# NOINLINE take_fmap_x4 #-}
 take_fmap_x4 :: Int -> Int -> IO ()
 take_fmap_x4 value = withStream value (take_fmap value 4)
@@ -299,6 +319,7 @@ inspect $ 'take_fmap_x4 `hasNoType` ''SPEC
 filter_drop :: MonadIO m => Int -> Int -> Stream m Int -> m ()
 filter_drop value n = composeN n $ S.drop 1 . S.filter (<= (value + 1))
 
+{-# ANN filter_drop_x1 CheckFusion #-}
 {-# NOINLINE filter_drop_x1 #-}
 filter_drop_x1 :: Int -> Int -> IO ()
 filter_drop_x1 value = withStream value (filter_drop value 1)
@@ -310,6 +331,7 @@ inspect $ 'filter_drop_x1 `hasNoType` ''FL.Step
 inspect $ 'filter_drop_x1 `hasNoType` ''SPEC
 #endif
 
+{-# ANN filter_drop_x2 CheckFusion #-}
 {-# NOINLINE filter_drop_x2 #-}
 filter_drop_x2 :: Int -> Int -> IO ()
 filter_drop_x2 value = withStream value (filter_drop value 2)
@@ -321,6 +343,7 @@ inspect $ 'filter_drop_x2 `hasNoType` ''FL.Step
 inspect $ 'filter_drop_x2 `hasNoType` ''SPEC
 #endif
 
+{-# ANN filter_drop_x4 CheckFusion #-}
 {-# NOINLINE filter_drop_x4 #-}
 filter_drop_x4 :: Int -> Int -> IO ()
 filter_drop_x4 value = withStream value (filter_drop value 4)
@@ -337,6 +360,7 @@ filter_take :: MonadIO m => Int -> Int -> Stream m Int -> m ()
 filter_take value n =
     composeN n $ S.take (value + 1) . S.filter (<= (value + 1))
 
+{-# ANN filter_take_x1 CheckFusion #-}
 {-# NOINLINE filter_take_x1 #-}
 filter_take_x1 :: Int -> Int -> IO ()
 filter_take_x1 value = withStream value (filter_take value 1)
@@ -348,6 +372,7 @@ inspect $ 'filter_take_x1 `hasNoType` ''FL.Step
 inspect $ 'filter_take_x1 `hasNoType` ''SPEC
 #endif
 
+{-# ANN filter_take_x2 CheckFusion #-}
 {-# NOINLINE filter_take_x2 #-}
 filter_take_x2 :: Int -> Int -> IO ()
 filter_take_x2 value = withStream value (filter_take value 2)
@@ -359,6 +384,7 @@ inspect $ 'filter_take_x2 `hasNoType` ''FL.Step
 inspect $ 'filter_take_x2 `hasNoType` ''SPEC
 #endif
 
+{-# ANN filter_take_x4 CheckFusion #-}
 {-# NOINLINE filter_take_x4 #-}
 filter_take_x4 :: Int -> Int -> IO ()
 filter_take_x4 value = withStream value (filter_take value 4)
@@ -374,6 +400,7 @@ inspect $ 'filter_take_x4 `hasNoType` ''SPEC
 filter_scanl' :: MonadIO m => Int -> Stream m Int -> m ()
 filter_scanl' n = composeN n $ Common.scanl' (+) 0 . S.filter (<= maxBound)
 
+{-# ANN filter_scanl'_x1 CheckFusion #-}
 {-# NOINLINE filter_scanl'_x1 #-}
 filter_scanl'_x1 :: Int -> Int -> IO ()
 filter_scanl'_x1 value = withStream value (filter_scanl' 1)
@@ -386,6 +413,7 @@ inspect $ 'filter_scanl'_x1 `hasNoType` ''FL.Step
 inspect $ 'filter_scanl'_x1 `hasNoType` ''SPEC
 #endif
 
+{-# ANN filter_scanl'_x2 CheckFusion #-}
 {-# NOINLINE filter_scanl'_x2 #-}
 filter_scanl'_x2 :: Int -> Int -> IO ()
 filter_scanl'_x2 value = withStream value (filter_scanl' 2)
@@ -398,6 +426,7 @@ inspect $ 'filter_scanl'_x2 `hasNoType` ''FL.Step
 inspect $ 'filter_scanl'_x2 `hasNoType` ''SPEC
 #endif
 
+{-# ANN filter_scanl'_x4 CheckFusion #-}
 {-# NOINLINE filter_scanl'_x4 #-}
 filter_scanl'_x4 :: Int -> Int -> IO ()
 filter_scanl'_x4 value = withStream value (filter_scanl' 4)
@@ -414,6 +443,7 @@ inspect $ 'filter_scanl'_x4 `hasNoType` ''SPEC
 filter_scanl1' :: MonadIO m => Int -> Stream m Int -> m ()
 filter_scanl1' n = composeN n $ S.scanl1' (+) . S.filter (<= maxBound)
 
+{-# ANN filter_scanl1'_x2 CheckFusion #-}
 {-# NOINLINE filter_scanl1'_x2 #-}
 filter_scanl1'_x2 :: Int -> Int -> IO ()
 filter_scanl1'_x2 value = withStream value (filter_scanl1' 2)
@@ -426,6 +456,7 @@ inspect $ 'filter_scanl1'_x2 `hasNoType` ''FL.Step
 inspect $ 'filter_scanl1'_x2 `hasNoType` ''SPEC
 #endif
 
+{-# ANN filter_scanl1'_x4 CheckFusion #-}
 {-# NOINLINE filter_scanl1'_x4 #-}
 filter_scanl1'_x4 :: Int -> Int -> IO ()
 filter_scanl1'_x4 value = withStream value (filter_scanl1' 4)
@@ -442,6 +473,7 @@ inspect $ 'filter_scanl1'_x4 `hasNoType` ''SPEC
 filter_fmap :: MonadIO m => Int -> Int -> Stream m Int -> m ()
 filter_fmap value n = composeN n $ fmap (subtract 1) . S.filter (<= (value + 1))
 
+{-# ANN filter_fmap_x1 CheckFusion #-}
 {-# NOINLINE filter_fmap_x1 #-}
 filter_fmap_x1 :: Int -> Int -> IO ()
 filter_fmap_x1 value = withStream value (filter_fmap value 1)
@@ -453,6 +485,7 @@ inspect $ 'filter_fmap_x1 `hasNoType` ''FL.Step
 inspect $ 'filter_fmap_x1 `hasNoType` ''SPEC
 #endif
 
+{-# ANN filter_fmap_x2 CheckFusion #-}
 {-# NOINLINE filter_fmap_x2 #-}
 filter_fmap_x2 :: Int -> Int -> IO ()
 filter_fmap_x2 value = withStream value (filter_fmap value 2)
@@ -464,6 +497,7 @@ inspect $ 'filter_fmap_x2 `hasNoType` ''FL.Step
 inspect $ 'filter_fmap_x2 `hasNoType` ''SPEC
 #endif
 
+{-# ANN filter_fmap_x4 CheckFusion #-}
 {-# NOINLINE filter_fmap_x4 #-}
 filter_fmap_x4 :: Int -> Int -> IO ()
 filter_fmap_x4 value = withStream value (filter_fmap value 4)
@@ -483,6 +517,7 @@ data Pair a b =
     Pair !a !b
     deriving (Generic, NFData)
 
+{-# ANN foldl'_SumProduct CheckFusion #-}
 {-# NOINLINE foldl'_SumProduct #-}
 foldl'_SumProduct :: Int -> Int -> IO (Pair Int Int)
 foldl'_SumProduct value =
@@ -496,6 +531,7 @@ inspect $ 'foldl'_SumProduct `hasNoType` ''FL.Step
 inspect $ 'foldl'_SumProduct `hasNoType` ''SPEC
 #endif
 
+{-# ANN scanl'_foldl'_SumProduct CheckFusion #-}
 {-# NOINLINE scanl'_foldl'_SumProduct #-}
 scanl'_foldl'_SumProduct :: Int -> Int -> IO (Pair Int Int)
 scanl'_foldl'_SumProduct value =
@@ -511,6 +547,7 @@ inspect $ 'scanl'_foldl'_SumProduct `hasNoType` ''FL.Step
 inspect $ 'scanl'_foldl'_SumProduct `hasNoType` ''SPEC
 #endif
 
+{-# ANN foldl'_fmap CheckFusion #-}
 {-# NOINLINE foldl'_fmap #-}
 foldl'_fmap :: Int -> Int -> IO Int
 foldl'_fmap value = withStream value $ fmap (+ 1) . Common.foldl' (+) 0
@@ -527,6 +564,11 @@ inspect $ 'foldl'_fmap `hasNoType` ''SPEC
 -------------------------------------------------------------------------------
 
 -- this is quadratic
+{-# ANN scanl'_Iterated (PermitPatternMatches
+    [''Int,''Step,''ScanState,''Stream,''State]) #-}
+{-# ANN scanl'_Iterated (PermitConstructions
+    [''Int,''Stream,''ScanState,''Step,''State
+    ]) #-}
 {-# NOINLINE scanl'_Iterated #-}
 scanl'_Iterated :: Int -> Int -> Int -> IO ()
 scanl'_Iterated value iterCount =
@@ -534,35 +576,60 @@ scanl'_Iterated value iterCount =
         iterCount
 
 -- this is quadratic
+{-# ANN scanl1'_Iterated (PermitPatternMatches
+    [''Maybe,''(,),''Int,''Step,''Stream,''State]) #-}
+{-# ANN scanl1'_Iterated (PermitConstructions
+    [''Int,''Maybe,''Stream,''(,),''Step,''State]) #-}
 {-# NOINLINE scanl1'_Iterated #-}
 scanl1'_Iterated :: Int -> Int -> Int -> IO ()
 scanl1'_Iterated value iterCount =
     Common.drain . iterateSource (S.scanl1' (+)) (value `div` iterCount)
         iterCount
 
+{-# ANN mapM_Iterated (PermitPatternMatches
+    [''Int,''Step,''Stream,''State]) #-}
+{-# ANN mapM_Iterated (PermitConstructions
+    [''Int,''Stream,''State,''Step]) #-}
 {-# NOINLINE mapM_Iterated #-}
 mapM_Iterated :: Int -> Int -> Int -> IO ()
 mapM_Iterated value iterCount =
     Common.drain . iterateSource (S.mapM return) (value `div` iterCount)
         iterCount
 
+{-# ANN filter_Even_Iterated (PermitPatternMatches
+    [''Int,''Step,''Stream,''State]) #-}
+{-# ANN filter_Even_Iterated (PermitConstructions
+    [''Int,''Step,''Stream,''State]) #-}
 {-# NOINLINE filter_Even_Iterated #-}
 filter_Even_Iterated :: Int -> Int -> Int -> IO ()
 filter_Even_Iterated value iterCount =
     Common.drain . iterateSource (S.filter even) (value `div` iterCount)
         iterCount
 
+{-# ANN take_All_Iterated (PermitPatternMatches
+    [''(,),''Int,''Step,''State]) #-}
+{-# ANN take_All_Iterated (PermitConstructions
+    [''Int,''State,''Step,''(,)]) #-}
 {-# NOINLINE take_All_Iterated #-}
 take_All_Iterated :: Int -> Int -> Int -> IO ()
 take_All_Iterated value iterCount =
     Common.drain . iterateSource (S.take (value + 1)) (value `div` iterCount)
         iterCount
 
+{-# ANN drop_One_Iterated (PermitPatternMatches
+    [''Maybe,''(,),''Int,''Step,''Stream,''State]) #-}
+{-# ANN drop_One_Iterated (PermitConstructions
+    [''Int,''Maybe,''Stream,''(,),''Step,''State]) #-}
 {-# NOINLINE drop_One_Iterated #-}
 drop_One_Iterated :: Int -> Int -> Int -> IO ()
 drop_One_Iterated value iterCount =
     Common.drain . iterateSource (S.drop 1) (value `div` iterCount) iterCount
 
+{-# ANN dropWhile_True_Iterated (PermitPatternMatches
+    [''Int,''Step,''DropWhileState,''State]) #-}
+{-# ANN dropWhile_True_Iterated (PermitConstructions
+    [''Int,''State,''Step,''DropWhileState
+    ]) #-}
 {-# NOINLINE dropWhile_True_Iterated #-}
 dropWhile_True_Iterated :: Int -> Int -> Int -> IO ()
 dropWhile_True_Iterated value iterCount =
@@ -612,15 +679,25 @@ _iterateSingleton ::
 _iterateSingleton g value n = S.foldrM g (return n) $ sourceIntFromTo value n
 -}
 
+{-# ANN ioAction_Iterated (PermitPatternMatches [''Int]) #-}
+{-# ANN ioAction_Iterated (PermitConstructions [''Int]) #-}
 {-# NOINLINE ioAction_Iterated #-}
 ioAction_Iterated :: Int -> Int -> IO Int
 ioAction_Iterated value i0 =
     iterateN (\i acc -> acc >>= \n -> return $ i + n) (return i0) value
 
+{-# ANN submap_Iterated (PermitPatternMatches
+    [''Bool,''Step,''Stream,''State]) #-}
+{-# ANN submap_Iterated (PermitConstructions
+    [''Int,''Step,''Stream,''State]) #-}
 {-# NOINLINE submap_Iterated #-}
 submap_Iterated :: Int -> Int -> IO ()
 submap_Iterated value = drain . iterateSingleton (<$) value
 
+{-# ANN fmap_Iterated (PermitPatternMatches
+    [''Int,''Step,''Stream,''State,''Bool]) #-}
+{-# ANN fmap_Iterated (PermitConstructions
+    [''Int,''Step,''Stream,''State]) #-}
 {-# NOINLINE fmap_Iterated #-}
 fmap_Iterated :: Int -> Int -> IO ()
 fmap_Iterated value = drain . iterateSingleton (fmap . (+)) value
@@ -640,6 +717,8 @@ sieveScan =
                     then (primes ++ [n], Just n)
                     else (primes, Nothing)) (return ([2], Just 2)))
 
+{-# ANN naivePrimeSieve (PermitPatternMatches [''Int,''[]]) #-}
+{-# ANN naivePrimeSieve (PermitConstructions [''[],''Int]) #-}
 {-# NOINLINE naivePrimeSieve #-}
 naivePrimeSieve :: Int -> Int -> IO Int
 naivePrimeSieve value n =

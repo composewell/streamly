@@ -39,6 +39,7 @@ import qualified Streamly.Internal.Data.Parser as PR
 import qualified Streamly.Internal.Data.Stream as Stream
 
 import Streamly.Benchmark.Common
+import Fusion.Plugin.Types
 
 #ifdef INSPECTION
 import Test.Inspection
@@ -54,6 +55,10 @@ benchIO name f = bench name $ nfIO $ randomRIO (1, 1 :: Int) >>= f
 withStream :: Int -> (Stream IO Int -> IO b) -> Int -> IO b
 withStream value f = f . streamUnfoldrM value
 
+{-# ANN then_MonadInstance_x2 (PermitPatternMatches
+    [''[], ''Int]) #-}
+{-# ANN then_MonadInstance_x2 (PermitConstructions
+    [''[], ''Int]) #-}
 {-# NOINLINE then_MonadInstance_x2 #-}
 then_MonadInstance_x2 :: Int -> Int -> IO (Either ParseError ())
 then_MonadInstance_x2 value =
@@ -72,6 +77,10 @@ inspect $ 'then_MonadInstance_x2 `hasNoType` ''FL.Step
 -- inspect $ 'then_MonadInstance_x2 `hasNoType` ''SPEC
 #endif
 
+{-# ANN then_MonadInstance_x4 (PermitPatternMatches
+    [''[], ''Int]) #-}
+{-# ANN then_MonadInstance_x4 (PermitConstructions
+    [''[], ''Int]) #-}
 {-# NOINLINE then_MonadInstance_x4 #-}
 then_MonadInstance_x4 :: Int -> Int -> IO (Either ParseError ())
 then_MonadInstance_x4 value =
@@ -83,6 +92,10 @@ then_MonadInstance_x4 value =
             PR.dropWhile (<= value)
 
 {- HLINT ignore "Evaluate"-}
+{-# ANN then_MonadInstance_x8 (PermitPatternMatches
+    [''[], ''Int]) #-}
+{-# ANN then_MonadInstance_x8 (PermitConstructions
+    [''[], ''Int]) #-}
 {-# NOINLINE then_MonadInstance_x8 #-}
 then_MonadInstance_x8 :: Int -> Int -> IO (Either ParseError ())
 then_MonadInstance_x8 value =
@@ -97,6 +110,10 @@ then_MonadInstance_x8 value =
             PR.dropWhile (<= (value * 7 `div` 8))
             PR.dropWhile (<= value)
 
+{-# ANN then_MonadInstance_x16 (PermitPatternMatches
+    [''[], ''Int]) #-}
+{-# ANN then_MonadInstance_x16 (PermitConstructions
+    [''[], ''Int]) #-}
 {-# NOINLINE then_MonadInstance_x16 #-}
 then_MonadInstance_x16 :: Int -> Int -> IO (Either ParseError ())
 then_MonadInstance_x16 value =

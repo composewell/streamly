@@ -27,21 +27,25 @@ import Control.Applicative (liftA2)
 import Control.DeepSeq (NFData)
 import Control.Monad (when)
 import Data.Maybe (isJust)
-import Streamly.Internal.Data.Stream (Stream)
+import Streamly.Internal.Data.Stream (Stream, Step)
 import Streamly.Internal.Data.StreamK (StreamK)
 import System.Random (randomRIO)
 import Test.Tasty.Bench (bench, nf, nfIO, bgroup, Benchmark)
 
 import qualified Data.List as List
 import qualified Prelude as P
+import qualified Streamly.Internal.Data.Producer as Producer
 import qualified Streamly.Internal.Data.Stream as Stream
 import qualified Streamly.Internal.Data.StreamK as StreamK
+import Streamly.Internal.Data.SVar.Type (State)
 
+import GHC.Classes (IP)
 import Prelude hiding
     ( Foldable(..), mapM_, last, map, concatMap, zipWith, init
     , iterate, repeat, replicate
     )
 import Streamly.Benchmark.Common
+import Fusion.Plugin.Types
 #ifdef INSPECTION
 import GHC.Types (SPEC(..))
 import Test.Inspection
@@ -64,6 +68,7 @@ sourceUnfoldr streamLen n = StreamK.unfoldr step n
         then Nothing
         else Just (cnt, cnt + 1)
 
+{-# ANN unfoldr CheckFusion #-}
 {-# NOINLINE unfoldr #-}
 unfoldr :: Int -> Int -> IO ()
 unfoldr streamLen = withDrain (sourceUnfoldr streamLen)
@@ -77,6 +82,8 @@ sourceUnfoldrM streamLen n = StreamK.unfoldrMWith StreamK.consM step n
         then return Nothing
         else return (Just (cnt, cnt + 1))
 
+{-# ANN unfoldrMWith (PermitConstructions
+    [''Int]) #-}
 {-# NOINLINE unfoldrMWith #-}
 unfoldrMWith :: Int -> Int -> IO ()
 unfoldrMWith streamLen = withDrain (sourceUnfoldrM streamLen)
@@ -85,40 +92,55 @@ unfoldrMWith streamLen = withDrain (sourceUnfoldrM streamLen)
 withStream :: Int -> (StreamK IO Int -> IO b) -> Int -> IO b
 withStream value f = f . sourceUnfoldrM value
 
+{-# ANN repeat (PermitPatternMatches [''State]) #-}
+{-# ANN repeat (PermitConstructions [''State]) #-}
 {-# NOINLINE repeat #-}
 repeat :: Int -> Int -> IO ()
 repeat streamLen = withDrain $ StreamK.take streamLen . StreamK.repeat
 
+{-# ANN repeatM (PermitPatternMatches [''State]) #-}
+{-# ANN repeatM (PermitConstructions [''State]) #-}
+{-# ANN repeatM (PermitTypeClasses [''Monad]) #-}
 {-# NOINLINE repeatM #-}
 repeatM :: Int -> Int -> IO ()
 repeatM streamLen =
     withDrain $ StreamK.take streamLen . StreamK.repeatM . return
 
+{-# ANN replicate CheckFusion #-}
 {-# NOINLINE replicate #-}
 replicate :: Int -> Int -> IO ()
 replicate streamLen = withDrain (StreamK.replicate streamLen)
 
+{-# ANN replicateMWith CheckFusion #-}
 {-# NOINLINE replicateMWith #-}
 replicateMWith :: Int -> Int -> IO ()
 replicateMWith streamLen =
     withDrain $ StreamK.replicateMWith StreamK.consM streamLen . return
 
+{-# ANN iterate (PermitPatternMatches [''State]) #-}
+{-# ANN iterate (PermitConstructions [''Int,''State]) #-}
 {-# NOINLINE iterate #-}
 iterate :: Int -> Int -> IO ()
 iterate streamLen = withDrain $ StreamK.take streamLen . StreamK.iterate (+1)
 
+{-# ANN iterateM (PermitPatternMatches [''State,''Int]) #-}
+{-# ANN iterateM (PermitConstructions [''State,''Int]) #-}
 {-# NOINLINE iterateM #-}
 iterateM :: Int -> Int -> IO ()
 iterateM streamLen =
     withDrain
         $ StreamK.take streamLen . StreamK.iterateM (return . (+1)) . return
 
+{-# ANN fromFoldable (PermitConstructions
+    [''Int]) #-}
 {-# NOINLINE fromFoldable #-}
 fromFoldable :: Int -> Int -> IO ()
 fromFoldable streamLen =
     withDrain $ \n -> StreamK.fromFoldable [n..n+streamLen]
 
 {- HLINT ignore "Fuse foldr/fmap" -}
+{-# ANN fromFoldableM (PermitConstructions
+    [''Int]) #-}
 {-# NOINLINE fromFoldableM #-}
 fromFoldableM :: Int -> Int -> IO ()
 fromFoldableM streamLen =
@@ -137,10 +159,14 @@ concatMapFoldableSerialM streamLen n =
         (StreamK.append . StreamK.fromEffect . return)
         StreamK.nil [n..n+streamLen]
 
+{-# ANN append_Foldable (PermitConstructions
+    [''Int]) #-}
 {-# NOINLINE append_Foldable #-}
 append_Foldable :: Int -> Int -> IO ()
 append_Foldable streamLen = withDrain (concatMapFoldableSerial streamLen)
 
+{-# ANN append_FoldableM (PermitConstructions
+    [''Int]) #-}
 {-# NOINLINE append_FoldableM #-}
 append_FoldableM :: Int -> Int -> IO ()
 append_FoldableM streamLen = withDrain (concatMapFoldableSerialM streamLen)
@@ -149,10 +175,13 @@ append_FoldableM streamLen = withDrain (concatMapFoldableSerialM streamLen)
 -- Elimination
 -------------------------------------------------------------------------------
 
+{-# ANN mapM_ (PermitConstructions [''Int]) #-}
 {-# NOINLINE mapM_ #-}
 mapM_ :: Int -> Int -> IO ()
 mapM_ streamLen = withStream streamLen (StreamK.mapM_ (\_ -> return ()))
 
+{-# ANN uncons (PermitPatternMatches [''Maybe,''(,)]) #-}
+{-# ANN uncons (PermitConstructions [''Maybe,''(,),''Int]) #-}
 {-# NOINLINE uncons #-}
 uncons :: Int -> Int -> IO ()
 uncons streamLen = withStream streamLen go
@@ -163,6 +192,8 @@ uncons streamLen = withStream streamLen go
             Nothing -> return ()
             Just (_, t) -> go t
 
+{-# ANN init (PermitPatternMatches [''Maybe,''(,)]) #-}
+{-# ANN init (PermitConstructions [''Maybe,''Int,''(,)]) #-}
 {-# NOINLINE init #-}
 init :: Int -> Int -> IO ()
 init streamLen = withStream streamLen go
@@ -171,11 +202,16 @@ init streamLen = withStream streamLen go
         t <- StreamK.init s
         P.mapM_ StreamK.drain t
 
+{-# ANN tail_Iterated (PermitPatternMatches [''Maybe]) #-}
+{-# ANN tail_Iterated (PermitConstructions [''Maybe,''Int]) #-}
 {-# NOINLINE tail_Iterated #-}
 tail_Iterated :: Int -> Int -> IO ()
 tail_Iterated streamLen = withStream streamLen go
     where go s = StreamK.tail s >>= P.mapM_ go
 
+{-# ANN tail_Null_Iterated (PermitPatternMatches [''Bool,''Maybe]) #-}
+{-# ANN tail_Null_Iterated (PermitConstructions
+    [''Maybe, ''Int]) #-}
 {-# NOINLINE tail_Null_Iterated #-}
 tail_Null_Iterated :: Int -> Int -> IO ()
 tail_Null_Iterated streamLen = withStream streamLen go
@@ -184,6 +220,9 @@ tail_Null_Iterated streamLen = withStream streamLen go
         r <- StreamK.null s
         when (not r) $ StreamK.tail s >>= P.mapM_ go
 
+{-# ANN tail_Head_Iterated (PermitPatternMatches [''Maybe]) #-}
+{-# ANN tail_Head_Iterated (PermitConstructions
+    [''Maybe, ''Int]) #-}
 {-# NOINLINE tail_Head_Iterated #-}
 tail_Head_Iterated :: Int -> Int -> IO ()
 tail_Head_Iterated streamLen = withStream streamLen go
@@ -192,19 +231,26 @@ tail_Head_Iterated streamLen = withStream streamLen go
         h <- StreamK.head s
         when (isJust h) $ StreamK.tail s >>= P.mapM_ go
 
+{-# ANN toList (PermitConstructions [''[],''Int]) #-}
 {-# NOINLINE toList #-}
 toList :: Int -> Int -> IO [Int]
 toList streamLen = withStream streamLen StreamK.toList
 
+{-# ANN foldl' (PermitPatternMatches [''Int]) #-}
+{-# ANN foldl' (PermitConstructions [''Int]) #-}
 {-# NOINLINE foldl' #-}
 foldl' :: Int -> Int -> IO Int
 foldl' streamLen = withStream streamLen (StreamK.foldl' (+) 0)
 
+{-# ANN foldlM' (PermitPatternMatches [''Int]) #-}
+{-# ANN foldlM' (PermitConstructions [''Int]) #-}
 {-# NOINLINE foldlM' #-}
 foldlM' :: Int -> Int -> IO Int
 foldlM' streamLen =
     withStream streamLen (StreamK.foldlM' (\b a -> return (b + a)) (return 0))
 
+{-# ANN last (PermitPatternMatches [''Maybe]) #-}
+{-# ANN last (PermitConstructions [''Maybe,''Int]) #-}
 {-# NOINLINE last #-}
 last :: Int -> Int -> IO (Maybe Int)
 last streamLen = withStream streamLen StreamK.last
@@ -320,134 +366,224 @@ intersperse_Pure bound n streamLen =
 -- Composed transformation wrappers
 -------------------------------------------------------------------------------
 
+{-# ANN scanl'_x1 (PermitPatternMatches [''State,''Int]) #-}
+{-# ANN scanl'_x1 (PermitConstructions [''State,''Int]) #-}
 {-# NOINLINE scanl'_x1 #-}
 scanl'_x1 :: Int -> Int -> IO ()
 scanl'_x1 streamLen = scanl' 1 streamLen
 
+{-# ANN scanl'_x4 (PermitPatternMatches [''State,''Int]) #-}
+{-# ANN scanl'_x4 (PermitConstructions [''State,''Int]) #-}
 {-# NOINLINE scanl'_x4 #-}
 scanl'_x4 :: Int -> Int -> IO ()
 scanl'_x4 streamLen = scanl' 4 streamLen
 
+{-# ANN map_x1 (PermitPatternMatches [''Int,''State]) #-}
+{-# ANN map_x1 (PermitConstructions [''State,''Int]) #-}
 {-# NOINLINE map_x1 #-}
 map_x1 :: Int -> Int -> IO ()
 map_x1 streamLen = map 1 streamLen
 
+{-# ANN map_x4 (PermitPatternMatches [''Int,''State]) #-}
+{-# ANN map_x4 (PermitConstructions [''State,''Int]) #-}
 {-# NOINLINE map_x4 #-}
 map_x4 :: Int -> Int -> IO ()
 map_x4 streamLen = map 4 streamLen
 
+{-# ANN fmap_x1 (PermitPatternMatches [''Int,''State]) #-}
+{-# ANN fmap_x1 (PermitConstructions [''Int,''State]) #-}
 {-# NOINLINE fmap_x1 #-}
 fmap_x1 :: Int -> Int -> IO ()
 fmap_x1 streamLen = fmapN 1 streamLen
 
+{-# ANN fmap_x4 (PermitPatternMatches [''Int,''State]) #-}
+{-# ANN fmap_x4 (PermitConstructions [''Int,''State]) #-}
 {-# NOINLINE fmap_x4 #-}
 fmap_x4 :: Int -> Int -> IO ()
 fmap_x4 streamLen = fmapN 4 streamLen
 
+{-# ANN mapMWith_x1 (PermitPatternMatches [''State]) #-}
+{-# ANN mapMWith_x1 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE mapMWith_x1 #-}
 mapMWith_x1 :: Int -> Int -> IO ()
 mapMWith_x1 streamLen = mapMWith 1 streamLen
 
+{-# ANN mapMWith_x4 (PermitPatternMatches [''State]) #-}
+{-# ANN mapMWith_x4 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE mapMWith_x4 #-}
 mapMWith_x4 :: Int -> Int -> IO ()
 mapMWith_x4 streamLen = mapMWith 4 streamLen
 
+{-# ANN mapMSerial_x1 (PermitPatternMatches [''State]) #-}
+{-# ANN mapMSerial_x1 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE mapMSerial_x1 #-}
 mapMSerial_x1 :: Int -> Int -> IO ()
 mapMSerial_x1 streamLen = mapMSerial 1 streamLen
 
+{-# ANN mapMSerial_x4 (PermitPatternMatches [''State]) #-}
+{-# ANN mapMSerial_x4 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE mapMSerial_x4 #-}
 mapMSerial_x4 :: Int -> Int -> IO ()
 mapMSerial_x4 streamLen = mapMSerial 4 streamLen
 
+{-# ANN filter_Even_x1 (PermitPatternMatches [''State,''Int]) #-}
+{-# ANN filter_Even_x1 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE filter_Even_x1 #-}
 filter_Even_x1 :: Int -> Int -> IO ()
 filter_Even_x1 streamLen = filter_Even 1 streamLen
 
+{-# ANN filter_Even_x4 (PermitPatternMatches [''State,''Int]) #-}
+{-# ANN filter_Even_x4 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE filter_Even_x4 #-}
 filter_Even_x4 :: Int -> Int -> IO ()
 filter_Even_x4 streamLen = filter_Even 4 streamLen
 
+{-# ANN filter_AllOut_x1 (PermitPatternMatches [''State,''Int]) #-}
+{-# ANN filter_AllOut_x1 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE filter_AllOut_x1 #-}
 filter_AllOut_x1 :: Int -> Int -> IO ()
 filter_AllOut_x1 streamLen = filter_AllOut 1 streamLen
 
+{-# ANN filter_AllOut_x4 (PermitPatternMatches [''State,''Int]) #-}
+{-# ANN filter_AllOut_x4 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE filter_AllOut_x4 #-}
 filter_AllOut_x4 :: Int -> Int -> IO ()
 filter_AllOut_x4 streamLen = filter_AllOut 4 streamLen
 
+{-# ANN filter_AllIn_x1 (PermitPatternMatches [''State,''Int]) #-}
+{-# ANN filter_AllIn_x1 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE filter_AllIn_x1 #-}
 filter_AllIn_x1 :: Int -> Int -> IO ()
 filter_AllIn_x1 streamLen = filter_AllIn 1 streamLen
 
+{-# ANN filter_AllIn_x4 (PermitPatternMatches [''State,''Int]) #-}
+{-# ANN filter_AllIn_x4 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE filter_AllIn_x4 #-}
 filter_AllIn_x4 :: Int -> Int -> IO ()
 filter_AllIn_x4 streamLen = filter_AllIn 4 streamLen
 
+{-# ANN take_All_x1 (PermitPatternMatches [''State]) #-}
+{-# ANN take_All_x1 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE take_All_x1 #-}
 take_All_x1 :: Int -> Int -> IO ()
 take_All_x1 streamLen = take_All 1 streamLen
 
+{-# ANN take_All_x4 (PermitPatternMatches [''State]) #-}
+{-# ANN take_All_x4 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE take_All_x4 #-}
 take_All_x4 :: Int -> Int -> IO ()
 take_All_x4 streamLen = take_All 4 streamLen
 
+{-# ANN takeWhile_True_x1 (PermitPatternMatches [''Int,''State]) #-}
+{-# ANN takeWhile_True_x1 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE takeWhile_True_x1 #-}
 takeWhile_True_x1 :: Int -> Int -> IO ()
 takeWhile_True_x1 streamLen = takeWhile_True 1 streamLen
 
+{-# ANN takeWhile_True_x4 (PermitPatternMatches [''State,''Int]) #-}
+{-# ANN takeWhile_True_x4 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE takeWhile_True_x4 #-}
 takeWhile_True_x4 :: Int -> Int -> IO ()
 takeWhile_True_x4 streamLen = takeWhile_True 4 streamLen
 
+{-# ANN drop_One_x1 (PermitPatternMatches [''State]) #-}
+{-# ANN drop_One_x1 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE drop_One_x1 #-}
 drop_One_x1 :: Int -> Int -> IO ()
 drop_One_x1 streamLen = drop_One 1 streamLen
 
+{-# ANN drop_One_x4 (PermitPatternMatches [''State]) #-}
+{-# ANN drop_One_x4 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE drop_One_x4 #-}
 drop_One_x4 :: Int -> Int -> IO ()
 drop_One_x4 streamLen = drop_One 4 streamLen
 
+{-# ANN drop_All_x1 (PermitPatternMatches [''State]) #-}
+{-# ANN drop_All_x1 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE drop_All_x1 #-}
 drop_All_x1 :: Int -> Int -> IO ()
 drop_All_x1 streamLen = drop_All 1 streamLen
 
+{-# ANN drop_All_x4 (PermitPatternMatches [''State]) #-}
+{-# ANN drop_All_x4 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE drop_All_x4 #-}
 drop_All_x4 :: Int -> Int -> IO ()
 drop_All_x4 streamLen = drop_All 4 streamLen
 
+{-# ANN dropWhile_True_x1 (PermitPatternMatches [''State,''Int]) #-}
+{-# ANN dropWhile_True_x1 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE dropWhile_True_x1 #-}
 dropWhile_True_x1 :: Int -> Int -> IO ()
 dropWhile_True_x1 streamLen = dropWhile_True 1 streamLen
 
+{-# ANN dropWhile_True_x4 (PermitPatternMatches [''State,''Int]) #-}
+{-# ANN dropWhile_True_x4 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE dropWhile_True_x4 #-}
 dropWhile_True_x4 :: Int -> Int -> IO ()
 dropWhile_True_x4 streamLen = dropWhile_True 4 streamLen
 
+{-# ANN dropWhile_False_x1 (PermitPatternMatches [''State,''Int]) #-}
+{-# ANN dropWhile_False_x1 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE dropWhile_False_x1 #-}
 dropWhile_False_x1 :: Int -> Int -> IO ()
 dropWhile_False_x1 streamLen = dropWhile_False 1 streamLen
 
+{-# ANN dropWhile_False_x4 (PermitPatternMatches [''State,''Int]) #-}
+{-# ANN dropWhile_False_x4 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE dropWhile_False_x4 #-}
 dropWhile_False_x4 :: Int -> Int -> IO ()
 dropWhile_False_x4 streamLen = dropWhile_False 4 streamLen
 
+{-# ANN foldrS_x1 (PermitConstructions [''Int]) #-}
 {-# NOINLINE foldrS_x1 #-}
 foldrS_x1 :: Int -> Int -> IO ()
 foldrS_x1 streamLen = foldrS 1 streamLen
 
+{-# ANN foldlS_x1 (PermitPatternMatches [''State]) #-}
+{-# ANN foldlS_x1 (PermitConstructions [''State,''Int]) #-}
 {-# NOINLINE foldlS_x1 #-}
 foldlS_x1 :: Int -> Int -> IO ()
 foldlS_x1 streamLen = foldlS 1 streamLen
 
+{-# ANN intersperse_x1 (PermitPatternMatches [''State]) #-}
+{-# ANN intersperse_x1 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE intersperse_x1 #-}
 intersperse_x1 :: Int -> Int -> Int -> IO ()
 intersperse_x1 bound streamLen = intersperse bound 1 streamLen
 
+{-# ANN intersperse_x4 (PermitPatternMatches [''State]) #-}
+{-# ANN intersperse_x4 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE intersperse_x4 #-}
 intersperse_x4 :: Int -> Int -> Int -> IO ()
 intersperse_x4 bound streamLen = intersperse bound 4 streamLen
 
+{-# ANN intersperse_Pure_x1 (PermitPatternMatches [''State]) #-}
+{-# ANN intersperse_Pure_x1 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE intersperse_Pure_x1 #-}
 intersperse_Pure_x1 :: Int -> Int -> Int -> IO ()
 intersperse_Pure_x1 bound streamLen = intersperse_Pure bound 1 streamLen
@@ -466,6 +602,9 @@ iterateSource iterStreamLen g i n = f i (sourceUnfoldrM iterStreamLen n)
         f x m = g (f (x P.- 1) m)
 
 -- this is quadratic
+{-# ANN scanl'_Iterated (PermitPatternMatches [''State,''Int]) #-}
+{-# ANN scanl'_Iterated (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE scanl'_Iterated #-}
 scanl'_Iterated :: Int -> Int -> Int -> IO ()
 scanl'_Iterated iterStreamLen maxIters =
@@ -474,6 +613,9 @@ scanl'_Iterated iterStreamLen maxIters =
             iterStreamLen (StreamK.scanl' (+) 0) (maxIters `div` 10)
 
 -- this is quadratic
+{-# ANN dropWhile_False_Iterated (PermitPatternMatches [''State,''Int]) #-}
+{-# ANN dropWhile_False_Iterated (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE dropWhile_False_Iterated #-}
 dropWhile_False_Iterated :: Int -> Int -> Int -> Int -> IO ()
 dropWhile_False_Iterated streamLen iterStreamLen maxIters =
@@ -483,6 +625,9 @@ dropWhile_False_Iterated streamLen iterStreamLen maxIters =
             (StreamK.dropWhile (> streamLen))
             (maxIters `div` 10)
 
+{-# ANN mapMWith_Iterated (PermitPatternMatches [''State]) #-}
+{-# ANN mapMWith_Iterated (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE mapMWith_Iterated #-}
 mapMWith_Iterated :: Int -> Int -> Int -> IO ()
 mapMWith_Iterated iterStreamLen maxIters =
@@ -490,21 +635,33 @@ mapMWith_Iterated iterStreamLen maxIters =
         $ iterateSource
             iterStreamLen (StreamK.mapMWith StreamK.consM return) maxIters
 
+{-# ANN filter_Even_Iterated (PermitPatternMatches [''State,''Int]) #-}
+{-# ANN filter_Even_Iterated (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE filter_Even_Iterated #-}
 filter_Even_Iterated :: Int -> Int -> Int -> IO ()
 filter_Even_Iterated iterStreamLen maxIters =
     withDrain $ iterateSource iterStreamLen (StreamK.filter even) maxIters
 
+{-# ANN take_All_Iterated (PermitPatternMatches [''State]) #-}
+{-# ANN take_All_Iterated (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE take_All_Iterated #-}
 take_All_Iterated :: Int -> Int -> Int -> Int -> IO ()
 take_All_Iterated streamLen iterStreamLen maxIters =
     withDrain $ iterateSource iterStreamLen (StreamK.take streamLen) maxIters
 
+{-# ANN drop_One_Iterated (PermitPatternMatches [''State]) #-}
+{-# ANN drop_One_Iterated (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE drop_One_Iterated #-}
 drop_One_Iterated :: Int -> Int -> Int -> IO ()
 drop_One_Iterated iterStreamLen maxIters =
     withDrain $ iterateSource iterStreamLen (StreamK.drop 1) maxIters
 
+{-# ANN dropWhile_True_Iterated (PermitPatternMatches [''State,''Int]) #-}
+{-# ANN dropWhile_True_Iterated (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE dropWhile_True_Iterated #-}
 dropWhile_True_Iterated :: Int -> Int -> Int -> Int -> IO ()
 dropWhile_True_Iterated streamLen iterStreamLen maxIters =
@@ -516,12 +673,18 @@ dropWhile_True_Iterated streamLen iterStreamLen maxIters =
 -- Zipping
 -------------------------------------------------------------------------------
 
+{-# ANN zipWith (PermitPatternMatches [''State,''Int]) #-}
+{-# ANN zipWith (PermitConstructions
+    [''State, ''(,), ''Int]) #-}
 {-# NOINLINE zipWith #-}
 zipWith :: Int -> Int -> IO ()
 zipWith streamLen = withDrain $ \n ->
     let src = sourceUnfoldrM streamLen n
     in StreamK.zipWith (,) src src
 
+{-# ANN zipWithM (PermitPatternMatches [''State,''Int]) #-}
+{-# ANN zipWithM (PermitConstructions
+    [''State, ''(,), ''Int]) #-}
 {-# NOINLINE zipWithM #-}
 zipWithM :: Int -> Int -> IO ()
 zipWithM streamLen = withDrain $ \n ->
@@ -540,6 +703,9 @@ sortByK f = StreamK.mergeMapWith (StreamK.mergeBy f) StreamK.fromPure
 sortBy :: (Int -> Int -> Ordering) -> Int -> Int -> IO ()
 sortBy cmp streamLen = withDrain $ sortByK cmp . sourceUnfoldrM streamLen
 
+{-# ANN sortBy_Randomized (PermitPatternMatches [''Int,''State]) #-}
+{-# ANN sortBy_Randomized (PermitConstructions
+    [''Int, ''State]) #-}
 {-# NOINLINE sortBy_Randomized #-}
 sortBy_Randomized :: Int -> Int -> IO ()
 sortBy_Randomized streamLen =
@@ -552,6 +718,8 @@ sortBy_Randomized streamLen =
 -- Joining
 -------------------------------------------------------------------------------
 
+{-# ANN interleave (PermitPatternMatches [''Int]) #-}
+{-# ANN interleave (PermitConstructions [''Int]) #-}
 {-# NOINLINE interleave #-}
 interleave :: Int -> Int -> IO ()
 interleave value =
@@ -668,76 +836,146 @@ mergeByM = mergeWithM StreamK.mergeByM
 -- Join and merge wrappers
 -------------------------------------------------------------------------------
 
+{-# ANN concatMapWith_Append (PermitPatternMatches [''Int,''State]) #-}
+{-# ANN concatMapWith_Append (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE concatMapWith_Append #-}
 concatMapWith_Append :: Int -> Int -> Int -> IO ()
 concatMapWith_Append = concatMapWith StreamK.append
 
+{-# ANN concatMapWith_Interleave (PermitPatternMatches [''Int,''State]) #-}
+{-# ANN concatMapWith_Interleave (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE concatMapWith_Interleave #-}
 concatMapWith_Interleave :: Int -> Int -> Int -> IO ()
 concatMapWith_Interleave = concatMapWith StreamK.interleave
 
+{-# ANN concatMapWith_D_Interleave (PermitPatternMatches
+    [''Stream, ''Producer.InterleaveState, ''Step, ''Int, ''State]) #-}
+{-# ANN concatMapWith_D_Interleave (PermitConstructions
+    [ ''Step, ''Producer.InterleaveState, ''Stream, ''State
+    , ''Int
+    ]) #-}
 {-# NOINLINE concatMapWith_D_Interleave #-}
 concatMapWith_D_Interleave :: Int -> Int -> Int -> IO ()
 concatMapWith_D_Interleave = concatMapWithD Stream.interleave
 
+{-# ANN concatMapWith_D_RoundRobin (PermitPatternMatches
+    [''Stream, ''Stream.InterleaveState, ''Step, ''Int, ''State]) #-}
+{-# ANN concatMapWith_D_RoundRobin (PermitConstructions
+    [ ''Step, ''Stream.InterleaveState, ''Stream, ''State
+    , ''Int
+    ]) #-}
 {-# NOINLINE concatMapWith_D_RoundRobin #-}
 concatMapWith_D_RoundRobin :: Int -> Int -> Int -> IO ()
 concatMapWith_D_RoundRobin = concatMapWithD Stream.roundRobin
 
+{-# ANN mergeMapWith_Interleave (PermitPatternMatches [''Int,''State]) #-}
+{-# ANN mergeMapWith_Interleave (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE mergeMapWith_Interleave #-}
 mergeMapWith_Interleave :: Int -> Int -> Int -> IO ()
 mergeMapWith_Interleave = mergeMapWith StreamK.interleave
 
+{-# ANN mergeMapWith_MergeBy_Compare (PermitPatternMatches [''State,''Int]) #-}
+{-# ANN mergeMapWith_MergeBy_Compare (PermitConstructions
+    [''Int, ''State]) #-}
 {-# NOINLINE mergeMapWith_MergeBy_Compare #-}
 mergeMapWith_MergeBy_Compare :: Int -> Int -> Int -> IO ()
 mergeMapWith_MergeBy_Compare = mergeMapWith (StreamK.mergeBy compare)
 
+{-# ANN mergeMapWith_MergeBy_FlipCompare (PermitPatternMatches
+    [''State, ''Int]) #-}
+{-# ANN mergeMapWith_MergeBy_FlipCompare (PermitConstructions
+    [''Int, ''State]) #-}
 {-# NOINLINE mergeMapWith_MergeBy_FlipCompare #-}
 mergeMapWith_MergeBy_FlipCompare :: Int -> Int -> Int -> IO ()
 mergeMapWith_MergeBy_FlipCompare =
     mergeMapWith (StreamK.mergeBy (flip compare))
 
+{-# ANN mergeMapWith_ZipWith (PermitPatternMatches [''State,''Int]) #-}
+{-# ANN mergeMapWith_ZipWith (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE mergeMapWith_ZipWith #-}
 mergeMapWith_ZipWith :: Int -> Int -> Int -> IO ()
 mergeMapWith_ZipWith = mergeMapWith (StreamK.zipWith (+))
 
+{-# ANN mergeMapWith_D_Interleave (PermitPatternMatches
+    [''Stream, ''Producer.InterleaveState, ''Step, ''State, ''Int]) #-}
+{-# ANN mergeMapWith_D_Interleave (PermitConstructions
+    [ ''Step, ''Producer.InterleaveState, ''Stream, ''State
+    , ''Int
+    ]) #-}
 {-# NOINLINE mergeMapWith_D_Interleave #-}
 mergeMapWith_D_Interleave :: Int -> Int -> Int -> IO ()
 mergeMapWith_D_Interleave = mergeMapWithD Stream.interleave
 
+{-# ANN mergeMapWith_D_RoundRobin (PermitPatternMatches
+    [''Stream, ''Stream.InterleaveState, ''Step, ''State, ''Int]) #-}
+{-# ANN mergeMapWith_D_RoundRobin (PermitConstructions
+    [ ''Step, ''Stream.InterleaveState, ''Stream, ''State
+    , ''Int
+    ]) #-}
 {-# NOINLINE mergeMapWith_D_RoundRobin #-}
 mergeMapWith_D_RoundRobin :: Int -> Int -> Int -> IO ()
 mergeMapWith_D_RoundRobin = mergeMapWithD Stream.roundRobin
 
+{-# ANN mergeMapWith_D_MergeBy_Compare (PermitPatternMatches
+    [''(,,,), ''Maybe, ''(), ''Int, ''Step, ''Stream, ''State]) #-}
+{-# ANN mergeMapWith_D_MergeBy_Compare (PermitConstructions
+    [''(,,,), ''Maybe, ''Step, ''Stream, ''State, ''Int]) #-}
 {-# NOINLINE mergeMapWith_D_MergeBy_Compare #-}
 mergeMapWith_D_MergeBy_Compare :: Int -> Int -> Int -> IO ()
 mergeMapWith_D_MergeBy_Compare = mergeMapWithD (Stream.mergeBy compare)
 
+{-# ANN mergeMapWith_D_MergeBy_FlipCompare (PermitPatternMatches
+    [''(,,,), ''Maybe, ''(), ''Int, ''Step, ''Stream, ''State]) #-}
+{-# ANN mergeMapWith_D_MergeBy_FlipCompare (PermitConstructions
+    [''(,,,), ''Maybe, ''Step, ''Stream, ''State, ''Int]) #-}
 {-# NOINLINE mergeMapWith_D_MergeBy_FlipCompare #-}
 mergeMapWith_D_MergeBy_FlipCompare :: Int -> Int -> Int -> IO ()
 mergeMapWith_D_MergeBy_FlipCompare =
     mergeMapWithD (Stream.mergeBy (flip compare))
 
+{-# ANN mergeBy_Compare (PermitPatternMatches [''Int]) #-}
+{-# ANN mergeBy_Compare (PermitConstructions
+    [''Int]) #-}
 {-# NOINLINE mergeBy_Compare #-}
 mergeBy_Compare :: Int -> Int -> IO ()
 mergeBy_Compare = mergeBy compare
 
+{-# ANN mergeBy_FlipCompare (PermitPatternMatches [''Int]) #-}
+{-# ANN mergeBy_FlipCompare (PermitConstructions
+    [''Int]) #-}
 {-# NOINLINE mergeBy_FlipCompare #-}
 mergeBy_FlipCompare :: Int -> Int -> IO ()
 mergeBy_FlipCompare = mergeBy (flip compare)
 
+{-# ANN mergeByM_Compare (PermitPatternMatches [''State,''Ordering,''Int]) #-}
+{-# ANN mergeByM_Compare (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE mergeByM_Compare #-}
 mergeByM_Compare :: Int -> Int -> IO ()
 mergeByM_Compare = mergeByM compare
 
+{-# ANN mergeByM_FlipCompare (PermitPatternMatches
+    [''State, ''Ordering, ''Int]) #-}
+{-# ANN mergeByM_FlipCompare (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE mergeByM_FlipCompare #-}
 mergeByM_FlipCompare :: Int -> Int -> IO ()
 mergeByM_FlipCompare = mergeByM (flip compare)
 
+{-# ANN sortBy_Compare (PermitPatternMatches [''State,''Ordering,''Int]) #-}
+{-# ANN sortBy_Compare (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE sortBy_Compare #-}
 sortBy_Compare :: Int -> Int -> IO ()
 sortBy_Compare = sortBy compare
 
+{-# ANN sortBy_FlipCompare (PermitPatternMatches [''State,''Ordering,''Int]) #-}
+{-# ANN sortBy_FlipCompare (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE sortBy_FlipCompare #-}
 sortBy_FlipCompare :: Int -> Int -> IO ()
 sortBy_FlipCompare = sortBy (flip compare)
@@ -812,122 +1050,212 @@ filter_map n streamLen =
     withStream streamLen
         (composeN n (StreamK.map (subtract 1) . StreamK.filter (<= streamLen)))
 
+{-# ANN scanl'_map_x1 (PermitPatternMatches [''Int,''State]) #-}
+{-# ANN scanl'_map_x1 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE scanl'_map_x1 #-}
 scanl'_map_x1 :: Int -> Int -> IO ()
 scanl'_map_x1 streamLen = scanl'_map 1 streamLen
 
+{-# ANN scanl'_map_x2 (PermitPatternMatches [''Int,''State]) #-}
+{-# ANN scanl'_map_x2 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE scanl'_map_x2 #-}
 scanl'_map_x2 :: Int -> Int -> IO ()
 scanl'_map_x2 streamLen = scanl'_map 2 streamLen
 
+{-# ANN scanl'_map_x4 (PermitPatternMatches [''Int,''State]) #-}
+{-# ANN scanl'_map_x4 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE scanl'_map_x4 #-}
 scanl'_map_x4 :: Int -> Int -> IO ()
 scanl'_map_x4 streamLen = scanl'_map 4 streamLen
 
+{-# ANN drop_map_x1 (PermitPatternMatches [''Int,''State]) #-}
+{-# ANN drop_map_x1 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE drop_map_x1 #-}
 drop_map_x1 :: Int -> Int -> IO ()
 drop_map_x1 streamLen = drop_map 1 streamLen
 
+{-# ANN drop_map_x2 (PermitPatternMatches [''Int,''State]) #-}
+{-# ANN drop_map_x2 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE drop_map_x2 #-}
 drop_map_x2 :: Int -> Int -> IO ()
 drop_map_x2 streamLen = drop_map 2 streamLen
 
+{-# ANN drop_map_x4 (PermitPatternMatches [''Int,''State]) #-}
+{-# ANN drop_map_x4 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE drop_map_x4 #-}
 drop_map_x4 :: Int -> Int -> IO ()
 drop_map_x4 streamLen = drop_map 4 streamLen
 
+{-# ANN drop_scanl'_x1 (PermitPatternMatches [''State,''Int]) #-}
+{-# ANN drop_scanl'_x1 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE drop_scanl'_x1 #-}
 drop_scanl'_x1 :: Int -> Int -> IO ()
 drop_scanl'_x1 streamLen = drop_scanl' 1 streamLen
 
+{-# ANN drop_scanl'_x2 (PermitPatternMatches [''State,''Int]) #-}
+{-# ANN drop_scanl'_x2 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE drop_scanl'_x2 #-}
 drop_scanl'_x2 :: Int -> Int -> IO ()
 drop_scanl'_x2 streamLen = drop_scanl' 2 streamLen
 
+{-# ANN drop_scanl'_x4 (PermitPatternMatches [''State,''Int]) #-}
+{-# ANN drop_scanl'_x4 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE drop_scanl'_x4 #-}
 drop_scanl'_x4 :: Int -> Int -> IO ()
 drop_scanl'_x4 streamLen = drop_scanl' 4 streamLen
 
+{-# ANN take_drop_x1 (PermitPatternMatches [''State]) #-}
+{-# ANN take_drop_x1 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE take_drop_x1 #-}
 take_drop_x1 :: Int -> Int -> IO ()
 take_drop_x1 streamLen = take_drop 1 streamLen
 
+{-# ANN take_drop_x2 (PermitPatternMatches [''State]) #-}
+{-# ANN take_drop_x2 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE take_drop_x2 #-}
 take_drop_x2 :: Int -> Int -> IO ()
 take_drop_x2 streamLen = take_drop 2 streamLen
 
+{-# ANN take_drop_x4 (PermitPatternMatches [''State]) #-}
+{-# ANN take_drop_x4 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE take_drop_x4 #-}
 take_drop_x4 :: Int -> Int -> IO ()
 take_drop_x4 streamLen = take_drop 4 streamLen
 
+{-# ANN take_scanl'_x1 (PermitPatternMatches [''State,''Int]) #-}
+{-# ANN take_scanl'_x1 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE take_scanl'_x1 #-}
 take_scanl'_x1 :: Int -> Int -> IO ()
 take_scanl'_x1 streamLen = take_scanl' 1 streamLen
 
+{-# ANN take_scanl'_x2 (PermitPatternMatches [''State,''Int]) #-}
+{-# ANN take_scanl'_x2 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE take_scanl'_x2 #-}
 take_scanl'_x2 :: Int -> Int -> IO ()
 take_scanl'_x2 streamLen = take_scanl' 2 streamLen
 
+{-# ANN take_scanl'_x4 (PermitPatternMatches [''State,''Int]) #-}
+{-# ANN take_scanl'_x4 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE take_scanl'_x4 #-}
 take_scanl'_x4 :: Int -> Int -> IO ()
 take_scanl'_x4 streamLen = take_scanl' 4 streamLen
 
+{-# ANN take_map_x1 (PermitPatternMatches [''Int,''State]) #-}
+{-# ANN take_map_x1 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE take_map_x1 #-}
 take_map_x1 :: Int -> Int -> IO ()
 take_map_x1 streamLen = take_map 1 streamLen
 
+{-# ANN take_map_x2 (PermitPatternMatches [''Int,''State]) #-}
+{-# ANN take_map_x2 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE take_map_x2 #-}
 take_map_x2 :: Int -> Int -> IO ()
 take_map_x2 streamLen = take_map 2 streamLen
 
+{-# ANN take_map_x4 (PermitPatternMatches [''Int,''State]) #-}
+{-# ANN take_map_x4 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE take_map_x4 #-}
 take_map_x4 :: Int -> Int -> IO ()
 take_map_x4 streamLen = take_map 4 streamLen
 
+{-# ANN filter_drop_x1 (PermitPatternMatches [''State,''Int]) #-}
+{-# ANN filter_drop_x1 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE filter_drop_x1 #-}
 filter_drop_x1 :: Int -> Int -> IO ()
 filter_drop_x1 streamLen = filter_drop 1 streamLen
 
+{-# ANN filter_drop_x2 (PermitPatternMatches [''State,''Int]) #-}
+{-# ANN filter_drop_x2 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE filter_drop_x2 #-}
 filter_drop_x2 :: Int -> Int -> IO ()
 filter_drop_x2 streamLen = filter_drop 2 streamLen
 
+{-# ANN filter_drop_x4 (PermitPatternMatches [''State,''Int]) #-}
+{-# ANN filter_drop_x4 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE filter_drop_x4 #-}
 filter_drop_x4 :: Int -> Int -> IO ()
 filter_drop_x4 streamLen = filter_drop 4 streamLen
 
+{-# ANN filter_take_x1 (PermitPatternMatches [''State,''Int]) #-}
+{-# ANN filter_take_x1 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE filter_take_x1 #-}
 filter_take_x1 :: Int -> Int -> IO ()
 filter_take_x1 streamLen = filter_take 1 streamLen
 
+{-# ANN filter_take_x2 (PermitPatternMatches [''State,''Int]) #-}
+{-# ANN filter_take_x2 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE filter_take_x2 #-}
 filter_take_x2 :: Int -> Int -> IO ()
 filter_take_x2 streamLen = filter_take 2 streamLen
 
+{-# ANN filter_take_x4 (PermitPatternMatches [''State,''Int]) #-}
+{-# ANN filter_take_x4 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE filter_take_x4 #-}
 filter_take_x4 :: Int -> Int -> IO ()
 filter_take_x4 streamLen = filter_take 4 streamLen
 
+{-# ANN filter_scanl'_x1 (PermitPatternMatches [''State,''Int]) #-}
+{-# ANN filter_scanl'_x1 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE filter_scanl'_x1 #-}
 filter_scanl'_x1 :: Int -> Int -> IO ()
 filter_scanl'_x1 streamLen = filter_scanl' 1 streamLen
 
+{-# ANN filter_scanl'_x2 (PermitPatternMatches [''State,''Int]) #-}
+{-# ANN filter_scanl'_x2 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE filter_scanl'_x2 #-}
 filter_scanl'_x2 :: Int -> Int -> IO ()
 filter_scanl'_x2 streamLen = filter_scanl' 2 streamLen
 
+{-# ANN filter_scanl'_x4 (PermitPatternMatches [''State,''Int]) #-}
+{-# ANN filter_scanl'_x4 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE filter_scanl'_x4 #-}
 filter_scanl'_x4 :: Int -> Int -> IO ()
 filter_scanl'_x4 streamLen = filter_scanl' 4 streamLen
 
+{-# ANN filter_map_x1 (PermitPatternMatches [''Int,''State]) #-}
+{-# ANN filter_map_x1 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE filter_map_x1 #-}
 filter_map_x1 :: Int -> Int -> IO ()
 filter_map_x1 streamLen = filter_map 1 streamLen
 
+{-# ANN filter_map_x2 (PermitPatternMatches [''Int,''State]) #-}
+{-# ANN filter_map_x2 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE filter_map_x2 #-}
 filter_map_x2 :: Int -> Int -> IO ()
 filter_map_x2 streamLen = filter_map 2 streamLen
 
+{-# ANN filter_map_x4 (PermitPatternMatches [''Int,''State]) #-}
+{-# ANN filter_map_x4 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE filter_map_x4 #-}
 filter_map_x4 :: Int -> Int -> IO ()
 filter_map_x4 streamLen = filter_map 4 streamLen
@@ -938,6 +1266,8 @@ filter_map_x4 streamLen = filter_map 4 streamLen
 
 -- concatMap unfoldrMWith/unfoldrMWith
 
+{-# ANN concatMap (PermitPatternMatches [''Int,''State]) #-}
+{-# ANN concatMap (PermitConstructions [''State,''Int]) #-}
 {-# NOINLINE concatMap #-}
 concatMap :: Int -> Int -> Int -> IO ()
 concatMap outer inner =
@@ -952,6 +1282,9 @@ inspect $ hasNoTypeClasses 'concatMap
 
 -- concatMap unfoldr/unfoldr
 
+{-# ANN concatMap_Pure (PermitPatternMatches [''Int,''State]) #-}
+{-# ANN concatMap_Pure (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE concatMap_Pure #-}
 concatMap_Pure :: Int -> Int -> Int -> IO ()
 concatMap_Pure outer inner =
@@ -966,6 +1299,9 @@ inspect $ hasNoTypeClasses 'concatMap_Pure
 
 -- concatMap replicate/unfoldrMWith
 
+{-# ANN concatMap_Replicate (PermitPatternMatches [''State]) #-}
+{-# ANN concatMap_Replicate (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE concatMap_Replicate #-}
 concatMap_Replicate :: Int -> Int -> Int -> IO ()
 concatMap_Replicate outer inner =
@@ -984,6 +1320,9 @@ sourceConcatMapId :: Monad m
 sourceConcatMapId val n =
     StreamK.fromFoldable $ P.fmap (StreamK.fromEffect . return) [n..n+val]
 
+{-# ANN concatMapWith_Streams (PermitPatternMatches [''State]) #-}
+{-# ANN concatMapWith_Streams (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE concatMapWith_Streams #-}
 concatMapWith_Streams :: Int -> Int -> IO ()
 concatMapWith_Streams streamLen =
@@ -1021,36 +1360,54 @@ instance Monad m => Monad (StreamK.StreamK m) where
     {-# INLINE (>>=) #-}
     (>>=) = flip StreamK.concatMap
 
+{-# ANN ap_ApplicativeInstance_x2 (PermitPatternMatches [''State,''Int]) #-}
+{-# ANN ap_ApplicativeInstance_x2 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE ap_ApplicativeInstance_x2 #-}
 ap_ApplicativeInstance_x2 :: Int -> Int -> IO ()
 ap_ApplicativeInstance_x2 streamLen = withDrain $ \n ->
     let s = sourceUnfoldrM streamLen n
     in (+) <$> s <*> s
 
+{-# ANN ap_ApplicativeInstance_Pure_x2 (PermitPatternMatches [''State]) #-}
+{-# ANN ap_ApplicativeInstance_Pure_x2 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE ap_ApplicativeInstance_Pure_x2 #-}
 ap_ApplicativeInstance_Pure_x2 :: Int -> Int -> IO ()
 ap_ApplicativeInstance_Pure_x2 streamLen = withDrain $ \n ->
     let s = sourceUnfoldr streamLen n
     in (+) <$> s <*> s
 
+{-# ANN bind_MonadInstance_x2 (PermitPatternMatches [''Int,''State]) #-}
+{-# ANN bind_MonadInstance_x2 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE bind_MonadInstance_x2 #-}
 bind_MonadInstance_x2 :: Int -> Int -> IO ()
 bind_MonadInstance_x2 streamLen = withDrain $ \n ->
     let s = sourceUnfoldrM streamLen n
     in do { x <- s; y <- s; return $ x + y }
 
+{-# ANN bind_MonadInstance_Pure_x2 (PermitPatternMatches [''State]) #-}
+{-# ANN bind_MonadInstance_Pure_x2 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE bind_MonadInstance_Pure_x2 #-}
 bind_MonadInstance_Pure_x2 :: Int -> Int -> IO ()
 bind_MonadInstance_Pure_x2 streamLen = withDrain $ \n ->
     let s = sourceUnfoldr streamLen n
     in do { x <- s; y <- s; return $ x + y }
 
+{-# ANN concatFor_x1 (PermitPatternMatches [''State,''Int]) #-}
+{-# ANN concatFor_x1 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE concatFor_x1 #-}
 concatFor_x1 :: Int -> Int -> IO ()
 concatFor_x1 streamLen = withDrain $ \n ->
     let s = sourceUnfoldrM streamLen n
     in StreamK.concatFor s $ \x -> StreamK.fromPure $ x + 1
 
+{-# ANN concatFor_x2 (PermitPatternMatches [''Int,''State]) #-}
+{-# ANN concatFor_x2 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE concatFor_x2 #-}
 concatFor_x2 :: Int -> Int -> IO ()
 concatFor_x2 streamLen = withDrain $ \n ->
@@ -1059,6 +1416,9 @@ concatFor_x2 streamLen = withDrain $ \n ->
         StreamK.concatFor s $ \y ->
             StreamK.fromPure $ x + y
 
+{-# ANN concatForM_x2 (PermitPatternMatches [''Int,''State]) #-}
+{-# ANN concatForM_x2 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE concatForM_x2 #-}
 concatForM_x2 :: Int -> Int -> IO ()
 concatForM_x2 streamLen = withDrain $ \n ->
@@ -1067,18 +1427,27 @@ concatForM_x2 streamLen = withDrain $ \n ->
         pure $ StreamK.concatForM s $ \y ->
             pure $ StreamK.fromPure $ x + y
 
+{-# ANN bind_MonadInstance_x3 (PermitPatternMatches [''Int,''State]) #-}
+{-# ANN bind_MonadInstance_x3 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE bind_MonadInstance_x3 #-}
 bind_MonadInstance_x3 :: Int -> Int -> IO ()
 bind_MonadInstance_x3 streamLen = withDrain $ \n ->
     let s = sourceUnfoldrM streamLen n
     in do { x <- s; y <- s; z <- s; return $ x + y + z }
 
+{-# ANN bind_MonadInstance_Pure_x3 (PermitPatternMatches [''Int,''State]) #-}
+{-# ANN bind_MonadInstance_Pure_x3 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE bind_MonadInstance_Pure_x3 #-}
 bind_MonadInstance_Pure_x3 :: Int -> Int -> IO ()
 bind_MonadInstance_Pure_x3 streamLen = withDrain $ \n ->
     let s = sourceUnfoldr streamLen n
     in do { x <- s; y <- s; z <- s; return $ x + y + z }
 
+{-# ANN concatFor_x3 (PermitPatternMatches [''Int,''State]) #-}
+{-# ANN concatFor_x3 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE concatFor_x3 #-}
 concatFor_x3 :: Int -> Int -> IO ()
 concatFor_x3 streamLen = withDrain $ \n ->
@@ -1088,6 +1457,9 @@ concatFor_x3 streamLen = withDrain $ \n ->
             StreamK.concatFor s $ \z ->
                 StreamK.fromPure $ x + y + z
 
+{-# ANN concatForM_x3 (PermitPatternMatches [''Int,''State]) #-}
+{-# ANN concatForM_x3 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE concatForM_x3 #-}
 concatForM_x3 :: Int -> Int -> IO ()
 concatForM_x3 streamLen = withDrain $ \n ->
@@ -1097,6 +1469,9 @@ concatForM_x3 streamLen = withDrain $ \n ->
             pure $ StreamK.concatForM s $ \z ->
                 pure $ StreamK.fromPure $ x + y + z
 
+{-# ANN concatFor_x4 (PermitPatternMatches [''Int,''State]) #-}
+{-# ANN concatFor_x4 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE concatFor_x4 #-}
 concatFor_x4 :: Int -> Int -> IO ()
 concatFor_x4 streamLen = withDrain $ \n ->
@@ -1107,6 +1482,9 @@ concatFor_x4 streamLen = withDrain $ \n ->
                 StreamK.concatFor s $ \w ->
                     StreamK.fromPure $ x + y + z + w
 
+{-# ANN concatFor_x5 (PermitPatternMatches [''Int,''State]) #-}
+{-# ANN concatFor_x5 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE concatFor_x5 #-}
 concatFor_x5 :: Int -> Int -> IO ()
 concatFor_x5 streamLen = withDrain $ \n ->
@@ -1118,6 +1496,10 @@ concatFor_x5 streamLen = withDrain $ \n ->
                     StreamK.concatFor s $ \u ->
                         StreamK.fromPure $ x + y + z + w + u
 
+{-# ANN bind_MonadInstance_FilterAllOut_x2 (PermitPatternMatches
+    [''Int, ''State]) #-}
+{-# ANN bind_MonadInstance_FilterAllOut_x2 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE bind_MonadInstance_FilterAllOut_x2 #-}
 bind_MonadInstance_FilterAllOut_x2 :: Int -> Int -> IO ()
 bind_MonadInstance_FilterAllOut_x2 streamLen = withDrain $ \n ->
@@ -1128,6 +1510,10 @@ bind_MonadInstance_FilterAllOut_x2 streamLen = withDrain $ \n ->
         let s = x + y
         if s < 0 then return s else StreamK.nil
 
+{-# ANN bind_MonadInstance_FilterAllOut_Pure_x2 (PermitPatternMatches
+    [''Int, ''State]) #-}
+{-# ANN bind_MonadInstance_FilterAllOut_Pure_x2 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE bind_MonadInstance_FilterAllOut_Pure_x2 #-}
 bind_MonadInstance_FilterAllOut_Pure_x2 :: Int -> Int -> IO ()
 bind_MonadInstance_FilterAllOut_Pure_x2 streamLen = withDrain $ \n ->
@@ -1138,6 +1524,9 @@ bind_MonadInstance_FilterAllOut_Pure_x2 streamLen = withDrain $ \n ->
         let s = x + y
         if s < 0 then return s else StreamK.nil
 
+{-# ANN concatFor_FilterAllOut_x2 (PermitPatternMatches [''Int,''State]) #-}
+{-# ANN concatFor_FilterAllOut_x2 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE concatFor_FilterAllOut_x2 #-}
 concatFor_FilterAllOut_x2 :: Int -> Int -> IO ()
 concatFor_FilterAllOut_x2 streamLen = withDrain $ \n ->
@@ -1147,6 +1536,10 @@ concatFor_FilterAllOut_x2 streamLen = withDrain $ \n ->
             let s1 = x + y
              in if s1 < 0 then StreamK.fromPure s1 else StreamK.nil
 
+{-# ANN bind_MonadInstance_FilterAllIn_x2 (PermitPatternMatches
+    [''Int, ''State]) #-}
+{-# ANN bind_MonadInstance_FilterAllIn_x2 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE bind_MonadInstance_FilterAllIn_x2 #-}
 bind_MonadInstance_FilterAllIn_x2 :: Int -> Int -> IO ()
 bind_MonadInstance_FilterAllIn_x2 streamLen = withDrain $ \n ->
@@ -1157,6 +1550,10 @@ bind_MonadInstance_FilterAllIn_x2 streamLen = withDrain $ \n ->
         let s = x + y
         if s > 0 then return s else StreamK.nil
 
+{-# ANN bind_MonadInstance_FilterAllIn_Pure_x2 (PermitPatternMatches
+    [''Int, ''State]) #-}
+{-# ANN bind_MonadInstance_FilterAllIn_Pure_x2 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE bind_MonadInstance_FilterAllIn_Pure_x2 #-}
 bind_MonadInstance_FilterAllIn_Pure_x2 :: Int -> Int -> IO ()
 bind_MonadInstance_FilterAllIn_Pure_x2 streamLen = withDrain $ \n ->
@@ -1167,6 +1564,9 @@ bind_MonadInstance_FilterAllIn_Pure_x2 streamLen = withDrain $ \n ->
         let s = x + y
         if s > 0 then return s else StreamK.nil
 
+{-# ANN concatFor_FilterAllIn_x2 (PermitPatternMatches [''Int,''State]) #-}
+{-# ANN concatFor_FilterAllIn_x2 (PermitConstructions
+    [''State, ''Int]) #-}
 {-# NOINLINE concatFor_FilterAllIn_x2 #-}
 concatFor_FilterAllIn_x2 :: Int -> Int -> IO ()
 concatFor_FilterAllIn_x2 streamLen = withDrain $ \n ->
@@ -1199,15 +1599,22 @@ unfoldrList maxval n = List.unfoldr step n
 withList :: Int -> ([Int] -> IO b) -> Int -> IO b
 withList value f = f . unfoldrList value
 
+-- ''IP is for the calls to lastError, which GHC.List does not export.
+{-# ANN last_List (PermitConstructions [''Int,''IP]) #-}
+{-# ANN last_List (PermitTypeClasses [''IP]) #-}
 {-# NOINLINE last_List #-}
 last_List :: Int -> Int -> IO [Int]
 last_List streamLen = withList streamLen (return . (\xs -> [List.last xs]))
 
+{-# ANN ap_ApplicativeInstance_List_x2 (PermitPatternMatches [''[]]) #-}
+{-# ANN ap_ApplicativeInstance_List_x2 (PermitConstructions [''[],''Int]) #-}
 {-# NOINLINE ap_ApplicativeInstance_List_x2 #-}
 ap_ApplicativeInstance_List_x2 :: Int -> Int -> IO [Int]
 ap_ApplicativeInstance_List_x2 streamLen =
     withList streamLen $ \s -> return $ (+) <$> s <*> s
 
+{-# ANN bind_MonadInstance_List_x2 (PermitPatternMatches [''[]]) #-}
+{-# ANN bind_MonadInstance_List_x2 (PermitConstructions [''[],''Int]) #-}
 {-# NOINLINE bind_MonadInstance_List_x2 #-}
 bind_MonadInstance_List_x2 :: Int -> Int -> IO [Int]
 bind_MonadInstance_List_x2 streamLen = withList streamLen $ \s -> return $ do
@@ -1215,6 +1622,8 @@ bind_MonadInstance_List_x2 streamLen = withList streamLen $ \s -> return $ do
     y <- s
     return $ x + y
 
+{-# ANN bind_MonadInstance_List_x3 (PermitPatternMatches [''Int,''[]]) #-}
+{-# ANN bind_MonadInstance_List_x3 (PermitConstructions [''[],''Int]) #-}
 {-# NOINLINE bind_MonadInstance_List_x3 #-}
 bind_MonadInstance_List_x3 :: Int -> Int -> IO [Int]
 bind_MonadInstance_List_x3 streamLen = withList streamLen $ \s -> return $ do
@@ -1223,6 +1632,10 @@ bind_MonadInstance_List_x3 streamLen = withList streamLen $ \s -> return $ do
     z <- s
     return $ x + y + z
 
+{-# ANN bind_MonadInstance_FilterAllIn_List_x2 (PermitPatternMatches
+    [''Int, ''[]]) #-}
+{-# ANN bind_MonadInstance_FilterAllIn_List_x2 (PermitConstructions
+    [''[], ''Int]) #-}
 {-# NOINLINE bind_MonadInstance_FilterAllIn_List_x2 #-}
 bind_MonadInstance_FilterAllIn_List_x2 :: Int -> Int -> IO [Int]
 bind_MonadInstance_FilterAllIn_List_x2 streamLen =
@@ -1232,6 +1645,10 @@ bind_MonadInstance_FilterAllIn_List_x2 streamLen =
     let t = x + y
     if t > 0 then return t else []
 
+{-# ANN bind_MonadInstance_FilterAllOut_List_x2 (PermitPatternMatches
+    [''Int, ''[]]) #-}
+{-# ANN bind_MonadInstance_FilterAllOut_List_x2 (PermitConstructions
+    [''[], ''Int]) #-}
 {-# NOINLINE bind_MonadInstance_FilterAllOut_List_x2 #-}
 bind_MonadInstance_FilterAllOut_List_x2 :: Int -> Int -> IO [Int]
 bind_MonadInstance_FilterAllOut_List_x2 streamLen =

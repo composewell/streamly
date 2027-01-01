@@ -23,9 +23,12 @@ import Control.DeepSeq (NFData(..))
 import Control.Monad.IO.Class (MonadIO)
 #ifdef BENCH_CHUNKED
 import Streamly.Data.Array (Array, Unbox)
+import Streamly.Data.MutByteArray (MutByteArray)
+import Streamly.Internal.Data.MutArray (GroupState)
 #endif
 #ifdef BENCH_CHUNKED_GENERIC
 import Streamly.Data.Array.Generic (Array)
+import Streamly.Internal.Data.MutArray.Generic (GroupState)
 #endif
 import Streamly.Internal.Data.Fold (Fold(..))
 import Streamly.Data.StreamK (StreamK)
@@ -45,15 +48,18 @@ import qualified Streamly.Internal.Data.Fold as Fold
 import qualified Streamly.Data.Parser as PRD
 import qualified Streamly.Internal.Data.ParserK as PR
 import qualified Streamly.Internal.Data.StreamK as StreamK
+import GHC.Classes (IP)
 #ifdef BENCH_CHUNKED
 import qualified Streamly.Internal.Data.Array as Array
 #elif defined(BENCH_CHUNKED_GENERIC)
 import qualified Streamly.Internal.Data.Array.Generic as GenArr
 #elif defined(BENCH_SINGULAR)
+import qualified Streamly.Internal.Data.SVar.Type as SVar
 #endif
 
 import Test.Tasty.Bench
 import Streamly.Benchmark.Common
+import Fusion.Plugin.Types
 
 -------------------------------------------------------------------------------
 -- CPP Helpers
@@ -69,6 +75,16 @@ import Streamly.Benchmark.Common
 #define CONSTRAINT (Monad m, Unbox a)
 #define MODULE_NAME "Data.ParserK.Chunked"
 
+-- Adapt annotations for BENCH_CHUNKED type
+#define STATE_PM
+#define STATE_PC
+#define ARR_PM , ''Array, ''IO, ''MutByteArray, ''GroupState
+#define ARR_PC , ''Array, ''MutByteArray, ''GroupState
+#define ARR_TC , ''Show
+#define DRAIN_PC
+#define DRAIN_TC
+#define UNIT_PM , ''()
+
 #endif
 
 #ifdef BENCH_CHUNKED_GENERIC
@@ -81,6 +97,16 @@ import Streamly.Benchmark.Common
 #define CONSTRAINT (Monad m)
 #define MODULE_NAME "Data.ParserK.Chunked.Generic"
 
+-- Adapt annotations for BENCH_CHUNKED_GENERIC type
+#define STATE_PM
+#define STATE_PC
+#define ARR_PM , ''Array, ''IO, ''GroupState
+#define ARR_PC , ''Array, ''GroupState
+#define ARR_TC , ''Show
+#define DRAIN_PC ''Int, ''IP
+#define DRAIN_TC ''IP
+#define UNIT_PM , ''()
+
 #endif
 
 #ifdef BENCH_SINGULAR
@@ -92,6 +118,16 @@ import Streamly.Benchmark.Common
 #define CONSTRAINT_IO (MonadIO m)
 #define CONSTRAINT (Monad m)
 #define MODULE_NAME "Data.ParserK"
+
+-- Adapt annotations for BENCH_SINGULAR type
+#define STATE_PM , ''SVar.State
+#define STATE_PC , ''SVar.State
+#define ARR_PM
+#define ARR_PC
+#define ARR_TC
+#define DRAIN_PC
+#define DRAIN_TC
+#define UNIT_PM
 
 #endif
 
@@ -130,10 +166,20 @@ withStreamK value f =
 -- Parsers
 -------------------------------------------------------------------------------
 
+{-# ANN drain (PermitConstructions [DRAIN_PC]) #-}
+{-# ANN drain (PermitTypeClasses [DRAIN_TC]) #-}
 {-# NOINLINE drain #-}
 drain :: Int -> Int -> IO ()
 drain value = withStreamK value $ Stream.fold Fold.drain . StreamK.toStream
 
+{-# ANN one (PermitPatternMatches
+    [''[], ''PR.Step, ''(,), ''PR.ParseResult, ''Int
+    , ''PR.Input, ''Maybe STATE_PM ARR_PM]) #-}
+{-# ANN one (PermitConstructions
+    [''Maybe, ''[], ''(,), ''Either, ''Int
+    , ''PR.Step, ''PR.Input, ''PR.ParseResult STATE_PC ARR_PC]) #-}
+{-# ANN one (PermitTypeClasses [''IP ARR_TC]) #-}
+{-# ANN one (PermitCalls ['error]) #-}
 {-# NOINLINE one #-}
 one :: Int -> Int -> IO (Either ParseError (Maybe Int))
 one value = withStreamK value $ PARSE_OP p
@@ -154,10 +200,24 @@ satisfy = FROM_PARSER . PRD.satisfy
 takeWhileParser :: CONSTRAINT_IO => (a -> Bool) -> PR.ParserK INPUT m ()
 takeWhileParser p = FROM_PARSER $ PRD.takeWhile p FL.drain
 
+{-# ANN takeWhile (PermitPatternMatches
+    [''[], ''PR.Step, ''(,), ''Int, ''PR.Input STATE_PM ARR_PM]) #-}
+{-# ANN takeWhile (PermitConstructions
+    [''Int, ''[], ''(,), ''Either
+    , ''PR.Step, ''PR.Input STATE_PC ARR_PC]) #-}
+{-# ANN takeWhile (PermitTypeClasses [''IP ARR_TC]) #-}
+{-# ANN takeWhile (PermitCalls ['error]) #-}
 {-# NOINLINE takeWhile #-}
 takeWhile :: Int -> Int -> IO (Either ParseError ())
 takeWhile value = withStreamK value $ PARSE_OP (takeWhileParser (<= value))
 
+{-# ANN ap_ApplicativeInstance_x2 (PermitPatternMatches
+    [''[], ''PR.Step, ''(,), ''Int, ''PR.Input STATE_PM ARR_PM UNIT_PM]) #-}
+{-# ANN ap_ApplicativeInstance_x2 (PermitConstructions
+    [''[], ''(,), ''Either, ''Int
+    , ''PR.Step, ''PR.Input STATE_PC ARR_PC]) #-}
+{-# ANN ap_ApplicativeInstance_x2 (PermitTypeClasses [''IP ARR_TC]) #-}
+{-# ANN ap_ApplicativeInstance_x2 (PermitCalls ['error]) #-}
 {-# NOINLINE ap_ApplicativeInstance_x2 #-}
 ap_ApplicativeInstance_x2 :: Int -> Int -> IO (Either ParseError ((), ()))
 ap_ApplicativeInstance_x2 value =
@@ -167,6 +227,13 @@ ap_ApplicativeInstance_x2 value =
             <*> takeWhileParser (<= value)
         )
 
+{-# ANN ap_ApplicativeInstance_x8 (PermitPatternMatches
+    [''[], ''PR.Step, ''(,), ''Int, ''(), ''PR.Input STATE_PM ARR_PM]) #-}
+{-# ANN ap_ApplicativeInstance_x8 (PermitConstructions
+    [''[], ''(,), ''Either, ''Int
+    , ''PR.Step, ''PR.Input STATE_PC ARR_PC]) #-}
+{-# ANN ap_ApplicativeInstance_x8 (PermitTypeClasses [''IP ARR_TC]) #-}
+{-# ANN ap_ApplicativeInstance_x8 (PermitCalls ['error]) #-}
 {-# NOINLINE ap_ApplicativeInstance_x8 #-}
 ap_ApplicativeInstance_x8 :: Int -> Int -> IO (Either ParseError ())
 ap_ApplicativeInstance_x8 value =
@@ -182,6 +249,14 @@ ap_ApplicativeInstance_x8 value =
             <*> takeWhileParser (<= value)
         )
 
+{-# ANN sequenceA (PermitPatternMatches
+    [''Int, ''PR.Input, ''PR.ParseResult, ''[], ''PR.Step, ''(,)
+    , ''Either STATE_PM ARR_PM]) #-}
+{-# ANN sequenceA (PermitConstructions
+    [''PR.ParseResult, ''PR.Input, ''Int, ''PR.Step, ''[], ''(,), ''Either
+     STATE_PC ARR_PC]) #-}
+{-# ANN sequenceA (PermitTypeClasses [''IP ARR_TC]) #-}
+{-# ANN sequenceA (PermitCalls ['error]) #-}
 {-# NOINLINE sequenceA #-}
 sequenceA :: Int -> Int -> IO Int
 sequenceA value = withStreamK value $ \xs -> do
@@ -190,6 +265,14 @@ sequenceA value = withStreamK value $ \xs -> do
     x <- PARSE_OP (TR.sequenceA list) xs
     return $ Prelude.length x
 
+{-# ANN sequenceA_ (PermitPatternMatches
+    [''Int, ''PR.Input, ''PR.ParseResult, ''[], ''PR.Step
+    , ''(,) STATE_PM ARR_PM]) #-}
+{-# ANN sequenceA_ (PermitConstructions
+    [''PR.ParseResult, ''PR.Input, ''Int, ''PR.Step, ''[], ''(,)
+    ,''Either STATE_PC ARR_PC]) #-}
+{-# ANN sequenceA_ (PermitTypeClasses [''IP ARR_TC]) #-}
+{-# ANN sequenceA_ (PermitCalls ['error]) #-}
 {-# NOINLINE sequenceA_ #-}
 sequenceA_ :: Int -> Int -> IO (Either ParseError ())
 sequenceA_ value = withStreamK value $ \xs -> do
@@ -197,6 +280,14 @@ sequenceA_ value = withStreamK value $ \xs -> do
         list = Prelude.replicate value parser
     PARSE_OP (F.sequenceA_ list) xs
 
+{-# ANN sequence (PermitPatternMatches
+    [''[], ''PR.Step, ''(,), ''Int, ''PR.Input, ''PR.ParseResult
+    , ''Either STATE_PM ARR_PM]) #-}
+{-# ANN sequence (PermitConstructions
+    [''[], ''(,), ''Either, ''Int
+    ,''PR.ParseResult, ''PR.Input, ''PR.Step STATE_PC ARR_PC]) #-}
+{-# ANN sequence (PermitTypeClasses [''IP ARR_TC]) #-}
+{-# ANN sequence (PermitCalls ['error]) #-}
 {-# NOINLINE sequence #-}
 sequence :: Int -> Int -> IO Int
 sequence value = withStreamK value $ \xs -> do
@@ -205,6 +296,14 @@ sequence value = withStreamK value $ \xs -> do
     x <- PARSE_OP (TR.sequence list) xs
     return $ Prelude.length x
 
+{-# ANN sequence_ (PermitPatternMatches
+    [''[], ''PR.Step, ''(,), ''Int, ''PR.Input
+    , ''PR.ParseResult STATE_PM ARR_PM]) #-}
+{-# ANN sequence_ (PermitConstructions
+    [''[], ''(,), ''Either, ''Int
+    , ''PR.ParseResult, ''PR.Input, ''PR.Step STATE_PC ARR_PC]) #-}
+{-# ANN sequence_ (PermitTypeClasses [''IP ARR_TC]) #-}
+{-# ANN sequence_ (PermitCalls ['error]) #-}
 {-# NOINLINE sequence_ #-}
 sequence_ :: Int -> Int -> IO (Either ParseError ())
 sequence_ value =
@@ -243,6 +342,13 @@ takeWhileFail :: CONSTRAINT =>
     (a -> Bool) -> Fold m a b -> PR.ParserK INPUT m b
 takeWhileFail p f = FROM_PARSER (takeWhileFailD p f)
 
+{-# ANN alt_AlternativeInstance_x2 (PermitPatternMatches
+    [''[], ''PR.Step, ''(,), ''Int, ''PR.Input STATE_PM ARR_PM]) #-}
+{-# ANN alt_AlternativeInstance_x2 (PermitConstructions
+    [''[], ''(,), ''Either, ''Int
+    , ''PR.Step, ''PR.Input STATE_PC ARR_PC]) #-}
+{-# ANN alt_AlternativeInstance_x2 (PermitTypeClasses [''IP ARR_TC]) #-}
+{-# ANN alt_AlternativeInstance_x2 (PermitCalls ['error]) #-}
 {-# NOINLINE alt_AlternativeInstance_x2 #-}
 alt_AlternativeInstance_x2 :: Int -> Int -> IO (Either ParseError ())
 alt_AlternativeInstance_x2 value =
@@ -251,6 +357,13 @@ alt_AlternativeInstance_x2 value =
         <|> takeWhileParser (<= value)
         )
 
+{-# ANN alt_AlternativeInstance_x8 (PermitPatternMatches
+    [''[], ''PR.Step, ''(,), ''Int, ''PR.Input STATE_PM ARR_PM]) #-}
+{-# ANN alt_AlternativeInstance_x8 (PermitConstructions
+    [''[], ''(,), ''Either, ''Int
+    , ''PR.Step, ''PR.Input STATE_PC ARR_PC]) #-}
+{-# ANN alt_AlternativeInstance_x8 (PermitTypeClasses [''IP ARR_TC]) #-}
+{-# ANN alt_AlternativeInstance_x8 (PermitCalls ['error]) #-}
 {-# NOINLINE alt_AlternativeInstance_x8 #-}
 alt_AlternativeInstance_x8 :: Int -> Int -> IO (Either ParseError ())
 alt_AlternativeInstance_x8 value =
@@ -265,6 +378,13 @@ alt_AlternativeInstance_x8 value =
         <|> takeWhileParser (<= value)
         )
 
+{-# ANN alt_AlternativeInstance_x16 (PermitPatternMatches
+    [''[], ''PR.Step, ''(,), ''Int, ''PR.Input STATE_PM ARR_PM]) #-}
+{-# ANN alt_AlternativeInstance_x16 (PermitConstructions
+    [''[], ''(,), ''Either, ''Int
+    , ''PR.Step, ''PR.Input STATE_PC ARR_PC]) #-}
+{-# ANN alt_AlternativeInstance_x16 (PermitTypeClasses [''IP ARR_TC]) #-}
+{-# ANN alt_AlternativeInstance_x16 (PermitCalls ['error]) #-}
 {-# NOINLINE alt_AlternativeInstance_x16 #-}
 alt_AlternativeInstance_x16 :: Int -> Int -> IO (Either ParseError ())
 alt_AlternativeInstance_x16 value =
@@ -287,18 +407,42 @@ alt_AlternativeInstance_x16 value =
         <|> takeWhileParser (<= value)
         )
 
+{-# ANN many_AlternativeInstance (PermitPatternMatches
+    [''PR.Input, ''Int, ''PR.ParseResult, ''[], ''PR.Step, ''(,)
+    , ''Either STATE_PM ARR_PM]) #-}
+{-# ANN many_AlternativeInstance (PermitConstructions
+    [''Int, ''PR.ParseResult, ''[], ''PR.Input, ''PR.Step, ''(,), ''Either
+     STATE_PC ARR_PC]) #-}
+{-# ANN many_AlternativeInstance (PermitTypeClasses [''IP ARR_TC]) #-}
+{-# ANN many_AlternativeInstance (PermitCalls ['error]) #-}
 {-# NOINLINE many_AlternativeInstance #-}
 many_AlternativeInstance :: Int -> Int -> IO Int
 many_AlternativeInstance value = withStreamK value $ \xs -> do
     x <- PARSE_OP (AP.many (satisfy (> 0))) xs
     return $ Prelude.length x
 
+{-# ANN some_AlternativeInstance (PermitPatternMatches
+    [''PR.Input, ''Int, ''PR.ParseResult, ''[], ''PR.Step, ''(,)
+    , ''Either STATE_PM ARR_PM]) #-}
+{-# ANN some_AlternativeInstance (PermitConstructions
+    [''Int, ''PR.ParseResult, ''[], ''PR.Input, ''PR.Step, ''(,), ''Either
+     STATE_PC ARR_PC]) #-}
+{-# ANN some_AlternativeInstance (PermitTypeClasses [''IP ARR_TC]) #-}
+{-# ANN some_AlternativeInstance (PermitCalls ['error]) #-}
 {-# NOINLINE some_AlternativeInstance #-}
 some_AlternativeInstance :: Int -> Int -> IO Int
 some_AlternativeInstance value = withStreamK value $ \xs -> do
     x <- PARSE_OP (AP.some (satisfy (> 0))) xs
     return $ Prelude.length x
 
+{-# ANN asum (PermitPatternMatches
+    [''Int, ''PR.Input, ''PR.ParseResult, ''[], ''PR.Step
+    , ''(,) STATE_PM ARR_PM]) #-}
+{-# ANN asum (PermitConstructions
+    [''PR.Step, ''PR.ParseResult, ''PR.Input, ''Int, ''[], ''(,), ''Either
+     STATE_PC ARR_PC]) #-}
+{-# ANN asum (PermitTypeClasses [''IP ARR_TC]) #-}
+{-# ANN asum (PermitCalls ['error]) #-}
 {-# NOINLINE asum #-}
 asum :: Int -> Int -> IO (Either ParseError Int)
 asum value =
@@ -307,6 +451,13 @@ asum value =
             (F.asum (replicate value (satisfy (< 0)))
                 AP.<|> satisfy (> 0))
 
+{-# ANN then_MonadInstance_x2 (PermitPatternMatches
+    [''[], ''PR.Step, ''(,), ''Int, ''PR.Input STATE_PM ARR_PM UNIT_PM]) #-}
+{-# ANN then_MonadInstance_x2 (PermitConstructions
+    [''[], ''(,), ''Either, ''Int
+    , ''PR.Step, ''PR.Input STATE_PC ARR_PC]) #-}
+{-# ANN then_MonadInstance_x2 (PermitTypeClasses [''IP ARR_TC]) #-}
+{-# ANN then_MonadInstance_x2 (PermitCalls ['error]) #-}
 {-# NOINLINE then_MonadInstance_x2 #-}
 then_MonadInstance_x2 :: Int -> Int -> IO (Either ParseError ())
 then_MonadInstance_x2 value =
@@ -314,6 +465,13 @@ then_MonadInstance_x2 value =
         takeWhileParser (<= (value `div` 2))
         takeWhileParser (<= value)
 
+{-# ANN then_MonadInstance_x4 (PermitPatternMatches
+    [''[], ''PR.Step, ''(,), ''Int, ''PR.Input STATE_PM ARR_PM UNIT_PM]) #-}
+{-# ANN then_MonadInstance_x4 (PermitConstructions
+    [''[], ''(,), ''Either, ''Int
+    , ''PR.Step, ''PR.Input STATE_PC ARR_PC]) #-}
+{-# ANN then_MonadInstance_x4 (PermitTypeClasses [''IP ARR_TC]) #-}
+{-# ANN then_MonadInstance_x4 (PermitCalls ['error]) #-}
 {-# NOINLINE then_MonadInstance_x4 #-}
 then_MonadInstance_x4 :: Int -> Int -> IO (Either ParseError ())
 then_MonadInstance_x4 value =
@@ -323,6 +481,13 @@ then_MonadInstance_x4 value =
         takeWhileParser (<= ((value * 3) `div` 4))
         takeWhileParser (<= value)
 
+{-# ANN then_MonadInstance_x8 (PermitPatternMatches
+    [''[], ''PR.Step, ''(,), ''Int, ''PR.Input STATE_PM ARR_PM UNIT_PM]) #-}
+{-# ANN then_MonadInstance_x8 (PermitConstructions
+    [''[], ''(,), ''Either, ''Int
+    , ''PR.Step, ''PR.Input STATE_PC ARR_PC]) #-}
+{-# ANN then_MonadInstance_x8 (PermitTypeClasses [''IP ARR_TC]) #-}
+{-# ANN then_MonadInstance_x8 (PermitCalls ['error]) #-}
 {-# NOINLINE then_MonadInstance_x8 #-}
 then_MonadInstance_x8 :: Int -> Int -> IO (Either ParseError ())
 then_MonadInstance_x8 value =
@@ -336,6 +501,13 @@ then_MonadInstance_x8 value =
         takeWhileParser (<= ((value * 7) `div` 8))
         takeWhileParser (<= value)
 
+{-# ANN then_MonadInstance_x16 (PermitPatternMatches
+    [''[], ''PR.Step, ''(,), ''Int, ''PR.Input STATE_PM ARR_PM UNIT_PM]) #-}
+{-# ANN then_MonadInstance_x16 (PermitConstructions
+    [''[], ''(,), ''Either, ''Int
+    , ''PR.Step, ''PR.Input STATE_PC ARR_PC]) #-}
+{-# ANN then_MonadInstance_x16 (PermitTypeClasses [''IP ARR_TC]) #-}
+{-# ANN then_MonadInstance_x16 (PermitCalls ['error]) #-}
 {-# NOINLINE then_MonadInstance_x16 #-}
 then_MonadInstance_x16 :: Int -> Int -> IO (Either ParseError ())
 then_MonadInstance_x16 value =
@@ -382,6 +554,14 @@ o_1_space_serial value =
     , (SpaceO_1, benchIO "then_MonadInstance_x4" $ then_MonadInstance_x4 value)
     ]
 
+{-# ANN sepBy1 (PermitPatternMatches
+    [''PR.Input, ''Int, ''PR.ParseResult, ''[], ''PR.Step, ''(,)
+    , ''Either STATE_PM ARR_PM]) #-}
+{-# ANN sepBy1 (PermitConstructions
+    [''PR.ParseResult, ''[], ''PR.Input, ''PR.Step, ''Int, ''(,), ''Either
+     STATE_PC ARR_PC]) #-}
+{-# ANN sepBy1 (PermitTypeClasses [''IP ARR_TC]) #-}
+{-# ANN sepBy1 (PermitCalls ['error]) #-}
 {-# NOINLINE sepBy1 #-}
 sepBy1 :: Int -> Int -> IO Int
 sepBy1 value = withStreamK value $ \xs -> do

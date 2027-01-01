@@ -11,10 +11,20 @@ module Stream.Type.UnfoldIterate
     ( benchmarks
     ) where
 
-import Streamly.Internal.Data.Stream (Stream)
+import GHC.Exts (lazy)
+import Streamly.Internal.Data.Fold (Frames, Top)
+import Streamly.Internal.Data.Stream
+    ( EventsStack
+    , Frontier
+    , InnerStack
+    , RefoldStack
+    , Stream
+    , UnfoldStack
+    )
 import Streamly.Internal.Data.Unfold (Unfold)
 
 import qualified Streamly.Internal.Data.Fold as Fold
+import qualified Streamly.Internal.Data.Producer as Producer
 import qualified Streamly.Internal.Data.Refold.Type as Refold
 import qualified Streamly.Internal.Data.Stream as Stream
 import qualified Streamly.Internal.Data.Unfold as Unfold
@@ -23,6 +33,7 @@ import Test.Tasty.Bench
 import Stream.Type.Basic (benchIO)
 import Stream.Type.Tree (Tree(..), kary, lambda, comb, kcomb)
 import Streamly.Benchmark.Common
+import Fusion.Plugin.Types
 
 -------------------------------------------------------------------------------
 -- Traversals
@@ -95,251 +106,434 @@ runUnfoldTreeEvents tree =
 -- again at every node, inside the traversal loop, which saves and restores
 -- the live variables of the loop around the unboxing.
 
+{-# ANN unfoldIterateMaybe_BinaryTree (PermitPatternMatches
+    [''InnerStack,''Producer.EnumToState,''Int]) #-}
+{-# ANN unfoldIterateMaybe_BinaryTree (PermitConstructions
+    [''Producer.EnumToState,''InnerStack,''Int]) #-}
 {-# NOINLINE unfoldIterateMaybe_BinaryTree #-}
 unfoldIterateMaybe_BinaryTree :: Int -> Int -> IO Int
 unfoldIterateMaybe_BinaryTree !size _ =
     runIterate Stream.unfoldIterateMaybe (kary 2 size)
 
+{-# ANN unfoldIterateMaybe__BinaryTree (PermitPatternMatches
+    [''UnfoldStack,''Int,''Producer.EnumToState]) #-}
+{-# ANN unfoldIterateMaybe__BinaryTree (PermitConstructions
+    [''Producer.EnumToState,''UnfoldStack,''Int]) #-}
 {-# NOINLINE unfoldIterateMaybe__BinaryTree #-}
 unfoldIterateMaybe__BinaryTree :: Int -> Int -> IO Int
 unfoldIterateMaybe__BinaryTree !size _ =
     runIterate Stream.unfoldIterateMaybe_ (kary 2 size)
 
+{-# ANN wideDfsUnfoldIterate_BinaryTree (PermitPatternMatches
+    [''Frontier,''Int]) #-}
+{-# ANN wideDfsUnfoldIterate_BinaryTree (PermitConstructions
+    [''Int,''Frontier]) #-}
 {-# NOINLINE wideDfsUnfoldIterate_BinaryTree #-}
 wideDfsUnfoldIterate_BinaryTree :: Int -> Int -> IO Int
 wideDfsUnfoldIterate_BinaryTree !size _ =
     runIterate Stream.wideDfsUnfoldIterate (kary 2 size)
 
+{-# ANN wideDfsUnfoldIterateRev_BinaryTree (PermitPatternMatches
+    [''Int,''Frontier]) #-}
+{-# ANN wideDfsUnfoldIterateRev_BinaryTree (PermitConstructions
+    [''Int,''Frontier]) #-}
 {-# NOINLINE wideDfsUnfoldIterateRev_BinaryTree #-}
 wideDfsUnfoldIterateRev_BinaryTree :: Int -> Int -> IO Int
 wideDfsUnfoldIterateRev_BinaryTree !size _ =
     runIterate Stream.wideDfsUnfoldIterateRev (kary 2 size)
 
+{-# ANN bfsUnfoldIterateMaybe_BinaryTree (PermitPatternMatches
+    [''Frontier,''Int]) #-}
+{-# ANN bfsUnfoldIterateMaybe_BinaryTree (PermitConstructions
+    [''Int,''Frontier]) #-}
 {-# NOINLINE bfsUnfoldIterateMaybe_BinaryTree #-}
 bfsUnfoldIterateMaybe_BinaryTree :: Int -> Int -> IO Int
 bfsUnfoldIterateMaybe_BinaryTree !size _ =
     runIterate Stream.bfsUnfoldIterateMaybe (kary 2 size)
 
+{-# ANN bfsUnfoldIterateRev_BinaryTree (PermitPatternMatches
+    [''Int,''Frontier]) #-}
+{-# ANN bfsUnfoldIterateRev_BinaryTree (PermitConstructions
+    [''Int,''Frontier]) #-}
 {-# NOINLINE bfsUnfoldIterateRev_BinaryTree #-}
 bfsUnfoldIterateRev_BinaryTree :: Int -> Int -> IO Int
 bfsUnfoldIterateRev_BinaryTree !size _ =
     runIterate Stream.bfsUnfoldIterateRev (kary 2 size)
 
+{-# ANN foldUnfoldTreeWith_BinaryTree (PermitCalls ['lazy]) #-}
 {-# NOINLINE foldUnfoldTreeWith_BinaryTree #-}
 foldUnfoldTreeWith_BinaryTree :: Int -> Int -> IO Int
 foldUnfoldTreeWith_BinaryTree !size _ =
     runFoldUnfoldTreeWith (kary 2 size)
 
+{-# ANN foldUnfoldTree_BinaryTree (PermitCalls ['lazy]) #-}
 {-# NOINLINE foldUnfoldTree_BinaryTree #-}
 foldUnfoldTree_BinaryTree :: Int -> Int -> IO Int
 foldUnfoldTree_BinaryTree !size _ =
     runFoldUnfoldTree (kary 2 size)
 
+{-# ANN refoldUnfoldTree_BinaryTree (PermitPatternMatches
+    [''Producer.EnumToState,''Int,''RefoldStack]) #-}
+{-# ANN refoldUnfoldTree_BinaryTree (PermitConstructions
+    [''Int,''Producer.EnumToState,''RefoldStack]) #-}
 {-# NOINLINE refoldUnfoldTree_BinaryTree #-}
 refoldUnfoldTree_BinaryTree :: Int -> Int -> IO Int
 refoldUnfoldTree_BinaryTree !size _ =
     runRefoldUnfoldTree (kary 2 size)
 
+{-# ANN unfoldTreeEvents__BinaryTree (PermitPatternMatches
+    [''Frames,''Int,''Top,''Producer.EnumToState,''EventsStack]) #-}
+{-# ANN unfoldTreeEvents__BinaryTree (PermitConstructions
+    [''Frames,''Int,''EventsStack
+    ,''Producer.EnumToState]) #-}
 {-# NOINLINE unfoldTreeEvents__BinaryTree #-}
 unfoldTreeEvents__BinaryTree :: Int -> Int -> IO Int
 unfoldTreeEvents__BinaryTree !size _ =
     runUnfoldTreeEvents (kary 2 size)
 
+{-# ANN unfoldIterateMaybe_Kary1000Tree (PermitPatternMatches
+    [''InnerStack,''Producer.EnumToState,''Int]) #-}
+{-# ANN unfoldIterateMaybe_Kary1000Tree (PermitConstructions
+    [''Producer.EnumToState,''InnerStack,''Int]) #-}
 {-# NOINLINE unfoldIterateMaybe_Kary1000Tree #-}
 unfoldIterateMaybe_Kary1000Tree :: Int -> Int -> IO Int
 unfoldIterateMaybe_Kary1000Tree !size _ =
     runIterate Stream.unfoldIterateMaybe (kary 1000 size)
 
+{-# ANN unfoldIterateMaybe__Kary1000Tree (PermitPatternMatches
+    [''UnfoldStack,''Int,''Producer.EnumToState]) #-}
+{-# ANN unfoldIterateMaybe__Kary1000Tree (PermitConstructions
+    [''Producer.EnumToState,''UnfoldStack,''Int]) #-}
 {-# NOINLINE unfoldIterateMaybe__Kary1000Tree #-}
 unfoldIterateMaybe__Kary1000Tree :: Int -> Int -> IO Int
 unfoldIterateMaybe__Kary1000Tree !size _ =
     runIterate Stream.unfoldIterateMaybe_ (kary 1000 size)
 
+{-# ANN wideDfsUnfoldIterate_Kary1000Tree (PermitPatternMatches
+    [''Frontier,''Int]) #-}
+{-# ANN wideDfsUnfoldIterate_Kary1000Tree (PermitConstructions
+    [''Int,''Frontier]) #-}
 {-# NOINLINE wideDfsUnfoldIterate_Kary1000Tree #-}
 wideDfsUnfoldIterate_Kary1000Tree :: Int -> Int -> IO Int
 wideDfsUnfoldIterate_Kary1000Tree !size _ =
     runIterate Stream.wideDfsUnfoldIterate (kary 1000 size)
 
+{-# ANN wideDfsUnfoldIterateRev_Kary1000Tree (PermitPatternMatches
+    [''Int,''Frontier]) #-}
+{-# ANN wideDfsUnfoldIterateRev_Kary1000Tree (PermitConstructions
+    [''Int,''Frontier]) #-}
 {-# NOINLINE wideDfsUnfoldIterateRev_Kary1000Tree #-}
 wideDfsUnfoldIterateRev_Kary1000Tree :: Int -> Int -> IO Int
 wideDfsUnfoldIterateRev_Kary1000Tree !size _ =
     runIterate Stream.wideDfsUnfoldIterateRev (kary 1000 size)
 
+{-# ANN bfsUnfoldIterateMaybe_Kary1000Tree (PermitPatternMatches
+    [''Frontier,''Int]) #-}
+{-# ANN bfsUnfoldIterateMaybe_Kary1000Tree (PermitConstructions
+    [''Int,''Frontier]) #-}
 {-# NOINLINE bfsUnfoldIterateMaybe_Kary1000Tree #-}
 bfsUnfoldIterateMaybe_Kary1000Tree :: Int -> Int -> IO Int
 bfsUnfoldIterateMaybe_Kary1000Tree !size _ =
     runIterate Stream.bfsUnfoldIterateMaybe (kary 1000 size)
 
+{-# ANN bfsUnfoldIterateRev_Kary1000Tree (PermitPatternMatches
+    [''Int,''Frontier]) #-}
+{-# ANN bfsUnfoldIterateRev_Kary1000Tree (PermitConstructions
+    [''Int,''Frontier]) #-}
 {-# NOINLINE bfsUnfoldIterateRev_Kary1000Tree #-}
 bfsUnfoldIterateRev_Kary1000Tree :: Int -> Int -> IO Int
 bfsUnfoldIterateRev_Kary1000Tree !size _ =
     runIterate Stream.bfsUnfoldIterateRev (kary 1000 size)
 
+{-# ANN foldUnfoldTreeWith_Kary1000Tree (PermitCalls ['lazy]) #-}
 {-# NOINLINE foldUnfoldTreeWith_Kary1000Tree #-}
 foldUnfoldTreeWith_Kary1000Tree :: Int -> Int -> IO Int
 foldUnfoldTreeWith_Kary1000Tree !size _ =
     runFoldUnfoldTreeWith (kary 1000 size)
 
+{-# ANN foldUnfoldTree_Kary1000Tree (PermitCalls ['lazy]) #-}
 {-# NOINLINE foldUnfoldTree_Kary1000Tree #-}
 foldUnfoldTree_Kary1000Tree :: Int -> Int -> IO Int
 foldUnfoldTree_Kary1000Tree !size _ =
     runFoldUnfoldTree (kary 1000 size)
 
+{-# ANN refoldUnfoldTree_Kary1000Tree (PermitPatternMatches
+    [''Producer.EnumToState,''Int,''RefoldStack]) #-}
+{-# ANN refoldUnfoldTree_Kary1000Tree (PermitConstructions
+    [''Int,''Producer.EnumToState,''RefoldStack]) #-}
 {-# NOINLINE refoldUnfoldTree_Kary1000Tree #-}
 refoldUnfoldTree_Kary1000Tree :: Int -> Int -> IO Int
 refoldUnfoldTree_Kary1000Tree !size _ =
     runRefoldUnfoldTree (kary 1000 size)
 
+{-# ANN unfoldTreeEvents__Kary1000Tree (PermitPatternMatches
+    [''Frames,''Int,''Top,''Producer.EnumToState,''EventsStack]) #-}
+{-# ANN unfoldTreeEvents__Kary1000Tree (PermitConstructions
+    [''Frames,''Int,''EventsStack
+    ,''Producer.EnumToState]) #-}
 {-# NOINLINE unfoldTreeEvents__Kary1000Tree #-}
 unfoldTreeEvents__Kary1000Tree :: Int -> Int -> IO Int
 unfoldTreeEvents__Kary1000Tree !size _ =
     runUnfoldTreeEvents (kary 1000 size)
 
+{-# ANN unfoldIterateMaybe_LambdaTree (PermitPatternMatches
+    [''InnerStack,''Producer.EnumToState,''Int]) #-}
+{-# ANN unfoldIterateMaybe_LambdaTree (PermitConstructions
+    [''Int,''Producer.EnumToState,''InnerStack]) #-}
 {-# NOINLINE unfoldIterateMaybe_LambdaTree #-}
 unfoldIterateMaybe_LambdaTree :: Int -> Int -> IO Int
 unfoldIterateMaybe_LambdaTree !size _ =
     runIterate Stream.unfoldIterateMaybe (lambda size)
 
+{-# ANN unfoldIterateMaybe__LambdaTree (PermitPatternMatches
+    [''UnfoldStack,''Int,''Producer.EnumToState]) #-}
+{-# ANN unfoldIterateMaybe__LambdaTree (PermitConstructions
+    [''Producer.EnumToState,''UnfoldStack,''Int]) #-}
 {-# NOINLINE unfoldIterateMaybe__LambdaTree #-}
 unfoldIterateMaybe__LambdaTree :: Int -> Int -> IO Int
 unfoldIterateMaybe__LambdaTree !size _ =
     runIterate Stream.unfoldIterateMaybe_ (lambda size)
 
+{-# ANN wideDfsUnfoldIterate_LambdaTree (PermitPatternMatches
+    [''Frontier,''Int]) #-}
+{-# ANN wideDfsUnfoldIterate_LambdaTree (PermitConstructions
+    [''Int,''Frontier]) #-}
 {-# NOINLINE wideDfsUnfoldIterate_LambdaTree #-}
 wideDfsUnfoldIterate_LambdaTree :: Int -> Int -> IO Int
 wideDfsUnfoldIterate_LambdaTree !size _ =
     runIterate Stream.wideDfsUnfoldIterate (lambda size)
 
+{-# ANN wideDfsUnfoldIterateRev_LambdaTree (PermitPatternMatches
+    [''Frontier,''Int]) #-}
+{-# ANN wideDfsUnfoldIterateRev_LambdaTree (PermitConstructions
+    [''Frontier,''Int]) #-}
 {-# NOINLINE wideDfsUnfoldIterateRev_LambdaTree #-}
 wideDfsUnfoldIterateRev_LambdaTree :: Int -> Int -> IO Int
 wideDfsUnfoldIterateRev_LambdaTree !size _ =
     runIterate Stream.wideDfsUnfoldIterateRev (lambda size)
 
+{-# ANN bfsUnfoldIterateMaybe_LambdaTree (PermitPatternMatches
+    [''Frontier,''Int]) #-}
+{-# ANN bfsUnfoldIterateMaybe_LambdaTree (PermitConstructions
+    [''Int,''Frontier]) #-}
 {-# NOINLINE bfsUnfoldIterateMaybe_LambdaTree #-}
 bfsUnfoldIterateMaybe_LambdaTree :: Int -> Int -> IO Int
 bfsUnfoldIterateMaybe_LambdaTree !size _ =
     runIterate Stream.bfsUnfoldIterateMaybe (lambda size)
 
+{-# ANN bfsUnfoldIterateRev_LambdaTree (PermitPatternMatches
+    [''Frontier,''Int]) #-}
+{-# ANN bfsUnfoldIterateRev_LambdaTree (PermitConstructions
+    [''Frontier,''Int]) #-}
 {-# NOINLINE bfsUnfoldIterateRev_LambdaTree #-}
 bfsUnfoldIterateRev_LambdaTree :: Int -> Int -> IO Int
 bfsUnfoldIterateRev_LambdaTree !size _ =
     runIterate Stream.bfsUnfoldIterateRev (lambda size)
 
+{-# ANN foldUnfoldTreeWith_LambdaTree (PermitPatternMatches [''Int]) #-}
+{-# ANN foldUnfoldTreeWith_LambdaTree (PermitConstructions [''Int]) #-}
+{-# ANN foldUnfoldTreeWith_LambdaTree (PermitCalls ['lazy]) #-}
 {-# NOINLINE foldUnfoldTreeWith_LambdaTree #-}
 foldUnfoldTreeWith_LambdaTree :: Int -> Int -> IO Int
 foldUnfoldTreeWith_LambdaTree !size _ =
     runFoldUnfoldTreeWith (lambda size)
 
+{-# ANN foldUnfoldTree_LambdaTree (PermitPatternMatches [''Int]) #-}
+{-# ANN foldUnfoldTree_LambdaTree (PermitConstructions [''Int]) #-}
+{-# ANN foldUnfoldTree_LambdaTree (PermitCalls ['lazy]) #-}
 {-# NOINLINE foldUnfoldTree_LambdaTree #-}
 foldUnfoldTree_LambdaTree :: Int -> Int -> IO Int
 foldUnfoldTree_LambdaTree !size _ =
     runFoldUnfoldTree (lambda size)
 
+{-# ANN refoldUnfoldTree_LambdaTree (PermitPatternMatches
+    [''Producer.EnumToState,''Int,''RefoldStack]) #-}
+{-# ANN refoldUnfoldTree_LambdaTree (PermitConstructions
+    [''Int,''Producer.EnumToState,''RefoldStack]) #-}
 {-# NOINLINE refoldUnfoldTree_LambdaTree #-}
 refoldUnfoldTree_LambdaTree :: Int -> Int -> IO Int
 refoldUnfoldTree_LambdaTree !size _ =
     runRefoldUnfoldTree (lambda size)
 
+{-# ANN unfoldTreeEvents__LambdaTree (PermitPatternMatches
+    [''Frames,''Int,''Top,''EventsStack,''Producer.EnumToState]) #-}
+{-# ANN unfoldTreeEvents__LambdaTree (PermitConstructions
+    [''Frames,''Int,''Producer.EnumToState
+    ,''EventsStack]) #-}
 {-# NOINLINE unfoldTreeEvents__LambdaTree #-}
 unfoldTreeEvents__LambdaTree :: Int -> Int -> IO Int
 unfoldTreeEvents__LambdaTree !size _ =
     runUnfoldTreeEvents (lambda size)
 
+{-# ANN unfoldIterateMaybe_CombTree (PermitPatternMatches
+    [''InnerStack,''Producer.EnumToState,''Int]) #-}
+{-# ANN unfoldIterateMaybe_CombTree (PermitConstructions
+    [''Int,''Producer.EnumToState,''InnerStack]) #-}
 {-# NOINLINE unfoldIterateMaybe_CombTree #-}
 unfoldIterateMaybe_CombTree :: Int -> Int -> IO Int
 unfoldIterateMaybe_CombTree !size _ =
     runIterate Stream.unfoldIterateMaybe (comb size)
 
+{-# ANN unfoldIterateMaybe__CombTree (PermitPatternMatches
+    [''UnfoldStack,''Int,''Producer.EnumToState]) #-}
+{-# ANN unfoldIterateMaybe__CombTree (PermitConstructions
+    [''Producer.EnumToState,''UnfoldStack,''Int]) #-}
 {-# NOINLINE unfoldIterateMaybe__CombTree #-}
 unfoldIterateMaybe__CombTree :: Int -> Int -> IO Int
 unfoldIterateMaybe__CombTree !size _ =
     runIterate Stream.unfoldIterateMaybe_ (comb size)
 
+{-# ANN wideDfsUnfoldIterate_CombTree (PermitPatternMatches
+    [''Frontier,''Int]) #-}
+{-# ANN wideDfsUnfoldIterate_CombTree (PermitConstructions
+    [''Int,''Frontier]) #-}
 {-# NOINLINE wideDfsUnfoldIterate_CombTree #-}
 wideDfsUnfoldIterate_CombTree :: Int -> Int -> IO Int
 wideDfsUnfoldIterate_CombTree !size _ =
     runIterate Stream.wideDfsUnfoldIterate (comb size)
 
+{-# ANN wideDfsUnfoldIterateRev_CombTree (PermitPatternMatches
+    [''Frontier,''Int]) #-}
+{-# ANN wideDfsUnfoldIterateRev_CombTree (PermitConstructions
+    [''Int,''Frontier]) #-}
 {-# NOINLINE wideDfsUnfoldIterateRev_CombTree #-}
 wideDfsUnfoldIterateRev_CombTree :: Int -> Int -> IO Int
 wideDfsUnfoldIterateRev_CombTree !size _ =
     runIterate Stream.wideDfsUnfoldIterateRev (comb size)
 
+{-# ANN bfsUnfoldIterateMaybe_CombTree (PermitPatternMatches
+    [''Frontier,''Int]) #-}
+{-# ANN bfsUnfoldIterateMaybe_CombTree (PermitConstructions
+    [''Int,''Frontier]) #-}
 {-# NOINLINE bfsUnfoldIterateMaybe_CombTree #-}
 bfsUnfoldIterateMaybe_CombTree :: Int -> Int -> IO Int
 bfsUnfoldIterateMaybe_CombTree !size _ =
     runIterate Stream.bfsUnfoldIterateMaybe (comb size)
 
+{-# ANN bfsUnfoldIterateRev_CombTree (PermitPatternMatches
+    [''Frontier,''Int]) #-}
+{-# ANN bfsUnfoldIterateRev_CombTree (PermitConstructions
+    [''Int,''Frontier]) #-}
 {-# NOINLINE bfsUnfoldIterateRev_CombTree #-}
 bfsUnfoldIterateRev_CombTree :: Int -> Int -> IO Int
 bfsUnfoldIterateRev_CombTree !size _ =
     runIterate Stream.bfsUnfoldIterateRev (comb size)
 
+{-# ANN foldUnfoldTreeWith_CombTree (PermitPatternMatches [''Int]) #-}
+{-# ANN foldUnfoldTreeWith_CombTree (PermitConstructions [''Int]) #-}
+{-# ANN foldUnfoldTreeWith_CombTree (PermitCalls ['lazy]) #-}
 {-# NOINLINE foldUnfoldTreeWith_CombTree #-}
 foldUnfoldTreeWith_CombTree :: Int -> Int -> IO Int
 foldUnfoldTreeWith_CombTree !size _ =
     runFoldUnfoldTreeWith (comb size)
 
+{-# ANN foldUnfoldTree_CombTree (PermitPatternMatches [''Int]) #-}
+{-# ANN foldUnfoldTree_CombTree (PermitConstructions [''Int]) #-}
+{-# ANN foldUnfoldTree_CombTree (PermitCalls ['lazy]) #-}
 {-# NOINLINE foldUnfoldTree_CombTree #-}
 foldUnfoldTree_CombTree :: Int -> Int -> IO Int
 foldUnfoldTree_CombTree !size _ =
     runFoldUnfoldTree (comb size)
 
+{-# ANN refoldUnfoldTree_CombTree (PermitPatternMatches
+    [''Producer.EnumToState,''Int,''RefoldStack]) #-}
+{-# ANN refoldUnfoldTree_CombTree (PermitConstructions
+    [''Int,''Producer.EnumToState,''RefoldStack]) #-}
 {-# NOINLINE refoldUnfoldTree_CombTree #-}
 refoldUnfoldTree_CombTree :: Int -> Int -> IO Int
 refoldUnfoldTree_CombTree !size _ =
     runRefoldUnfoldTree (comb size)
 
+{-# ANN unfoldTreeEvents__CombTree (PermitPatternMatches
+    [''Frames,''Int,''Top,''EventsStack,''Producer.EnumToState]) #-}
+{-# ANN unfoldTreeEvents__CombTree (PermitConstructions
+    [''Frames,''Int,''Producer.EnumToState
+    ,''EventsStack]) #-}
 {-# NOINLINE unfoldTreeEvents__CombTree #-}
 unfoldTreeEvents__CombTree :: Int -> Int -> IO Int
 unfoldTreeEvents__CombTree !size _ =
     runUnfoldTreeEvents (comb size)
 
+{-# ANN unfoldIterateMaybe_Comb10Tree (PermitPatternMatches
+    [''InnerStack,''Producer.EnumToState,''Int]) #-}
+{-# ANN unfoldIterateMaybe_Comb10Tree (PermitConstructions
+    [''Producer.EnumToState,''InnerStack,''Int]) #-}
 {-# NOINLINE unfoldIterateMaybe_Comb10Tree #-}
 unfoldIterateMaybe_Comb10Tree :: Int -> Int -> IO Int
 unfoldIterateMaybe_Comb10Tree !size _ =
     runIterate Stream.unfoldIterateMaybe (kcomb 10 16 size)
 
+{-# ANN unfoldIterateMaybe__Comb10Tree (PermitPatternMatches
+    [''UnfoldStack,''Int,''Producer.EnumToState]) #-}
+{-# ANN unfoldIterateMaybe__Comb10Tree (PermitConstructions
+    [''Producer.EnumToState,''UnfoldStack,''Int]) #-}
 {-# NOINLINE unfoldIterateMaybe__Comb10Tree #-}
 unfoldIterateMaybe__Comb10Tree :: Int -> Int -> IO Int
 unfoldIterateMaybe__Comb10Tree !size _ =
     runIterate Stream.unfoldIterateMaybe_ (kcomb 10 16 size)
 
+{-# ANN wideDfsUnfoldIterate_Comb10Tree (PermitPatternMatches
+    [''Frontier,''Int]) #-}
+{-# ANN wideDfsUnfoldIterate_Comb10Tree (PermitConstructions
+    [''Int,''Frontier]) #-}
 {-# NOINLINE wideDfsUnfoldIterate_Comb10Tree #-}
 wideDfsUnfoldIterate_Comb10Tree :: Int -> Int -> IO Int
 wideDfsUnfoldIterate_Comb10Tree !size _ =
     runIterate Stream.wideDfsUnfoldIterate (kcomb 10 16 size)
 
+{-# ANN wideDfsUnfoldIterateRev_Comb10Tree (PermitPatternMatches
+    [''Int,''Frontier]) #-}
+{-# ANN wideDfsUnfoldIterateRev_Comb10Tree (PermitConstructions
+    [''Frontier,''Int]) #-}
 {-# NOINLINE wideDfsUnfoldIterateRev_Comb10Tree #-}
 wideDfsUnfoldIterateRev_Comb10Tree :: Int -> Int -> IO Int
 wideDfsUnfoldIterateRev_Comb10Tree !size _ =
     runIterate Stream.wideDfsUnfoldIterateRev (kcomb 10 16 size)
 
+{-# ANN bfsUnfoldIterateMaybe_Comb10Tree (PermitPatternMatches
+    [''Frontier,''Int]) #-}
+{-# ANN bfsUnfoldIterateMaybe_Comb10Tree (PermitConstructions
+    [''Int,''Frontier]) #-}
 {-# NOINLINE bfsUnfoldIterateMaybe_Comb10Tree #-}
 bfsUnfoldIterateMaybe_Comb10Tree :: Int -> Int -> IO Int
 bfsUnfoldIterateMaybe_Comb10Tree !size _ =
     runIterate Stream.bfsUnfoldIterateMaybe (kcomb 10 16 size)
 
+{-# ANN bfsUnfoldIterateRev_Comb10Tree (PermitPatternMatches
+    [''Int,''Frontier]) #-}
+{-# ANN bfsUnfoldIterateRev_Comb10Tree (PermitConstructions
+    [''Int,''Frontier]) #-}
 {-# NOINLINE bfsUnfoldIterateRev_Comb10Tree #-}
 bfsUnfoldIterateRev_Comb10Tree :: Int -> Int -> IO Int
 bfsUnfoldIterateRev_Comb10Tree !size _ =
     runIterate Stream.bfsUnfoldIterateRev (kcomb 10 16 size)
 
+{-# ANN foldUnfoldTreeWith_Comb10Tree (PermitCalls ['lazy]) #-}
 {-# NOINLINE foldUnfoldTreeWith_Comb10Tree #-}
 foldUnfoldTreeWith_Comb10Tree :: Int -> Int -> IO Int
 foldUnfoldTreeWith_Comb10Tree !size _ =
     runFoldUnfoldTreeWith (kcomb 10 16 size)
 
+{-# ANN foldUnfoldTree_Comb10Tree (PermitCalls ['lazy]) #-}
 {-# NOINLINE foldUnfoldTree_Comb10Tree #-}
 foldUnfoldTree_Comb10Tree :: Int -> Int -> IO Int
 foldUnfoldTree_Comb10Tree !size _ =
     runFoldUnfoldTree (kcomb 10 16 size)
 
+{-# ANN refoldUnfoldTree_Comb10Tree (PermitPatternMatches
+    [''Producer.EnumToState,''Int,''RefoldStack]) #-}
+{-# ANN refoldUnfoldTree_Comb10Tree (PermitConstructions
+    [''Int,''Producer.EnumToState,''RefoldStack]) #-}
 {-# NOINLINE refoldUnfoldTree_Comb10Tree #-}
 refoldUnfoldTree_Comb10Tree :: Int -> Int -> IO Int
 refoldUnfoldTree_Comb10Tree !size _ =
     runRefoldUnfoldTree (kcomb 10 16 size)
 
+{-# ANN unfoldTreeEvents__Comb10Tree (PermitPatternMatches
+    [''Frames,''Int,''Top,''EventsStack,''Producer.EnumToState]) #-}
+{-# ANN unfoldTreeEvents__Comb10Tree (PermitConstructions
+    [''Frames,''Int,''Producer.EnumToState
+    ,''EventsStack]) #-}
 {-# NOINLINE unfoldTreeEvents__Comb10Tree #-}
 unfoldTreeEvents__Comb10Tree :: Int -> Int -> IO Int
 unfoldTreeEvents__Comb10Tree !size _ =

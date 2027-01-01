@@ -26,9 +26,12 @@ module CrossModule.FileSystem (benchmarks) where
 
 import Data.Functor.Identity (runIdentity)
 import Data.Word (Word8)
+import GHC.Exts (lazy)
 import GHC.Magic (inline)
 import GHC.Magic (noinline)
-import System.IO (Handle)
+import Streamly.Internal.Data.Array (Array)
+import Streamly.Internal.Data.MutArray (ArrayUnsafe, MutArray)
+import System.IO (Handle, hGetBufSome, hPutBuf)
 
 import qualified Streamly.Data.Fold as Fold
 import qualified Streamly.FileSystem.Handle as FH
@@ -38,6 +41,8 @@ import qualified Streamly.Internal.Data.Parser as PR
 import qualified Streamly.Internal.Data.Stream as IP
 import qualified Streamly.Data.Stream as S
 
+import Fusion.Plugin.Types
+import Streamly.Internal.Data.Fold (Tuple'Fused)
 import Test.Tasty.Bench hiding (env)
 import Prelude hiding (last, length)
 import Streamly.Benchmark.Common
@@ -49,7 +54,6 @@ import Streamly.Internal.Data.Stream (Step(..), FoldMany)
 
 import qualified Streamly.Internal.Data.Producer as Producer
 
-import Streamly.Internal.Data.MutArray (ArrayUnsafe)
 import Test.Inspection
 #endif
 
@@ -58,6 +62,9 @@ import Test.Inspection
 -------------------------------------------------------------------------------
 
 -- | Get the last byte from a file bytestream.
+{-# ANN readLast (PermitPatternMatches
+    [''Int,''Array]) #-}
+{-# ANN readLast (PermitCalls ['lazy, 'hGetBufSome]) #-}
 {-# NOINLINE readLast #-}
 readLast :: Handle -> IO (Maybe Word8)
 readLast = S.fold Fold.latest . S.unfold FH.reader
@@ -70,6 +77,9 @@ inspect $ 'readLast `hasNoType` ''ArrayUnsafe  -- FH.read/A.read
 #endif
 
 -- | Count the number of bytes in a file.
+{-# ANN readCountBytes (PermitPatternMatches
+    [''Int,''Array]) #-}
+{-# ANN readCountBytes (PermitCalls ['lazy, 'hGetBufSome]) #-}
 {-# NOINLINE readCountBytes #-}
 readCountBytes :: Handle -> IO Int
 readCountBytes = S.fold Fold.length . S.unfold FH.reader
@@ -82,6 +92,9 @@ inspect $ 'readCountBytes `hasNoType` ''ArrayUnsafe  -- FH.read/A.read
 #endif
 
 -- | Sum the bytes in a file.
+{-# ANN readSumBytes (PermitPatternMatches
+    [''Int,''Array]) #-}
+{-# ANN readSumBytes (PermitCalls ['lazy, 'hGetBufSome]) #-}
 {-# NOINLINE readSumBytes #-}
 readSumBytes :: Handle -> IO Word8
 readSumBytes = S.fold Fold.sum . S.unfold FH.reader
@@ -97,6 +110,9 @@ inspect $ 'readSumBytes `hasNoType` ''ArrayUnsafe  -- FH.read/A.read
 -- reduce after grouping in chunks
 -------------------------------------------------------------------------------
 
+{-# ANN chunksOfSum (PermitPatternMatches
+    [''Int,''Array]) #-}
+{-# ANN chunksOfSum (PermitCalls ['lazy, 'hGetBufSome]) #-}
 {-# NOINLINE chunksOfSum #-}
 chunksOfSum :: Int -> Handle -> IO Int
 chunksOfSum n inh =
@@ -105,7 +121,7 @@ chunksOfSum n inh =
 -- NOTE: these three rely on the caller applying 'inline'/'noinline' (GHC.Magic)
 -- at each call site to get either a fully inlined or a real out-of-line call
 -- from the same definition, so they are intentionally left without a NOINLINE
--- pragma -- adding NOINLINE here would remove the unfolding that 'inline'
+-- pragma/ANN -- adding NOINLINE here would remove the unfolding that 'inline'
 -- needs and defeat the small-n variant.
 foldMany1ChunksOfSum :: Int -> Handle -> IO Int
 foldMany1ChunksOfSum n inh =
@@ -152,6 +168,9 @@ chunksOf n inh =
 -------------------------------------------------------------------------------
 
 -- | Get the last byte from a file bytestream.
+{-# ANN toChunksLast (PermitPatternMatches
+    [''Int,''Array]) #-}
+{-# ANN toChunksLast (PermitCalls ['lazy, 'hGetBufSome]) #-}
 {-# NOINLINE toChunksLast #-}
 toChunksLast :: Handle -> IO (Maybe Word8)
 toChunksLast inh = do
@@ -167,6 +186,9 @@ inspect $ 'toChunksLast `hasNoType` ''Step
 #endif
 
 -- | Count the number of bytes in a file.
+{-# ANN toChunksSumLengths (PermitPatternMatches
+    [''Int,''Array]) #-}
+{-# ANN toChunksSumLengths (PermitCalls ['lazy, 'hGetBufSome]) #-}
 {-# NOINLINE toChunksSumLengths #-}
 toChunksSumLengths :: Handle -> IO Int
 toChunksSumLengths inh =
@@ -179,6 +201,9 @@ inspect $ 'toChunksSumLengths `hasNoType` ''Step
 #endif
 
 -- | Sum the bytes in a file.
+{-# ANN toChunksCountBytes (PermitPatternMatches
+    [''Int,''Array]) #-}
+{-# ANN toChunksCountBytes (PermitCalls ['lazy, 'hGetBufSome]) #-}
 {-# NOINLINE toChunksCountBytes #-}
 toChunksCountBytes :: Handle -> IO Word8
 toChunksCountBytes inh = do
@@ -196,6 +221,10 @@ inspect $ 'toChunksCountBytes `hasNoType` ''Step
 -------------------------------------------------------------------------------
 
 -- | Count the number of lines in a file.
+{-# ANN toChunksSplitOnSuffix (PermitPatternMatches
+    [''Int,''MutArray,''Array]) #-}
+{-# ANN toChunksSplitOnSuffix (PermitConstructions [''MutArray]) #-}
+{-# ANN toChunksSplitOnSuffix (PermitCalls ['lazy, 'hGetBufSome]) #-}
 {-# NOINLINE toChunksSplitOnSuffix #-}
 toChunksSplitOnSuffix :: Handle -> IO Int
 toChunksSplitOnSuffix =
@@ -209,6 +238,10 @@ inspect $ 'toChunksSplitOnSuffix `hasNoType` ''Step
 #endif
 
 -- | Count the number of words in a file.
+{-# ANN toChunksSplitOn (PermitPatternMatches
+    [''Int,''MutArray,''Array]) #-}
+{-# ANN toChunksSplitOn (PermitConstructions [''MutArray]) #-}
+{-# ANN toChunksSplitOn (PermitCalls ['lazy, 'hGetBufSome]) #-}
 {-# NOINLINE toChunksSplitOn #-}
 toChunksSplitOn :: Handle -> IO Int
 toChunksSplitOn =
@@ -226,6 +259,12 @@ inspect $ 'toChunksSplitOn `hasNoType` ''Step
 -------------------------------------------------------------------------------
 
 -- | Lines and unlines
+{-# ANN copyChunksSplitInterposeSuffix (PermitPatternMatches
+    [''Int,''Array,''MutArray,''(),''Tuple'Fused]) #-}
+{-# ANN copyChunksSplitInterposeSuffix (PermitConstructions
+    [ ''Int, ''MutArray, ''Tuple'Fused, ''ArrayUnsafe]) #-}
+{-# ANN copyChunksSplitInterposeSuffix (PermitCalls
+    ['lazy, 'hGetBufSome, 'hPutBuf]) #-}
 {-# NOINLINE copyChunksSplitInterposeSuffix #-}
 copyChunksSplitInterposeSuffix :: Handle -> Handle -> IO ()
 copyChunksSplitInterposeSuffix inh outh =
@@ -239,6 +278,13 @@ inspect $ 'copyChunksSplitInterposeSuffix `hasNoType` ''Step
 #endif
 
 -- | Words and unwords
+{-# ANN copyChunksSplitInterpose (PermitPatternMatches
+    [''Int,''MutArray,''Array,''(,),''Maybe,''()
+    ,''Tuple'Fused]) #-}
+{-# ANN copyChunksSplitInterpose (PermitConstructions
+    [ ''Int, ''(,), ''MutArray, ''Maybe, ''Tuple'Fused, ''ArrayUnsafe]) #-}
+{-# ANN copyChunksSplitInterpose (PermitCalls
+    ['lazy, 'hGetBufSome, 'hPutBuf]) #-}
 {-# NOINLINE copyChunksSplitInterpose #-}
 copyChunksSplitInterpose :: Handle -> Handle -> IO ()
 copyChunksSplitInterpose inh outh =

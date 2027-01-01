@@ -36,8 +36,11 @@ module Streamly.Benchmark.Data.Parser.Sequence
 
 import Control.DeepSeq (NFData(..))
 import Data.Monoid (Sum(..))
+import GHC.Classes (IP)
+import Streamly.Internal.Data.Maybe.Strict (Maybe'(..))
 import System.Random (randomRIO)
-import Streamly.Internal.Data.Parser (ParseError(..))
+import Streamly.Internal.Data.Parser
+    (ParseError(..), Final, Initial, Parser, Step)
 import Streamly.Internal.Data.Stream (Stream)
 
 import qualified Streamly.Internal.Data.Fold as Fold
@@ -46,7 +49,9 @@ import qualified Streamly.Internal.Data.Stream as Stream
 
 import Test.Tasty.Bench hiding (env)
 import Streamly.Benchmark.Common
+import Fusion.Plugin.Types
 import Prelude hiding (sequence)
+import Streamly.Internal.Data.Fold (Tuple'Fused)
 
 #ifdef INSPECTION
 import GHC.Types (SPEC(..))
@@ -68,6 +73,7 @@ withStream value f = f . streamUnfoldrM value
 -- Stream transformation
 -------------------------------------------------------------------------------
 
+{-# ANN parseMany CheckFusion #-}
 {-# NOINLINE parseMany #-}
 parseMany :: Int -> Int -> Int -> IO ()
 parseMany n value =
@@ -87,6 +93,9 @@ inspect $ 'parseMany `hasNoType` ''SPEC
 inspect $ 'parseMany `hasNoType` ''S.FIterState
 #endif
 
+{-# ANN parseMany_GroupBy_LT (PermitPatternMatches [''Int, ''[]]) #-}
+-- ''Int is for the calls to unsafeTake, which GHC.List does not export.
+{-# ANN parseMany_GroupBy_LT (PermitConstructions [''[], ''Int]) #-}
 {-# NOINLINE parseMany_GroupBy_LT #-}
 parseMany_GroupBy_LT :: Int -> Int -> IO ()
 parseMany_GroupBy_LT value =
@@ -103,6 +112,9 @@ inspect $ 'parseMany_GroupBy_LT `hasNoType` ''S.FIterState
 inspect $ 'parseMany_GroupBy_LT `hasNoType` ''PR.GroupByState
 #endif
 
+{-# ANN parseMany_GroupBy_Eq (PermitPatternMatches [''Int, ''[]]) #-}
+-- ''Int is for the calls to unsafeTake, which GHC.List does not export.
+{-# ANN parseMany_GroupBy_Eq (PermitConstructions [''[], ''Int]) #-}
 {-# NOINLINE parseMany_GroupBy_Eq #-}
 parseMany_GroupBy_Eq :: Int -> Int -> IO ()
 parseMany_GroupBy_Eq value =
@@ -119,6 +131,11 @@ inspect $ 'parseMany_GroupBy_Eq `hasNoType` ''S.FIterState
 inspect $ 'parseMany_GroupBy_Eq `hasNoType` ''PR.GroupByState
 #endif
 
+{-# ANN parseMany_GroupByRolling_Bounded (PermitPatternMatches
+    [''Int, ''[]]) #-}
+-- ''Int is for the calls to unsafeTake, which GHC.List does not export.
+{-# ANN parseMany_GroupByRolling_Bounded (PermitConstructions
+    [''[], ''Int]) #-}
 {-# NOINLINE parseMany_GroupByRolling_Bounded #-}
 parseMany_GroupByRolling_Bounded :: Int -> Int -> IO ()
 parseMany_GroupByRolling_Bounded value =
@@ -136,6 +153,7 @@ inspect $ 'parseMany_GroupByRolling_Bounded `hasNoType` ''S.FIterState
 inspect $ 'parseMany_GroupByRolling_Bounded `hasNoType` ''PR.GroupByState
 #endif
 
+{-# ANN parseMany_GroupByRolling_OneGroup CheckFusion #-}
 {-# NOINLINE parseMany_GroupByRolling_OneGroup #-}
 parseMany_GroupByRolling_OneGroup :: Int -> Int -> IO ()
 parseMany_GroupByRolling_OneGroup value =
@@ -143,6 +161,11 @@ parseMany_GroupByRolling_OneGroup value =
           Stream.fold Fold.drain
         . Stream.parseMany (PR.groupByRolling (\_ _ -> True) Fold.drain)
 
+{-# ANN parseMany_GroupByRollingEither_LT (PermitPatternMatches
+    [''Int, ''[]]) #-}
+-- ''Int is for the calls to unsafeTake, which GHC.List does not export.
+{-# ANN parseMany_GroupByRollingEither_LT (PermitConstructions
+    [''[], ''Int]) #-}
 {-# NOINLINE parseMany_GroupByRollingEither_LT #-}
 parseMany_GroupByRollingEither_LT :: Int -> Int -> IO ()
 parseMany_GroupByRollingEither_LT value =
@@ -162,6 +185,11 @@ inspect $
     'parseMany_GroupByRollingEither_LT `hasNoType` ''PR.GroupByStatePair
 #endif
 
+{-# ANN parseMany_GroupByRollingEither_GT (PermitPatternMatches
+    [''Int, ''[]]) #-}
+-- ''Int is for the calls to unsafeTake, which GHC.List does not export.
+{-# ANN parseMany_GroupByRollingEither_GT (PermitConstructions
+    [''[], ''Int]) #-}
 {-# NOINLINE parseMany_GroupByRollingEither_GT #-}
 parseMany_GroupByRollingEither_GT :: Int -> Int -> IO ()
 parseMany_GroupByRollingEither_GT value =
@@ -170,6 +198,10 @@ parseMany_GroupByRollingEither_GT value =
         . Stream.parseMany
             (PR.groupByRollingEither (>) Fold.drain Fold.drain)
 
+{-# ANN parseMany_GroupByRollingEither_Alternating
+    (PermitPatternMatches [''Int, ''[]]) #-}
+{-# ANN parseMany_GroupByRollingEither_Alternating
+    (PermitConstructions [''[], ''Int]) #-}
 {-# NOINLINE parseMany_GroupByRollingEither_Alternating #-}
 parseMany_GroupByRollingEither_Alternating :: Int -> Int -> IO ()
 parseMany_GroupByRollingEither_Alternating value =
@@ -180,12 +212,30 @@ parseMany_GroupByRollingEither_Alternating value =
         -- Make the input unsorted.
         . fmap (\x -> if even x then x + 2 else x)
 
+{-# ANN sequence (PermitPatternMatches
+    [ ''[], ''Step, ''(,,), ''(,), ''Maybe', ''Parser, ''Initial
+    , ''Final, ''()
+    ]) #-}
+{-# ANN sequence (PermitConstructions
+    [ ''[], ''(,), ''Either, ''Int, ''Final, ''(,,), ''Maybe', ''Parser
+    , ''Initial, ''Step]) #-}
+{-# ANN sequence (PermitTypeClasses [''IP]) #-}
+{-# ANN sequence (PermitCalls ['error]) #-}
 {-# NOINLINE sequence #-}
 sequence :: Int -> Int -> IO (Either ParseError ())
 sequence value =
     withStream value
         $ Stream.parse (PR.sequence (Stream.repeat PR.one) Fold.drain)
 
+{-# ANN parseIterate (PermitPatternMatches
+    [ ''[], ''Int, ''Tuple'Fused, ''Step, ''(,), ''Bool
+    , ''Initial
+    , ''Final, ''Parser]) #-}
+{-# ANN parseIterate (PermitConstructions
+    [ ''Tuple'Fused, ''Initial, ''Int, ''[], ''(,), ''Step, ''Final
+    , ''Parser]) #-}
+{-# ANN parseIterate (PermitTypeClasses [''IP]) #-}
+{-# ANN parseIterate (PermitCalls ['error]) #-}
 {-# NOINLINE parseIterate #-}
 parseIterate :: Int -> Int -> Int -> IO ()
 parseIterate n value =

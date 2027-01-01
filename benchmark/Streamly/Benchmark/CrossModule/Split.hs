@@ -23,15 +23,23 @@
 module CrossModule.Split (benchmarks) where
 
 import Data.Char (ord)
-import Data.Word (Word8)
-import System.IO (Handle)
+import Data.Word (Word32, Word8)
+import System.IO (Handle, hGetBufSome)
+import GHC.Exts (lazy)
+import Streamly.Data.MutByteArray (MutByteArray)
 import Streamly.Internal.Data.Array (Array)
+import Streamly.Internal.Data.MutArray (FlattenState, GroupState, MutArray)
+import Streamly.Internal.Data.RingArray (RingArray)
+import Streamly.Internal.Data.Stream
+    (SplitOnSeqState, SplitOnSuffixSeqState, WordsByState)
+import Streamly.Internal.Data.SVar.Type (State)
 
 import qualified Streamly.Internal.Data.Array as Array
 import qualified Streamly.Internal.Data.Fold as Fold
 import qualified Streamly.Internal.Data.Stream as Stream
 import qualified Streamly.Internal.FileSystem.Handle as Handle
 
+import Fusion.Plugin.Types
 import Test.Tasty.Bench hiding (env)
 import Prelude hiding (last, length)
 import Streamly.Benchmark.Common
@@ -58,6 +66,9 @@ toarr :: String -> Array Word8
 toarr = Array.fromList . map (fromIntegral . ord)
 
 -- | Split on line feed.
+{-# ANN splitOn (PermitPatternMatches
+    [''Int, ''Array]) #-}
+{-# ANN splitOn (PermitCalls ['lazy, 'hGetBufSome]) #-}
 {-# NOINLINE splitOn #-}
 splitOn :: Handle -> IO Int
 splitOn inh =
@@ -76,6 +87,12 @@ inspect $ 'splitOn `hasNoType` ''MutArray.ArrayUnsafe  -- FH.read/A.read
 #endif
 
 -- | Words by space
+{-# ANN wordsBy (PermitPatternMatches
+    [''Int,''Array,''()
+    ,''Bool,''FlattenState,''MutByteArray,''WordsByState]) #-}
+{-# ANN wordsBy (PermitConstructions
+    [''WordsByState, ''FlattenState, ''MutByteArray]) #-}
+{-# ANN wordsBy (PermitCalls ['lazy, 'hGetBufSome]) #-}
 {-# NOINLINE wordsBy #-}
 wordsBy :: Handle -> IO Int
 wordsBy inh =
@@ -100,6 +117,14 @@ splitOneOf pats inh =
         $ Handle.read inh
 
 -- | Split on a word8 sequence.
+{-# ANN splitOnSeq (PermitPatternMatches
+    [''[],''Int,''MutArray,''Word8,''State,''Char
+    ,''Array,''Word,''(),''Word32,''FlattenState,''MutByteArray,''RingArray
+    ,''SplitOnSeqState,''IO,''GroupState]) #-}
+{-# ANN splitOnSeq (PermitConstructions
+    [ ''Int, ''Word, ''SplitOnSeqState, ''Word32, ''MutArray, ''State
+    , ''Word8, ''FlattenState, ''MutByteArray, ''RingArray, ''GroupState]) #-}
+{-# ANN splitOnSeq (PermitCalls ['lazy, 'hGetBufSome]) #-}
 {-# NOINLINE splitOnSeq #-}
 splitOnSeq :: String -> Handle -> IO Int
 splitOnSeq str inh =
@@ -114,6 +139,12 @@ inspect $ 'splitOnSeq `hasNoType` ''Fold.Step
 inspect $ 'splitOnSeq `hasNoType` ''SPEC
 #endif
 
+{-# ANN takeEndBy (PermitPatternMatches
+    [''Int,''Array,''Maybe,''FlattenState
+    ,''MutByteArray]) #-}
+{-# ANN takeEndBy (PermitConstructions
+    [''Maybe, ''FlattenState, ''MutByteArray]) #-}
+{-# ANN takeEndBy (PermitCalls ['lazy, 'hGetBufSome]) #-}
 {-# NOINLINE takeEndBy #-}
 takeEndBy :: Word8 -> Handle -> IO Int
 takeEndBy c inh =
@@ -131,6 +162,9 @@ inspect $ 'takeEndBy `hasNoType` ''Producer.ConcatState -- FH.read/UF.many
 inspect $ 'takeEndBy `hasNoType` ''MutArray.ArrayUnsafe  -- FH.read/A.read
 #endif
 
+{-# ANN takeEndBy_ (PermitPatternMatches
+    [''Int,''Array]) #-}
+{-# ANN takeEndBy_ (PermitCalls ['lazy, 'hGetBufSome]) #-}
 {-# NOINLINE takeEndBy_ #-}
 takeEndBy_ :: Word8 -> Handle -> IO Int
 takeEndBy_ c inh =
@@ -148,6 +182,13 @@ inspect $ 'takeEndBy_ `hasNoType` ''Producer.ConcatState -- FH.read/UF.many
 inspect $ 'takeEndBy_ `hasNoType` ''MutArray.ArrayUnsafe  -- FH.read/A.read
 #endif
 
+{-# ANN takeEndBySeq (PermitPatternMatches
+    [''[],''Int,''IO,''MutArray,''Word8,''State
+    ,''Char,''Array,''Word,''Word32,''GroupState,''MutByteArray]) #-}
+{-# ANN takeEndBySeq (PermitConstructions
+    [ ''Int, ''Word32, ''MutArray, ''State, ''Word8, ''Word, ''GroupState
+    , ''MutByteArray]) #-}
+{-# ANN takeEndBySeq (PermitCalls ['lazy, 'hGetBufSome]) #-}
 {-# NOINLINE takeEndBySeq #-}
 takeEndBySeq :: String -> Handle -> IO Int
 takeEndBySeq str inh =
@@ -165,6 +206,13 @@ inspect $ 'takeEndBySeq `hasNoType` ''Fold.Step
 inspect $ 'takeEndBySeq `hasNoType` ''SPEC
 #endif
 
+{-# ANN takeEndBySeq_ (PermitPatternMatches
+    [''[],''Int,''IO,''MutArray,''Word8,''State,''Char
+    ,''Array,''Word,''RingArray,''Word32,''GroupState,''MutByteArray]) #-}
+{-# ANN takeEndBySeq_ (PermitConstructions
+    [ ''Int, ''Word32, ''MutArray, ''State, ''Word8, ''Word, ''RingArray
+    , ''GroupState, ''MutByteArray]) #-}
+{-# ANN takeEndBySeq_ (PermitCalls ['lazy, 'hGetBufSome]) #-}
 {-# NOINLINE takeEndBySeq_ #-}
 takeEndBySeq_ :: String -> Handle -> IO Int
 takeEndBySeq_ str inh =
@@ -180,6 +228,13 @@ inspect $ 'takeEndBySeq_ `hasNoType` ''Fold.Step
 inspect $ 'takeEndBySeq_ `hasNoType` ''SPEC
 #endif
 
+-- XXX Move the array creation outside to reduce the permitted types.
+{-# ANN takeEndBySeq100k (PermitPatternMatches
+    [''Int,''Array,''Word,''Word32,''MutArray])
+    #-}
+{-# ANN takeEndBySeq100k (PermitConstructions
+    [''Int, ''Word32, ''Word, ''MutArray]) #-}
+{-# ANN takeEndBySeq100k (PermitCalls ['lazy, 'hGetBufSome]) #-}
 {-# NOINLINE takeEndBySeq100k #-}
 takeEndBySeq100k :: Handle -> IO Int
 takeEndBySeq100k inh = do
@@ -196,6 +251,12 @@ inspect $ 'takeEndBySeq100k `hasNoType` ''Fold.Step
 inspect $ 'takeEndBySeq100k `hasNoType` ''SPEC
 #endif
 
+{-# ANN takeEndBySeq_100k (PermitPatternMatches
+    [''Int,''Array,''Word,''RingArray,''Word32
+    ,''MutArray]) #-}
+{-# ANN takeEndBySeq_100k (PermitConstructions
+    [ ''Int, ''Word32, ''Word, ''RingArray, ''MutArray]) #-}
+{-# ANN takeEndBySeq_100k (PermitCalls ['lazy, 'hGetBufSome]) #-}
 {-# NOINLINE takeEndBySeq_100k #-}
 takeEndBySeq_100k :: Handle -> IO Int
 takeEndBySeq_100k inh = do
@@ -213,6 +274,14 @@ inspect $ 'takeEndBySeq_100k `hasNoType` ''SPEC
 #endif
 
 -- | Split on a word8 sequence.
+{-# ANN splitOnSeq100k (PermitPatternMatches
+    [''Int,''Array,''Word,''(),''Word32
+    ,''FlattenState,''MutByteArray,''Word8,''RingArray,''SplitOnSeqState
+    ,''MutArray,''Stream.Step]) #-}
+{-# ANN splitOnSeq100k (PermitConstructions
+    [ ''Int, ''Word, ''SplitOnSeqState, ''Word32, ''FlattenState
+    , ''MutByteArray, ''Word8, ''RingArray, ''MutArray, ''Stream.Step]) #-}
+{-# ANN splitOnSeq100k (PermitCalls ['lazy, 'hGetBufSome]) #-}
 {-# NOINLINE splitOnSeq100k #-}
 splitOnSeq100k :: Handle -> IO Int
 splitOnSeq100k inh = do
@@ -229,6 +298,15 @@ inspect $ 'splitOnSeq100k `hasNoType` ''SPEC
 #endif
 
 -- | Split on suffix sequence.
+{-# ANN splitOnSuffixSeq (PermitPatternMatches
+    [''[],''Int,''IO,''MutArray,''Word8,''State
+    ,''Char,''Array,''Word,''(),''Word32,''FlattenState,''MutByteArray
+    ,''SplitOnSuffixSeqState,''RingArray,''GroupState]) #-}
+{-# ANN splitOnSuffixSeq (PermitConstructions
+    [ ''Int, ''Word32, ''MutArray, ''State, ''Word8, ''Word
+    , ''SplitOnSuffixSeqState, ''FlattenState, ''MutByteArray
+    , ''RingArray, ''GroupState]) #-}
+{-# ANN splitOnSuffixSeq (PermitCalls ['lazy, 'hGetBufSome]) #-}
 {-# NOINLINE splitOnSuffixSeq #-}
 splitOnSuffixSeq :: String -> Handle -> IO Int
 splitOnSuffixSeq str inh =
@@ -245,6 +323,15 @@ inspect $ 'splitOnSuffixSeq `hasNoType` ''SPEC
 #endif
 
 -- | Split on suffix sequence.
+{-# ANN splitWithSuffixSeq (PermitPatternMatches
+    [''[],''Int,''IO,''MutArray,''Word8,''State
+    ,''Char,''Array,''Word,''(),''Word32,''FlattenState,''MutByteArray
+    ,''SplitOnSuffixSeqState,''RingArray,''GroupState]) #-}
+{-# ANN splitWithSuffixSeq (PermitConstructions
+    [ ''SplitOnSuffixSeqState, ''Int, ''Word32, ''MutArray, ''State
+    , ''Word8, ''Word, ''FlattenState, ''MutByteArray, ''RingArray
+    , ''GroupState]) #-}
+{-# ANN splitWithSuffixSeq (PermitCalls ['lazy, 'hGetBufSome]) #-}
 {-# NOINLINE splitWithSuffixSeq #-}
 splitWithSuffixSeq :: String -> Handle -> IO Int
 splitWithSuffixSeq str inh =

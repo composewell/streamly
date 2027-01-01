@@ -16,7 +16,7 @@ module Stream.Type.Nested
     ( benchmarks
     ) where
 
-import Streamly.Internal.Data.Stream (Stream)
+import Streamly.Internal.Data.Stream (Stream, Step)
 
 import qualified Streamly.Internal.Data.Stream as Stream
 
@@ -24,6 +24,7 @@ import Test.Tasty.Bench
 import Stream.Common hiding (benchIO)
 import Stream.Type.Basic (benchIO, withStream)
 import Streamly.Benchmark.Common
+import Fusion.Plugin.Types
 import Prelude hiding (concatMap, mapM, zipWith)
 
 mkCross :: Stream m a -> Stream.Nested m a
@@ -36,6 +37,8 @@ unCross = Stream.unNested
 -- Applicative
 -------------------------------------------------------------------------------
 
+{-# ANN ap_ApplicativeInstance_Pure_x2 (PermitPatternMatches [''Int]) #-}
+{-# ANN ap_ApplicativeInstance_Pure_x2 (PermitConstructions [''Int]) #-}
 {-# NOINLINE ap_ApplicativeInstance_Pure_x2 #-}
 ap_ApplicativeInstance_Pure_x2 :: Int -> Int -> IO ()
 ap_ApplicativeInstance_Pure_x2 linearCount start = drain $ unCross $
@@ -46,6 +49,11 @@ ap_ApplicativeInstance_Pure_x2 linearCount start = drain $ unCross $
 
     nestedCount2 = round (fromIntegral linearCount**(1/2::Double))
 
+{-# ANN bind_MonadInstance_Pure_x2 (PermitPatternMatches
+    [''Int,''Either,''Bool,''(,),''Stream,''Step]) #-}
+{-# ANN bind_MonadInstance_Pure_x2 (PermitConstructions
+    [''Step,''Either,''(,),''Int
+    ,''Stream]) #-}
 {-# NOINLINE bind_MonadInstance_Pure_x2 #-}
 bind_MonadInstance_Pure_x2 :: Int -> Int -> IO ()
 bind_MonadInstance_Pure_x2 linearCount start = drain $ unCross $ do
@@ -57,6 +65,11 @@ bind_MonadInstance_Pure_x2 linearCount start = drain $ unCross $ do
 
     nestedCount2 = round (fromIntegral linearCount**(1/2::Double))
 
+{-# ANN bind_MonadInstance_Pure_x3 (PermitPatternMatches
+    [''Int,''Either,''Bool,''(,),''Stream,''Step]) #-}
+{-# ANN bind_MonadInstance_Pure_x3 (PermitConstructions
+    [''Either,''Step,''(,),''Int
+    ,''Stream]) #-}
 {-# NOINLINE bind_MonadInstance_Pure_x3 #-}
 bind_MonadInstance_Pure_x3 :: Int -> Int -> IO ()
 bind_MonadInstance_Pure_x3 linearCount start = drain $ unCross $ do
@@ -69,6 +82,11 @@ bind_MonadInstance_Pure_x3 linearCount start = drain $ unCross $ do
 
     nestedCount3 = round (fromIntegral linearCount**(1/3::Double))
 
+{-# ANN bind_MonadInstance_FilterAllOut_Pure_x2 (PermitPatternMatches
+    [''Int,''Either,''Bool,''(,),''Stream,''Step]) #-}
+{-# ANN bind_MonadInstance_FilterAllOut_Pure_x2 (PermitConstructions
+    [''Step,''Stream,''Either
+    ,''(,),''Int]) #-}
 {-# NOINLINE bind_MonadInstance_FilterAllOut_Pure_x2 #-}
 bind_MonadInstance_FilterAllOut_Pure_x2 :: Int -> Int -> IO ()
 bind_MonadInstance_FilterAllOut_Pure_x2 linearCount start = drain $ unCross $ do
@@ -83,6 +101,11 @@ bind_MonadInstance_FilterAllOut_Pure_x2 linearCount start = drain $ unCross $ do
 
     nestedCount2 = round (fromIntegral linearCount**(1/2::Double))
 
+{-# ANN bind_MonadInstance_FilterAllIn_Pure_x2 (PermitPatternMatches
+    [''Int,''Either,''Bool,''(,),''Stream,''Step]) #-}
+{-# ANN bind_MonadInstance_FilterAllIn_Pure_x2 (PermitConstructions
+    [''Step,''Stream,''Either
+    ,''(,),''Int]) #-}
 {-# NOINLINE bind_MonadInstance_FilterAllIn_Pure_x2 #-}
 bind_MonadInstance_FilterAllIn_Pure_x2 :: Int -> Int -> IO ()
 bind_MonadInstance_FilterAllIn_Pure_x2 linearCount start = drain $ unCross $ do
@@ -97,6 +120,7 @@ bind_MonadInstance_FilterAllIn_Pure_x2 linearCount start = drain $ unCross $ do
 
     nestedCount2 = round (fromIntegral linearCount**(1/2::Double))
 
+{-# ANN crossWith CheckFusion #-}
 {-# NOINLINE crossWith #-}
 crossWith :: Int -> Int -> IO ()
 crossWith linearCount start = drain $
@@ -108,6 +132,8 @@ crossWith linearCount start = drain $
 
     nestedCount2 = round (fromIntegral linearCount**(1/2::Double))
 
+{-# ANN crossApply (PermitPatternMatches [''Int]) #-}
+{-# ANN crossApply (PermitConstructions [''Int]) #-}
 {-# NOINLINE crossApply #-}
 crossApply :: Int -> Int -> IO ()
 crossApply linearCount start = drain $
@@ -119,6 +145,7 @@ crossApply linearCount start = drain $
 
     nestedCount2 = round (fromIntegral linearCount**(1/2::Double))
 
+{-# ANN crossApplyFst CheckFusion #-}
 {-# NOINLINE crossApplyFst #-}
 crossApplyFst :: Int -> Int -> IO ()
 crossApplyFst linearCount start = drain $
@@ -130,6 +157,7 @@ crossApplyFst linearCount start = drain $
 
     nestedCount2 = round (fromIntegral linearCount**(1/2::Double))
 
+{-# ANN crossApplySnd CheckFusion #-}
 {-# NOINLINE crossApplySnd #-}
 crossApplySnd :: Int -> Int -> IO ()
 crossApplySnd linearCount start = drain $
@@ -145,12 +173,20 @@ crossApplySnd linearCount start = drain $
 -- Monad
 -------------------------------------------------------------------------------
 
+{-# ANN concatFor_x1 (PermitPatternMatches [''Bool,''Step]) #-}
+{-# ANN concatFor_x1 (PermitConstructions
+    [''Int,''Step]) #-}
 {-# NOINLINE concatFor_x1 #-}
 concatFor_x1 :: Int -> Int -> IO ()
 concatFor_x1 count = withStream count $ \s ->
     drain $ Stream.concatFor s $ \x ->
         Stream.fromPure $ x + 1
 
+{-# ANN concatFor_x2 (PermitPatternMatches
+    [''Either,''(,),''Bool,''Int,''Step,''Stream]) #-}
+{-# ANN concatFor_x2 (PermitConstructions
+    [''Int,''Step,''Either,''(,),''Stream
+    ]) #-}
 {-# NOINLINE concatFor_x2 #-}
 concatFor_x2 :: Int -> Int -> IO ()
 concatFor_x2 count = withStream count $ \s ->
@@ -159,6 +195,11 @@ concatFor_x2 count = withStream count $ \s ->
             Stream.concatFor s $ \y ->
                 Stream.fromPure $ x + y
 
+{-# ANN concatForM_x2 (PermitPatternMatches
+    [''Either,''(,),''Bool,''Int,''Step,''Stream]) #-}
+{-# ANN concatForM_x2 (PermitConstructions
+    [''Int,''Step,''Either,''(,),''Stream
+    ]) #-}
 {-# NOINLINE concatForM_x2 #-}
 concatForM_x2 :: Int -> Int -> IO ()
 concatForM_x2 count = withStream count $ \s ->
@@ -167,6 +208,11 @@ concatForM_x2 count = withStream count $ \s ->
             pure $ Stream.concatForM s $ \y ->
                 pure $ Stream.fromPure $ x + y
 
+{-# ANN concatFor_x3 (PermitPatternMatches
+    [''Either,''(,),''Bool,''Int,''Step,''Stream]) #-}
+{-# ANN concatFor_x3 (PermitConstructions
+    [''Int,''Step,''Either,''Stream,''(,)
+    ]) #-}
 {-# NOINLINE concatFor_x3 #-}
 concatFor_x3 :: Int -> Int -> IO ()
 concatFor_x3 count = withStream count $ \s ->
@@ -176,6 +222,11 @@ concatFor_x3 count = withStream count $ \s ->
                 Stream.concatFor s $ \z ->
                     Stream.fromPure $ x + y + z
 
+{-# ANN concatFor_x4 (PermitPatternMatches
+    [''Either,''(,),''Bool,''Int,''Step,''Stream]) #-}
+{-# ANN concatFor_x4 (PermitConstructions
+    [''Int,''Step,''Either,''Stream,''(,)
+    ]) #-}
 {-# NOINLINE concatFor_x4 #-}
 concatFor_x4 :: Int -> Int -> IO ()
 concatFor_x4 count = withStream count $ \s ->
@@ -186,6 +237,11 @@ concatFor_x4 count = withStream count $ \s ->
                     Stream.concatFor s $ \w ->
                         Stream.fromPure $ x + y + z + w
 
+{-# ANN concatFor_x5 (PermitPatternMatches
+    [''Either,''(,),''Bool,''Int,''Step,''Stream]) #-}
+{-# ANN concatFor_x5 (PermitConstructions
+    [''Int,''Step,''Either,''Stream,''(,)
+    ]) #-}
 {-# NOINLINE concatFor_x5 #-}
 concatFor_x5 :: Int -> Int -> IO ()
 concatFor_x5 count = withStream count $ \s ->
@@ -197,6 +253,11 @@ concatFor_x5 count = withStream count $ \s ->
                         Stream.concatFor s $ \u ->
                             Stream.fromPure $ x + y + z + w + u
 
+{-# ANN concatForM_x3 (PermitPatternMatches
+    [''Either,''(,),''Bool,''Int,''Step,''Stream]) #-}
+{-# ANN concatForM_x3 (PermitConstructions
+    [''Int,''Step,''Either,''Stream,''(,)
+    ]) #-}
 {-# NOINLINE concatForM_x3 #-}
 concatForM_x3 :: Int -> Int -> IO ()
 concatForM_x3 count = withStream count $ \s ->
@@ -206,6 +267,11 @@ concatForM_x3 count = withStream count $ \s ->
                 pure $ Stream.concatForM s $ \z ->
                     pure $ Stream.fromPure $ x + y + z
 
+{-# ANN concatFor_FilterAllIn_x2 (PermitPatternMatches
+    [''Either,''(,),''Bool,''Int,''Step,''Stream]) #-}
+{-# ANN concatFor_FilterAllIn_x2 (PermitConstructions
+    [''Stream,''Int,''Step,''Either,''(,)
+    ]) #-}
 {-# NOINLINE concatFor_FilterAllIn_x2 #-}
 concatFor_FilterAllIn_x2 :: Int -> Int -> IO ()
 concatFor_FilterAllIn_x2 count = withStream count $ \s ->
@@ -217,6 +283,11 @@ concatFor_FilterAllIn_x2 count = withStream count $ \s ->
                     then Stream.fromPure s1
                     else Stream.nil
 
+{-# ANN concatFor_FilterAllOut_x2 (PermitPatternMatches
+    [''Either,''(,),''Bool,''Int,''Step,''Stream]) #-}
+{-# ANN concatFor_FilterAllOut_x2 (PermitConstructions
+    [''Stream,''Int,''Step,''Either,''(,)
+    ]) #-}
 {-# NOINLINE concatFor_FilterAllOut_x2 #-}
 concatFor_FilterAllOut_x2 :: Int -> Int -> IO ()
 concatFor_FilterAllOut_x2 count = withStream count $ \s ->

@@ -30,7 +30,11 @@ module Streamly.Benchmark.Data.Parser.Applicative
   ) where
 
 import Control.DeepSeq (NFData(..))
-import Streamly.Internal.Data.Parser (ParseError(..))
+import GHC.Classes (IP)
+import Streamly.Internal.Data.Parser
+    ( ParseError(..), SeqAState, SeqParseState, Final, Initial, Parser, Step
+    , Tuple'Fused
+    )
 import Streamly.Internal.Data.Stream (Stream)
 import System.Random (randomRIO)
 import Test.Tasty.Bench (Benchmark, bench, nfIO)
@@ -42,6 +46,7 @@ import qualified Streamly.Internal.Data.Parser as PR
 import qualified Streamly.Data.Stream as Stream
 
 import Streamly.Benchmark.Common
+import Fusion.Plugin.Types
 import Prelude hiding (sequence, sequence_, sequenceA)
 
 #ifdef INSPECTION
@@ -59,6 +64,10 @@ benchIO name f = bench name $ nfIO $ randomRIO (1, 1 :: Int) >>= f
 withStream :: Int -> (Stream IO Int -> IO b) -> Int -> IO b
 withStream value f = f . streamUnfoldrM value
 
+{-# ANN ap_ApplicativeInstance_x2 (PermitPatternMatches
+    [''[], ''(,), ''Int]) #-}
+{-# ANN ap_ApplicativeInstance_x2 (PermitConstructions
+    [''(,), ''[], ''Int]) #-}
 {-# NOINLINE ap_ApplicativeInstance_x2 #-}
 ap_ApplicativeInstance_x2 :: Int -> Int -> IO (Either ParseError ((), ()))
 ap_ApplicativeInstance_x2 value =
@@ -79,6 +88,10 @@ inspect $ 'ap_ApplicativeInstance_x2 `hasNoType` ''FL.Step
 #endif
 
 {- HLINT ignore "Evaluate"-}
+{-# ANN ap_ApplicativeInstance_x4 (PermitPatternMatches
+    [''(), ''[], ''Int]) #-}
+{-# ANN ap_ApplicativeInstance_x4 (PermitConstructions
+    [''[], ''Int]) #-}
 {-# NOINLINE ap_ApplicativeInstance_x4 #-}
 ap_ApplicativeInstance_x4 :: Int -> Int -> IO (Either ParseError ())
 ap_ApplicativeInstance_x4 value =
@@ -91,6 +104,10 @@ ap_ApplicativeInstance_x4 value =
                 <*> PR.dropWhile (<= value)
             )
 
+{-# ANN ap_ApplicativeInstance_x8 (PermitPatternMatches
+    [''(), ''[], ''Int]) #-}
+{-# ANN ap_ApplicativeInstance_x8 (PermitConstructions
+    [''[], ''Int]) #-}
 {-# NOINLINE ap_ApplicativeInstance_x8 #-}
 ap_ApplicativeInstance_x8 :: Int -> Int -> IO (Either ParseError ())
 ap_ApplicativeInstance_x8 value =
@@ -107,6 +124,10 @@ ap_ApplicativeInstance_x8 value =
                 <*> PR.dropWhile (<= value)
             )
 
+{-# ANN discardFst_ApplicativeInstance_x2 (PermitPatternMatches
+    [''[], ''Int]) #-}
+{-# ANN discardFst_ApplicativeInstance_x2 (PermitConstructions
+    [''[], ''Int]) #-}
 {-# NOINLINE discardFst_ApplicativeInstance_x2 #-}
 discardFst_ApplicativeInstance_x2 ::
     Int -> Int -> IO (Either ParseError ())
@@ -126,6 +147,10 @@ inspect $ 'discardFst_ApplicativeInstance_x2 `hasNoType` ''FL.Step
 -- inspect $ 'discardFst_ApplicativeInstance_x2 `hasNoType` ''SeqAState
 #endif
 
+{-# ANN discardSnd_ApplicativeInstance_x2 (PermitPatternMatches
+    [''[], ''(), ''Int]) #-}
+{-# ANN discardSnd_ApplicativeInstance_x2 (PermitConstructions
+    [''[], ''Int]) #-}
 {-# NOINLINE discardSnd_ApplicativeInstance_x2 #-}
 discardSnd_ApplicativeInstance_x2 ::
     Int -> Int -> IO (Either ParseError ())
@@ -146,6 +171,10 @@ inspect $ 'discardSnd_ApplicativeInstance_x2 `hasNoType` ''FL.Step
 --     'discardSnd_ApplicativeInstance_x2 `hasNoType` ''SeqParseState
 #endif
 
+{-# ANN splitWith_x2 (PermitPatternMatches
+    [''[], ''(,), ''Int]) #-}
+{-# ANN splitWith_x2 (PermitConstructions
+    [''(,), ''[], ''Int]) #-}
 {-# NOINLINE splitWith_x2 #-}
 splitWith_x2 :: Int -> Int -> IO (Either ParseError ((), ()))
 splitWith_x2 value =
@@ -165,6 +194,9 @@ inspect $ 'splitWith_x2 `hasNoType` ''FL.Step
 -- inspect $ 'splitWith_x2 `hasNoType` ''SeqParseState
 #endif
 
+{-# ANN split_ (PermitPatternMatches [''[], ''Int]) #-}
+{-# ANN split_ (PermitConstructions
+    [''[], ''Int]) #-}
 {-# NOINLINE split_ #-}
 split_ :: Int -> Int -> IO (Either ParseError ())
 split_ value =
@@ -189,6 +221,15 @@ inspect $ 'split_ `hasNoType` ''FL.Step
 -------------------------------------------------------------------------------
 
 -- XXX The timing of this increased 3x after the stepify extract changes.
+{-# ANN sequenceA_ (PermitPatternMatches
+    [ ''SeqAState, ''Int, ''Parser, ''Initial, ''Step, ''Final
+    , ''[], ''IO, ''(,)
+    ]) #-}
+{-# ANN sequenceA_ (PermitConstructions
+    [ ''Final, ''SeqAState, ''Initial, ''Step, ''Parser, ''[], ''Int
+    , ''Either, ''(,)]) #-}
+{-# ANN sequenceA_ (PermitTypeClasses [''IP]) #-}
+{-# ANN sequenceA_ (PermitCalls ['error, 'undefined]) #-}
 {-# NOINLINE sequenceA_ #-}
 sequenceA_ :: Int -> Int -> IO (Either ParseError ())
 {- HLINT ignore "Use replicateM_"-}
@@ -197,6 +238,15 @@ sequenceA_ value =
         Stream.parse (F.sequenceA_ $ replicate value (PR.satisfy (> 0)))
 
 -- quadratic complexity
+{-# ANN sequenceA (PermitPatternMatches
+    [ ''[], ''SeqParseState, ''Step, ''Initial, ''Final, ''()
+    , ''Int, ''Parser, ''(,)
+    ]) #-}
+{-# ANN sequenceA (PermitConstructions
+    [ ''[], ''Int, ''Parser, ''Step, ''SeqParseState, ''Initial, ''Final
+    , ''(,)]) #-}
+{-# ANN sequenceA (PermitTypeClasses [''IP]) #-}
+{-# ANN sequenceA (PermitCalls ['error, 'undefined]) #-}
 {-# NOINLINE sequenceA #-}
 sequenceA :: Int -> Int -> IO Int
 sequenceA value start = do
@@ -206,6 +256,15 @@ sequenceA value start = do
     return $ length x
 
 -- quadratic complexity
+{-# ANN sequence (PermitPatternMatches
+    [ ''SeqParseState, ''Step, ''Initial, ''[], ''Final, ''()
+    , ''Int, ''Parser, ''(,)
+    ]) #-}
+{-# ANN sequence (PermitConstructions
+    [ ''Parser, ''Step, ''SeqParseState, ''[], ''Initial, ''Final, ''Int
+    , ''(,)]) #-}
+{-# ANN sequence (PermitTypeClasses [''IP]) #-}
+{-# ANN sequence (PermitCalls ['error, 'undefined]) #-}
 {-# NOINLINE sequence #-}
 sequence :: Int -> Int -> IO Int
 sequence value start = do
@@ -214,6 +273,15 @@ sequence value start = do
             start
     return $ length x
 
+{-# ANN sequence_ (PermitPatternMatches
+    [ ''SeqAState, ''Tuple'Fused, ''Int, ''Parser
+    , ''Initial, ''Step, ''Final, ''[], ''IO, ''(,)
+    ]) #-}
+{-# ANN sequence_ (PermitConstructions
+    [ ''Final, ''SeqAState, ''Initial, ''Step, ''Tuple'Fused, ''Int
+    , ''Parser, ''[], ''Either, ''(,)]) #-}
+{-# ANN sequence_ (PermitTypeClasses [''IP]) #-}
+{-# ANN sequence_ (PermitCalls ['error, 'undefined]) #-}
 {-# NOINLINE sequence_ #-}
 sequence_ :: Int -> Int -> IO (Either ParseError ())
 sequence_ value =

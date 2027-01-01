@@ -32,6 +32,7 @@ import qualified Streamly.Internal.Data.Stream as Stream
 
 import Test.Tasty.Bench
 import Streamly.Benchmark.Common
+import Fusion.Plugin.Types
 import Prelude hiding (reverse, tail)
 
 #ifdef INSPECTION
@@ -58,6 +59,8 @@ sourceUnfoldrState value n = Stream.unfoldrM step n
             put (s + 1)
             return (Just (s, cnt + 1))
 
+{-# ANN evalStateT (PermitPatternMatches [''Int]) #-}
+{-# ANN evalStateT (PermitConstructions [''Int]) #-}
 {-# NOINLINE evalStateT #-}
 evalStateT :: Int -> Int -> IO ()
 evalStateT value n =
@@ -72,6 +75,8 @@ inspect $ 'evalStateT `hasNoType` ''Fold.Step
 inspect $ 'evalStateT `hasNoType` ''SPEC
 #endif
 
+{-# ANN liftInner (PermitPatternMatches [''Int]) #-}
+{-# ANN liftInner (PermitConstructions [''Int]) #-}
 {-# NOINLINE liftInner #-}
 liftInner :: Int -> Int -> IO ()
 liftInner value n =
@@ -88,6 +93,7 @@ inspect $ 'liftInner `hasNoType` ''SPEC
 #endif
 
 -- NOTE: eta expansion is required to eliminate Step pattern match
+{-# ANN generalizeInner_Identity CheckFusion #-}
 {-# NOINLINE generalizeInner_Identity #-}
 generalizeInner_Identity :: Int -> Int -> IO Int
 generalizeInner_Identity value n =
@@ -101,6 +107,7 @@ inspect $ 'generalizeInner_Identity `hasNoType` ''Fold.Step
 inspect $ 'generalizeInner_Identity `hasNoType` ''SPEC
 #endif
 
+{-# ANN generalizeInner_IO CheckFusion #-}
 {-# NOINLINE generalizeInner_IO #-}
 generalizeInner_IO :: Int -> Int -> IO Int
 generalizeInner_IO value n =

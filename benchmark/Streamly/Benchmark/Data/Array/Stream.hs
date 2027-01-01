@@ -30,7 +30,7 @@ import Control.DeepSeq (NFData(..))
 import Control.Monad (void, when)
 import Control.Monad.Catch (MonadCatch)
 import Data.Maybe (isJust)
-import Streamly.Internal.Data.Stream (Stream)
+import Streamly.Internal.Data.Stream (Stream, Step)
 import Streamly.Internal.Data.StreamK (StreamK)
 import System.Random (randomRIO)
 import Prelude hiding ()
@@ -39,11 +39,18 @@ import qualified Streamly.Data.Stream as Stream
 import qualified Streamly.Internal.Data.Array as Array
 import qualified Streamly.Internal.Data.Fold as Fold
 import qualified Streamly.Internal.Data.Parser as Parser
+import qualified Streamly.Internal.Data.ParserK as ParserK
 import qualified Streamly.Internal.Data.StreamK as StreamK
+import Streamly.Internal.Data.SVar.Type (State)
 
 import Test.Tasty.Bench hiding (env)
 import Streamly.Benchmark.Common
+import Fusion.Plugin.Types
 import Control.Monad.IO.Class (MonadIO)
+import GHC.Classes (IP)
+import Streamly.Data.MutByteArray (Unbox)
+import Streamly.Internal.Data.Array (Array)
+import Streamly.Internal.Data.ParserK (Input)
 
 -------------------------------------------------------------------------------
 -- Utilities
@@ -84,10 +91,24 @@ drainWhile p = Parser.takeWhile p Fold.drain
 -- lists and then generate stream from list inside, but then the list-stream
 -- boundary will remain unfused.
 
+{-# ANN foldBreak_Drain (PermitPatternMatches
+    [''State, ''Step]) #-}
+{-# ANN foldBreak_Drain (PermitConstructions
+    [''Fold.Step, ''State]) #-}
+{-# ANN foldBreak_Drain (PermitTypeClasses [''MonadIO, ''Unbox]) #-}
+{-# ANN foldBreak_Drain DumpCore #-}
 {-# NOINLINE foldBreak_Drain #-}
 foldBreak_Drain :: Stream IO (Array.Array Int) -> IO ()
 foldBreak_Drain s = void $ Array.foldBreak Fold.drain $ StreamK.fromStream s
 
+{-# ANN parseBreak_TakeWhile (PermitPatternMatches
+    [ ''[], ''ParserK.Step, ''Array, ''(,), ''IO, ''Input, ''State, ''Step
+    ]) #-}
+{-# ANN parseBreak_TakeWhile (PermitConstructions
+    [ ''Int, ''State, ''[], ''(,), ''Either, ''Array, ''ParserK.Step
+    , ''Input]) #-}
+{-# ANN parseBreak_TakeWhile (PermitTypeClasses [''IP, ''Show]) #-}
+{-# ANN parseBreak_TakeWhile (PermitCalls ['error]) #-}
 {-# NOINLINE parseBreak_TakeWhile #-}
 parseBreak_TakeWhile :: Int -> Stream IO (Array.Array Int) -> IO ()
 parseBreak_TakeWhile value s =
@@ -95,12 +116,24 @@ parseBreak_TakeWhile value s =
             (Array.toParserK (drainWhile (< value)))
             (StreamK.fromStream s)
 
+{-# ANN foldBreak_One_Recursive (PermitPatternMatches [''(,), ''Maybe]) #-}
+{-# ANN foldBreak_One_Recursive (PermitConstructions
+    [''Fold.Step, ''Maybe]) #-}
+{-# ANN foldBreak_One_Recursive (PermitTypeClasses
+    [''MonadIO, ''Unbox]) #-}
 {-# NOINLINE foldBreak_One_Recursive #-}
 foldBreak_One_Recursive :: StreamK IO (Array.Array Int) -> IO ()
 foldBreak_One_Recursive s = do
     (r, s1) <- Array.foldBreak Fold.one s
     when (isJust r) $ foldBreak_One_Recursive s1
 
+{-# ANN parseBreak_One_Recursive (PermitPatternMatches
+    [ ''Input, ''Array, ''[], ''ParserK.Step, ''(,), ''IO, ''Either
+    ]) #-}
+{-# ANN parseBreak_One_Recursive (PermitConstructions
+    [ ''Int, ''ParserK.Step, ''[], ''(,), ''Either, ''Array, ''Input]) #-}
+{-# ANN parseBreak_One_Recursive (PermitTypeClasses [''IP, ''Show]) #-}
+{-# ANN parseBreak_One_Recursive (PermitCalls ['error]) #-}
 {-# NOINLINE parseBreak_One_Recursive #-}
 parseBreak_One_Recursive :: StreamK IO (Array.Array Int) -> IO ()
 parseBreak_One_Recursive s = do

@@ -16,29 +16,54 @@ import qualified Array.Stream as ArrayStream
 -- import qualified Streamly.Data.Array as A
 import qualified Streamly.Internal.Data.Array as A
 
+-- Imported for the types named in the fusion-plugin annotations below and in
+-- the included Array/Common.hs.
+import qualified Streamly.Internal.Data.RingArray as RingArray
+import GHC.Exts (SPEC, lazy)
+
 import Array.Type
     (typeCommonBenchmarks, benchIO, withArray, withStream)
+import Streamly.Internal.Data.MutArray (ArrayUnsafe, GroupState, MutArray)
+import Streamly.Internal.Data.SVar.Type (State)
+import Streamly.Internal.Data.MutByteArray (MutByteArray)
 
 #if __GLASGOW_HASKELL__ >= 810
 type Arr :: Type -> Type
 #endif
 type Arr = A.Array
 
+-- Selects the unboxed-array variant of the fusion-plugin annotations in the
+-- shared include below.
+#define ARRAY_UNBOXED
 #include "Streamly/Benchmark/Data/Array/Common.hs"
 
 -------------------------------------------------------------------------------
 -- Bench Ops
 -------------------------------------------------------------------------------
 
+{-# ANN fromList_IsList (PermitPatternMatches
+    [ ''MutArray, ''[], ''Int, ''State, ''IO, ''GroupState
+    , ''MutByteArray]) #-}
+{-# ANN fromList_IsList (PermitConstructions
+    [ ''MutArray, ''State, ''Int, ''[]
+    , ''GroupState, ''MutByteArray]) #-}
+{-# ANN fromList_IsList (PermitCalls ['lazy]) #-}
 {-# NOINLINE fromList_IsList #-}
 fromList_IsList :: Int -> Int -> IO (Arr Int)
 fromList_IsList value n = return $! GHC.fromList [n..n+value]
 
+{-# ANN fromString_IsString (PermitPatternMatches
+    [ ''MutArray, ''[], ''Char, ''Int, ''State, ''IO, ''GroupState
+    , ''MutByteArray]) #-}
+{-# ANN fromString_IsString (PermitConstructions
+    [''MutArray, ''State, ''Int, ''[], ''GroupState, ''MutByteArray]) #-}
+{-# ANN fromString_IsString (PermitCalls ['lazy]) #-}
 {-# NOINLINE fromString_IsString #-}
 fromString_IsString :: Int -> Int -> IO (Arr P.Char)
 fromString_IsString value n =
     return $! GHC.fromString (P.replicate (n + value) 'a')
 
+{-# ANN toList_length_IsList CheckFusion #-}
 {-# NOINLINE toList_length_IsList #-}
 toList_length_IsList :: Int -> Int -> IO Int
 toList_length_IsList value =

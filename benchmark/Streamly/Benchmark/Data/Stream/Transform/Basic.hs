@@ -22,14 +22,13 @@
 module Stream.Transform.Basic (benchmarks) where
 
 #ifdef INSPECTION
-import GHC.Types (SPEC(..))
-import Streamly.Internal.Data.Stream (LoopState, Step)
 import Test.Inspection
 import qualified Streamly.Internal.Data.Producer as Producer
 #endif
 
+import GHC.Types (SPEC(..))
 import Control.Monad.IO.Class (MonadIO(..))
-import Streamly.Internal.Data.Stream (Stream)
+import Streamly.Internal.Data.Stream (Stream, Step, LoopState)
 
 import qualified Stream.Common as Common
 import qualified Streamly.Internal.Data.Fold as FL
@@ -41,7 +40,12 @@ import Test.Tasty.Bench
 import Stream.Common hiding (scanl', benchIO)
 import Stream.Type (benchIO, withStream)
 import Streamly.Benchmark.Common
+import Fusion.Plugin.Types
+import Streamly.Internal.Data.SVar.Type (State)
+import Streamly.Data.Array (Array)
+import Streamly.Data.MutByteArray (MutByteArray)
 import Prelude hiding (sequence, mapM, reverse)
+import Streamly.Internal.Data.MutArray (GroupState)
 
 -------------------------------------------------------------------------------
 -- Pipelines (stream-to-stream transformations)
@@ -59,6 +63,7 @@ import Prelude hiding (sequence, mapM, reverse)
 scanl' :: MonadIO m => Int -> Stream m Int -> m ()
 scanl' n = composeN n $ Stream.scanl' (+) 0
 
+{-# ANN scanl'_x1 CheckFusion #-}
 {-# NOINLINE scanl'_x1 #-}
 scanl'_x1 :: Int -> Int -> IO ()
 scanl'_x1 value = withStream value (scanl' 1)
@@ -68,6 +73,7 @@ inspect $ hasNoTypeClasses 'scanl'_x1
 inspect $ 'scanl'_x1 `hasNoType` ''Step
 #endif
 
+{-# ANN scanl'_x4 CheckFusion #-}
 {-# NOINLINE scanl'_x4 #-}
 scanl'_x4 :: Int -> Int -> IO ()
 scanl'_x4 value = withStream value (scanl' 4)
@@ -81,6 +87,7 @@ inspect $ 'scanl'_x4 `hasNoType` ''Step
 scanlM' :: MonadIO m => Int -> Stream m Int -> m ()
 scanlM' n = composeN n $ Stream.scanlM' (\b a -> return $ b + a) (return 0)
 
+{-# ANN scanlM'_x1 CheckFusion #-}
 {-# NOINLINE scanlM'_x1 #-}
 scanlM'_x1 :: Int -> Int -> IO ()
 scanlM'_x1 value = withStream value (scanlM' 1)
@@ -90,6 +97,7 @@ inspect $ hasNoTypeClasses 'scanlM'_x1
 inspect $ 'scanlM'_x1 `hasNoType` ''Step
 #endif
 
+{-# ANN scanlM'_x4 CheckFusion #-}
 {-# NOINLINE scanlM'_x4 #-}
 scanlM'_x4 :: Int -> Int -> IO ()
 scanlM'_x4 value = withStream value (scanlM' 4)
@@ -103,6 +111,7 @@ inspect $ 'scanlM'_x4 `hasNoType` ''Step
 scanl1' :: MonadIO m => Int -> Stream m Int -> m ()
 scanl1' n = composeN n $ Stream.scanl1' (+)
 
+{-# ANN scanl1'_x1 CheckFusion #-}
 {-# NOINLINE scanl1'_x1 #-}
 scanl1'_x1 :: Int -> Int -> IO ()
 scanl1'_x1 value = withStream value (scanl1' 1)
@@ -112,6 +121,7 @@ inspect $ hasNoTypeClasses 'scanl1'_x1
 inspect $ 'scanl1'_x1 `hasNoType` ''Step
 #endif
 
+{-# ANN scanl1'_x4 CheckFusion #-}
 {-# NOINLINE scanl1'_x4 #-}
 scanl1'_x4 :: Int -> Int -> IO ()
 scanl1'_x4 value = withStream value (scanl1' 4)
@@ -125,6 +135,7 @@ inspect $ 'scanl1'_x4 `hasNoType` ''Step
 scanl1M' :: MonadIO m => Int -> Stream m Int -> m ()
 scanl1M' n = composeN n $ Stream.scanl1M' (\b a -> return $ b + a)
 
+{-# ANN scanl1M'_x1 CheckFusion #-}
 {-# NOINLINE scanl1M'_x1 #-}
 scanl1M'_x1 :: Int -> Int -> IO ()
 scanl1M'_x1 value = withStream value (scanl1M' 1)
@@ -134,6 +145,7 @@ inspect $ hasNoTypeClasses 'scanl1M'_x1
 inspect $ 'scanl1M'_x1 `hasNoType` ''Step
 #endif
 
+{-# ANN scanl1M'_x4 CheckFusion #-}
 {-# NOINLINE scanl1M'_x4 #-}
 scanl1M'_x4 :: Int -> Int -> IO ()
 scanl1M'_x4 value = withStream value (scanl1M' 4)
@@ -147,6 +159,7 @@ inspect $ 'scanl1M'_x4 `hasNoType` ''Step
 scan :: MonadIO m => Int -> Stream m Int -> m ()
 scan n = composeN n $ Stream.scanl Scanl.sum
 
+{-# ANN scanl_x1 CheckFusion #-}
 {-# NOINLINE scanl_x1 #-}
 scanl_x1 :: Int -> Int -> IO ()
 scanl_x1 value = withStream value (scan 1)
@@ -159,6 +172,7 @@ inspect $ 'scanl_x1 `hasNoType` ''FL.Step
 inspect $ 'scanl_x1 `hasNoType` ''SPEC
 #endif
 
+{-# ANN scanl_x4 CheckFusion #-}
 {-# NOINLINE scanl_x4 #-}
 scanl_x4 :: Int -> Int -> IO ()
 scanl_x4 value = withStream value (scan 4)
@@ -175,6 +189,7 @@ inspect $ 'scanl_x4 `hasNoType` ''SPEC
 postscan :: MonadIO m => Int -> Stream m Int -> m ()
 postscan n = composeN n $ Stream.postscanl Scanl.sum
 
+{-# ANN postscanl_x1 CheckFusion #-}
 {-# NOINLINE postscanl_x1 #-}
 postscanl_x1 :: Int -> Int -> IO ()
 postscanl_x1 value = withStream value (postscan 1)
@@ -187,6 +202,7 @@ inspect $ 'postscanl_x1 `hasNoType` ''FL.Step
 inspect $ 'postscanl_x1 `hasNoType` ''SPEC
 #endif
 
+{-# ANN postscanl_x4 CheckFusion #-}
 {-# NOINLINE postscanl_x4 #-}
 postscanl_x4 :: Int -> Int -> IO ()
 postscanl_x4 value = withStream value (postscan 4)
@@ -203,6 +219,7 @@ inspect $ 'postscanl_x4 `hasNoType` ''SPEC
 postscanl' :: MonadIO m => Int -> Stream m Int -> m ()
 postscanl' n = composeN n $ Stream.postscanl' (+) 0
 
+{-# ANN postscanl'_x1 CheckFusion #-}
 {-# NOINLINE postscanl'_x1 #-}
 postscanl'_x1 :: Int -> Int -> IO ()
 postscanl'_x1 value = withStream value (postscanl' 1)
@@ -212,6 +229,10 @@ inspect $ hasNoTypeClasses 'postscanl'_x1
 inspect $ 'postscanl'_x1 `hasNoType` ''Step
 #endif
 
+{-# ANN postscanl'_x4 (PermitPatternMatches
+    [''Maybe,''(,),''Int,''Step,''Stream,''State]) #-}
+{-# ANN postscanl'_x4 (PermitConstructions
+    [''Int,''(,),''Maybe,''Step,''State,''Stream]) #-}
 {-# NOINLINE postscanl'_x4 #-}
 postscanl'_x4 :: Int -> Int -> IO ()
 postscanl'_x4 value = withStream value (postscanl' 4)
@@ -226,6 +247,7 @@ postscanlM' :: MonadIO m => Int -> Stream m Int -> m ()
 postscanlM' n =
     composeN n $ Stream.postscanlM' (\b a -> return $ b + a) (return 0)
 
+{-# ANN postscanlM'_x1 CheckFusion #-}
 {-# NOINLINE postscanlM'_x1 #-}
 postscanlM'_x1 :: Int -> Int -> IO ()
 postscanlM'_x1 value = withStream value (postscanlM' 1)
@@ -235,6 +257,7 @@ inspect $ hasNoTypeClasses 'postscanlM'_x1
 inspect $ 'postscanlM'_x1 `hasNoType` ''Step
 #endif
 
+{-# ANN postscanlM'_x4 CheckFusion #-}
 {-# NOINLINE postscanlM'_x4 #-}
 postscanlM'_x4 :: Int -> Int -> IO ()
 postscanlM'_x4 value = withStream value (postscanlM' 4)
@@ -248,6 +271,7 @@ inspect $ 'postscanlM'_x4 `hasNoType` ''Step
 sequence :: MonadAsync m => Stream m (m Int) -> m ()
 sequence = Common.drain . Stream.sequence
 
+{-# ANN sequence_x1 CheckFusion #-}
 {-# NOINLINE sequence_x1 #-}
 sequence_x1 :: Int -> Int -> IO ()
 sequence_x1 value = sequence . sourceUnfoldrAction value
@@ -263,6 +287,7 @@ inspect $ 'sequence_x1 `hasNoType` ''SPEC
 tap :: MonadIO m => Int -> Stream m Int -> m ()
 tap n = composeN n $ Stream.tap FL.sum
 
+{-# ANN tap_x1 CheckFusion #-}
 {-# NOINLINE tap_x1 #-}
 tap_x1 :: Int -> Int -> IO ()
 tap_x1 value = withStream value (tap 1)
@@ -296,6 +321,7 @@ foldrTMap n =
 trace :: MonadAsync m => Int -> Stream m Int -> m ()
 trace n = composeN n $ Stream.trace return
 
+{-# ANN trace_x4 CheckFusion #-}
 {-# NOINLINE trace_x4 #-}
 trace_x4 :: Int -> Int -> IO ()
 trace_x4 value = withStream value (trace 4)
@@ -315,6 +341,7 @@ inspect $ 'trace_x4 `hasNoType` ''SPEC
 filterEven :: MonadIO m => Int -> Stream m Int -> m ()
 filterEven n = composeN n $ Stream.filter even
 
+{-# ANN filter_Even_x1 CheckFusion #-}
 {-# NOINLINE filter_Even_x1 #-}
 filter_Even_x1 :: Int -> Int -> IO ()
 filter_Even_x1 value = withStream value (filterEven 1)
@@ -326,6 +353,7 @@ inspect $ 'filter_Even_x1 `hasNoType` ''FL.Step
 inspect $ 'filter_Even_x1 `hasNoType` ''SPEC
 #endif
 
+{-# ANN filter_Even_x4 CheckFusion #-}
 {-# NOINLINE filter_Even_x4 #-}
 filter_Even_x4 :: Int -> Int -> IO ()
 filter_Even_x4 value = withStream value (filterEven 4)
@@ -341,6 +369,7 @@ inspect $ 'filter_Even_x4 `hasNoType` ''SPEC
 filterAllOut :: MonadIO m => Int -> Int -> Stream m Int -> m ()
 filterAllOut value n = composeN n $ Stream.filter (> (value + 1))
 
+{-# ANN filter_AllOut_x1 CheckFusion #-}
 {-# NOINLINE filter_AllOut_x1 #-}
 filter_AllOut_x1 :: Int -> Int -> IO ()
 filter_AllOut_x1 value = withStream value (filterAllOut value 1)
@@ -352,6 +381,7 @@ inspect $ 'filter_AllOut_x1 `hasNoType` ''FL.Step
 inspect $ 'filter_AllOut_x1 `hasNoType` ''SPEC
 #endif
 
+{-# ANN filter_AllOut_x4 CheckFusion #-}
 {-# NOINLINE filter_AllOut_x4 #-}
 filter_AllOut_x4 :: Int -> Int -> IO ()
 filter_AllOut_x4 value = withStream value (filterAllOut value 4)
@@ -367,6 +397,7 @@ inspect $ 'filter_AllOut_x4 `hasNoType` ''SPEC
 filterAllIn :: MonadIO m => Int -> Int -> Stream m Int -> m ()
 filterAllIn value n = composeN n $ Stream.filter (<= (value + 1))
 
+{-# ANN filter_AllIn_x1 CheckFusion #-}
 {-# NOINLINE filter_AllIn_x1 #-}
 filter_AllIn_x1 :: Int -> Int -> IO ()
 filter_AllIn_x1 value = withStream value (filterAllIn value 1)
@@ -378,6 +409,7 @@ inspect $ 'filter_AllIn_x1 `hasNoType` ''FL.Step
 inspect $ 'filter_AllIn_x1 `hasNoType` ''SPEC
 #endif
 
+{-# ANN filter_AllIn_x4 CheckFusion #-}
 {-# NOINLINE filter_AllIn_x4 #-}
 filter_AllIn_x4 :: Int -> Int -> IO ()
 filter_AllIn_x4 value = withStream value (filterAllIn value 4)
@@ -393,6 +425,7 @@ inspect $ 'filter_AllIn_x4 `hasNoType` ''SPEC
 filterMEven :: MonadIO m => Int -> Stream m Int -> m ()
 filterMEven n = composeN n $ Stream.filterM (return . even)
 
+{-# ANN filterM_Even_x1 CheckFusion #-}
 {-# NOINLINE filterM_Even_x1 #-}
 filterM_Even_x1 :: Int -> Int -> IO ()
 filterM_Even_x1 value = withStream value (filterMEven 1)
@@ -404,6 +437,7 @@ inspect $ 'filterM_Even_x1 `hasNoType` ''FL.Step
 inspect $ 'filterM_Even_x1 `hasNoType` ''SPEC
 #endif
 
+{-# ANN filterM_Even_x4 CheckFusion #-}
 {-# NOINLINE filterM_Even_x4 #-}
 filterM_Even_x4 :: Int -> Int -> IO ()
 filterM_Even_x4 value = withStream value (filterMEven 4)
@@ -420,6 +454,7 @@ filterMAllOut :: MonadIO m => Int -> Int -> Stream m Int -> m ()
 filterMAllOut value n =
     composeN n $ Stream.filterM (\x -> return $ x > (value + 1))
 
+{-# ANN filterM_AllOut_x1 CheckFusion #-}
 {-# NOINLINE filterM_AllOut_x1 #-}
 filterM_AllOut_x1 :: Int -> Int -> IO ()
 filterM_AllOut_x1 value = withStream value (filterMAllOut value 1)
@@ -431,6 +466,7 @@ inspect $ 'filterM_AllOut_x1 `hasNoType` ''FL.Step
 inspect $ 'filterM_AllOut_x1 `hasNoType` ''SPEC
 #endif
 
+{-# ANN filterM_AllOut_x4 CheckFusion #-}
 {-# NOINLINE filterM_AllOut_x4 #-}
 filterM_AllOut_x4 :: Int -> Int -> IO ()
 filterM_AllOut_x4 value = withStream value (filterMAllOut value 4)
@@ -447,6 +483,7 @@ filterMAllIn :: MonadIO m => Int -> Int -> Stream m Int -> m ()
 filterMAllIn value n =
     composeN n $ Stream.filterM (\x -> return $ x <= (value + 1))
 
+{-# ANN filterM_AllIn_x1 CheckFusion #-}
 {-# NOINLINE filterM_AllIn_x1 #-}
 filterM_AllIn_x1 :: Int -> Int -> IO ()
 filterM_AllIn_x1 value = withStream value (filterMAllIn value 1)
@@ -458,6 +495,7 @@ inspect $ 'filterM_AllIn_x1 `hasNoType` ''FL.Step
 inspect $ 'filterM_AllIn_x1 `hasNoType` ''SPEC
 #endif
 
+{-# ANN filterM_AllIn_x4 CheckFusion #-}
 {-# NOINLINE filterM_AllIn_x4 #-}
 filterM_AllIn_x4 :: Int -> Int -> IO ()
 filterM_AllIn_x4 value = withStream value (filterMAllIn value 4)
@@ -473,6 +511,7 @@ inspect $ 'filterM_AllIn_x4 `hasNoType` ''SPEC
 dropOne :: MonadIO m => Int -> Stream m Int -> m ()
 dropOne n = composeN n $ Stream.drop 1
 
+{-# ANN drop_One_x1 CheckFusion #-}
 {-# NOINLINE drop_One_x1 #-}
 drop_One_x1 :: Int -> Int -> IO ()
 drop_One_x1 value = withStream value (dropOne 1)
@@ -484,6 +523,7 @@ inspect $ 'drop_One_x1 `hasNoType` ''FL.Step
 inspect $ 'drop_One_x1 `hasNoType` ''SPEC
 #endif
 
+{-# ANN drop_One_x4 CheckFusion #-}
 {-# NOINLINE drop_One_x4 #-}
 drop_One_x4 :: Int -> Int -> IO ()
 drop_One_x4 value = withStream value (dropOne 4)
@@ -499,6 +539,7 @@ inspect $ 'drop_One_x4 `hasNoType` ''SPEC
 dropAll :: MonadIO m => Int -> Int -> Stream m Int -> m ()
 dropAll value n = composeN n $ Stream.drop (value + 1)
 
+{-# ANN drop_All_x1 CheckFusion #-}
 {-# NOINLINE drop_All_x1 #-}
 drop_All_x1 :: Int -> Int -> IO ()
 drop_All_x1 value = withStream value (dropAll value 1)
@@ -510,6 +551,7 @@ inspect $ 'drop_All_x1 `hasNoType` ''FL.Step
 inspect $ 'drop_All_x1 `hasNoType` ''SPEC
 #endif
 
+{-# ANN drop_All_x4 CheckFusion #-}
 {-# NOINLINE drop_All_x4 #-}
 drop_All_x4 :: Int -> Int -> IO ()
 drop_All_x4 value = withStream value (dropAll value 4)
@@ -525,6 +567,7 @@ inspect $ 'drop_All_x4 `hasNoType` ''SPEC
 dropWhileTrue :: MonadIO m => Int -> Int -> Stream m Int -> m ()
 dropWhileTrue value n = composeN n $ Stream.dropWhile (<= (value + 1))
 
+{-# ANN dropWhile_True_x1 CheckFusion #-}
 {-# NOINLINE dropWhile_True_x1 #-}
 dropWhile_True_x1 :: Int -> Int -> IO ()
 dropWhile_True_x1 value = withStream value (dropWhileTrue value 1)
@@ -537,6 +580,7 @@ inspect $ 'dropWhile_True_x1 `hasNoType` ''FL.Step
 inspect $ 'dropWhile_True_x1 `hasNoType` ''SPEC
 #endif
 
+{-# ANN dropWhile_True_x4 CheckFusion #-}
 {-# NOINLINE dropWhile_True_x4 #-}
 dropWhile_True_x4 :: Int -> Int -> IO ()
 dropWhile_True_x4 value = withStream value (dropWhileTrue value 4)
@@ -554,6 +598,7 @@ dropWhileMTrue :: MonadIO m => Int -> Int -> Stream m Int -> m ()
 dropWhileMTrue value n =
     composeN n $ Stream.dropWhileM (return . (<= (value + 1)))
 
+{-# ANN dropWhileM_True_x4 CheckFusion #-}
 {-# NOINLINE dropWhileM_True_x4 #-}
 dropWhileM_True_x4 :: Int -> Int -> IO ()
 dropWhileM_True_x4 value = withStream value (dropWhileMTrue value 4)
@@ -570,6 +615,7 @@ inspect $ 'dropWhileM_True_x4 `hasNoType` ''SPEC
 dropWhileFalse :: MonadIO m => Int -> Int -> Stream m Int -> m ()
 dropWhileFalse value n = composeN n $ Stream.dropWhile (> (value + 1))
 
+{-# ANN dropWhile_False_x1 CheckFusion #-}
 {-# NOINLINE dropWhile_False_x1 #-}
 dropWhile_False_x1 :: Int -> Int -> IO ()
 dropWhile_False_x1 value = withStream value (dropWhileFalse value 1)
@@ -582,6 +628,7 @@ inspect $ 'dropWhile_False_x1 `hasNoType` ''FL.Step
 inspect $ 'dropWhile_False_x1 `hasNoType` ''SPEC
 #endif
 
+{-# ANN dropWhile_False_x4 CheckFusion #-}
 {-# NOINLINE dropWhile_False_x4 #-}
 dropWhile_False_x4 :: Int -> Int -> IO ()
 dropWhile_False_x4 value = withStream value (dropWhileFalse value 4)
@@ -598,6 +645,7 @@ inspect $ 'dropWhile_False_x4 `hasNoType` ''SPEC
 findIndices :: MonadIO m => Int -> Int -> Stream m Int -> m ()
 findIndices value n = composeN n $ Stream.findIndices (== (value + 1))
 
+{-# ANN findIndices_x1 CheckFusion #-}
 {-# NOINLINE findIndices_x1 #-}
 findIndices_x1 :: Int -> Int -> IO ()
 findIndices_x1 value = withStream value (findIndices value 1)
@@ -609,6 +657,7 @@ inspect $ 'findIndices_x1 `hasNoType` ''FL.Step
 inspect $ 'findIndices_x1 `hasNoType` ''SPEC
 #endif
 
+{-# ANN findIndices_x4 CheckFusion #-}
 {-# NOINLINE findIndices_x4 #-}
 findIndices_x4 :: Int -> Int -> IO ()
 findIndices_x4 value = withStream value (findIndices value 4)
@@ -624,6 +673,7 @@ inspect $ 'findIndices_x4 `hasNoType` ''SPEC
 elemIndices :: MonadIO m => Int -> Int -> Stream m Int -> m ()
 elemIndices value n = composeN n $ Stream.elemIndices (value + 1)
 
+{-# ANN elemIndices_x1 CheckFusion #-}
 {-# NOINLINE elemIndices_x1 #-}
 elemIndices_x1 :: Int -> Int -> IO ()
 elemIndices_x1 value = withStream value (elemIndices value 1)
@@ -635,6 +685,7 @@ inspect $ 'elemIndices_x1 `hasNoType` ''FL.Step
 inspect $ 'elemIndices_x1 `hasNoType` ''SPEC
 #endif
 
+{-# ANN elemIndices_x4 CheckFusion #-}
 {-# NOINLINE elemIndices_x4 #-}
 elemIndices_x4 :: Int -> Int -> IO ()
 elemIndices_x4 value = withStream value (elemIndices value 4)
@@ -646,6 +697,7 @@ inspect $ 'elemIndices_x4 `hasNoType` ''FL.Step
 inspect $ 'elemIndices_x4 `hasNoType` ''SPEC
 #endif
 
+{-# ANN findIndices_SingleIndex CheckFusion #-}
 {-# NOINLINE findIndices_SingleIndex #-}
 findIndices_SingleIndex :: Int -> Int -> IO (Maybe Int)
 findIndices_SingleIndex value =
@@ -658,6 +710,7 @@ inspect $ 'findIndices_SingleIndex `hasNoType` ''FL.Step
 inspect $ 'findIndices_SingleIndex `hasNoType` ''SPEC
 #endif
 
+{-# ANN elemIndices_SingleIndex CheckFusion #-}
 {-# NOINLINE elemIndices_SingleIndex #-}
 elemIndices_SingleIndex :: Int -> Int -> IO (Maybe Int)
 elemIndices_SingleIndex value =
@@ -674,6 +727,7 @@ inspect $ 'elemIndices_SingleIndex `hasNoType` ''SPEC
 deleteBy :: MonadIO m => Int -> Int -> Stream m Int -> m ()
 deleteBy value n = composeN n $ Stream.deleteBy (>=) (value + 1)
 
+{-# ANN deleteBy_x1 CheckFusion #-}
 {-# NOINLINE deleteBy_x1 #-}
 deleteBy_x1 :: Int -> Int -> IO ()
 deleteBy_x1 value = withStream value (deleteBy value 1)
@@ -685,6 +739,7 @@ inspect $ 'deleteBy_x1 `hasNoType` ''FL.Step
 inspect $ 'deleteBy_x1 `hasNoType` ''SPEC
 #endif
 
+{-# ANN deleteBy_x4 CheckFusion #-}
 {-# NOINLINE deleteBy_x4 #-}
 deleteBy_x4 :: Int -> Int -> IO ()
 deleteBy_x4 value = withStream value (deleteBy value 4)
@@ -701,6 +756,7 @@ inspect $ 'deleteBy_x4 `hasNoType` ''SPEC
 uniq :: MonadIO m => Int -> Stream m Int -> m ()
 uniq n = composeN n Stream.uniq
 
+{-# ANN uniq_x1 CheckFusion #-}
 {-# NOINLINE uniq_x1 #-}
 uniq_x1 :: Int -> Int -> IO ()
 uniq_x1 value = withStream value (uniq 1)
@@ -712,6 +768,7 @@ inspect $ 'uniq_x1 `hasNoType` ''FL.Step
 inspect $ 'uniq_x1 `hasNoType` ''SPEC
 #endif
 
+{-# ANN uniq_x4 CheckFusion #-}
 {-# NOINLINE uniq_x4 #-}
 uniq_x4 :: Int -> Int -> IO ()
 uniq_x4 value = withStream value (uniq 4)
@@ -733,6 +790,7 @@ mapMaybe n =
              then Nothing
              else Just x)
 
+{-# ANN mapMaybe_x1 CheckFusion #-}
 {-# NOINLINE mapMaybe_x1 #-}
 mapMaybe_x1 :: Int -> Int -> IO ()
 mapMaybe_x1 value = withStream value (mapMaybe 1)
@@ -744,6 +802,7 @@ inspect $ 'mapMaybe_x1 `hasNoType` ''FL.Step
 inspect $ 'mapMaybe_x1 `hasNoType` ''SPEC
 #endif
 
+{-# ANN mapMaybe_x4 CheckFusion #-}
 {-# NOINLINE mapMaybe_x4 #-}
 mapMaybe_x4 :: Int -> Int -> IO ()
 mapMaybe_x4 value = withStream value (mapMaybe 4)
@@ -765,6 +824,7 @@ mapMaybeM n =
              then return Nothing
              else return $ Just x)
 
+{-# ANN mapMaybeM_x1 CheckFusion #-}
 {-# NOINLINE mapMaybeM_x1 #-}
 mapMaybeM_x1 :: Int -> Int -> IO ()
 mapMaybeM_x1 value = withStream value (mapMaybeM 1)
@@ -776,6 +836,7 @@ inspect $ 'mapMaybeM_x1 `hasNoType` ''FL.Step
 inspect $ 'mapMaybeM_x1 `hasNoType` ''SPEC
 #endif
 
+{-# ANN mapMaybeM_x4 CheckFusion #-}
 {-# NOINLINE mapMaybeM_x4 #-}
 mapMaybeM_x4 :: Int -> Int -> IO ()
 mapMaybeM_x4 value = withStream value (mapMaybeM 4)
@@ -795,6 +856,7 @@ inspect $ 'mapMaybeM_x4 `hasNoType` ''SPEC
 intersperse :: MonadAsync m => Int -> Int -> Stream m Int -> m ()
 intersperse value n = composeN n $ Stream.intersperse (value + 1)
 
+{-# ANN intersperse_x1 CheckFusion #-}
 {-# NOINLINE intersperse_x1 #-}
 intersperse_x1 :: Int -> Int -> IO ()
 intersperse_x1 value = withStream value (intersperse value 1)
@@ -807,6 +869,10 @@ inspect $ 'intersperse_x1 `hasNoType` ''FL.Step
 inspect $ 'intersperse_x1 `hasNoType` ''SPEC
 #endif
 
+{-# ANN intersperse_x4 (PermitPatternMatches
+    [''Int,''LoopState,''SPEC]) #-}
+{-# ANN intersperse_x4 (PermitConstructions
+    [''Int,''LoopState]) #-}
 {-# NOINLINE intersperse_x4 #-}
 intersperse_x4 :: Int -> Int -> IO ()
 intersperse_x4 value = withStream value (intersperse value 4)
@@ -823,6 +889,7 @@ inspect $ 'intersperse_x4 `hasNoType` ''FL.Step
 intersperseM :: MonadAsync m => Int -> Int -> Stream m Int -> m ()
 intersperseM value n = composeN n $ Stream.intersperseM (return $ value + 1)
 
+{-# ANN intersperseM_x1 CheckFusion #-}
 {-# NOINLINE intersperseM_x1 #-}
 intersperseM_x1 :: Int -> Int -> IO ()
 intersperseM_x1 value = withStream value (intersperseM value 1)
@@ -839,6 +906,7 @@ inspect $ 'intersperseM_x1 `hasNoType` ''SPEC
 insertBy :: MonadIO m => Int -> Int -> Stream m Int -> m ()
 insertBy value n = composeN n $ Stream.insertBy compare (value + 1)
 
+{-# ANN insertBy_x1 CheckFusion #-}
 {-# NOINLINE insertBy_x1 #-}
 insertBy_x1 :: Int -> Int -> IO ()
 insertBy_x1 value = withStream value (insertBy value 1)
@@ -850,6 +918,8 @@ inspect $ 'insertBy_x1 `hasNoType` ''FL.Step
 inspect $ 'insertBy_x1 `hasNoType` ''SPEC
 #endif
 
+{-# ANN insertBy_x4 (PermitPatternMatches [''Int]) #-}
+{-# ANN insertBy_x4 (PermitConstructions [''Int]) #-}
 {-# NOINLINE insertBy_x4 #-}
 insertBy_x4 :: Int -> Int -> IO ()
 insertBy_x4 value = withStream value (insertBy value 4)
@@ -866,6 +936,7 @@ unfoldEachSepBy :: Monad m => Int -> Int -> Stream m Int -> m ()
 unfoldEachSepBy value n =
     composeN n $ Stream.unfoldEachSepBy (value + 1) Unfold.identity
 
+{-# ANN unfoldEachSepBy_x1 CheckFusion #-}
 {-# NOINLINE unfoldEachSepBy_x1 #-}
 unfoldEachSepBy_x1 :: Int -> Int -> IO ()
 unfoldEachSepBy_x1 value = withStream value (unfoldEachSepBy value 1)
@@ -883,6 +954,7 @@ unfoldEachSepBySeq :: Monad m => Int -> Int -> Stream m Int -> m ()
 unfoldEachSepBySeq value n =
     composeN n $ Stream.unfoldEachSepBySeq (value + 1) Unfold.identity
 
+{-# ANN unfoldEachSepBySeq_x1 CheckFusion #-}
 {-# NOINLINE unfoldEachSepBySeq_x1 #-}
 unfoldEachSepBySeq_x1 :: Int -> Int -> IO ()
 unfoldEachSepBySeq_x1 value = withStream value (unfoldEachSepBySeq value 1)
@@ -904,6 +976,7 @@ inspect $ 'unfoldEachSepBySeq_x1 `hasNoType` ''SPEC
 indexed :: MonadIO m => Int -> Stream m Int -> m ()
 indexed n = composeN n (fmap snd . Stream.indexed)
 
+{-# ANN indexed_x1 CheckFusion #-}
 {-# NOINLINE indexed_x1 #-}
 indexed_x1 :: Int -> Int -> IO ()
 indexed_x1 value = withStream value (indexed 1)
@@ -915,6 +988,7 @@ inspect $ 'indexed_x1 `hasNoType` ''FL.Step
 inspect $ 'indexed_x1 `hasNoType` ''SPEC
 #endif
 
+{-# ANN indexed_x4 CheckFusion #-}
 {-# NOINLINE indexed_x4 #-}
 indexed_x4 :: Int -> Int -> IO ()
 indexed_x4 value = withStream value (indexed 4)
@@ -930,6 +1004,7 @@ inspect $ 'indexed_x4 `hasNoType` ''SPEC
 indexedR :: MonadIO m => Int -> Int -> Stream m Int -> m ()
 indexedR value n = composeN n (fmap snd . Stream.indexedR value)
 
+{-# ANN indexedR_x1 CheckFusion #-}
 {-# NOINLINE indexedR_x1 #-}
 indexedR_x1 :: Int -> Int -> IO ()
 indexedR_x1 value = withStream value (indexedR value 1)
@@ -941,6 +1016,7 @@ inspect $ 'indexedR_x1 `hasNoType` ''FL.Step
 inspect $ 'indexedR_x1 `hasNoType` ''SPEC
 #endif
 
+{-# ANN indexedR_x4 CheckFusion #-}
 {-# NOINLINE indexedR_x4 #-}
 indexedR_x4 :: Int -> Int -> IO ()
 indexedR_x4 value = withStream value (indexedR value 4)
@@ -956,6 +1032,8 @@ inspect $ 'indexedR_x4 `hasNoType` ''SPEC
 -- Size conserving transformations (reordering, buffering, etc.)
 -------------------------------------------------------------------------------
 
+{-# ANN reverse (PermitPatternMatches [''[],''Int,''SPEC]) #-}
+{-# ANN reverse (PermitConstructions [''[],''Int]) #-}
 {-# NOINLINE reverse #-}
 reverse :: Int -> Int -> IO ()
 reverse value = withStream value (composeN 1 Stream.reverse)
@@ -967,6 +1045,12 @@ inspect $ 'reverse `hasNoType` ''FL.Step
 -- inspect $ 'reverse `hasNoType` ''SPEC
 #endif
 
+{-# ANN reverseUnbox (PermitPatternMatches
+    [''Int,''Array,''GroupState,''MutByteArray,''State
+    ,''Step]) #-}
+{-# ANN reverseUnbox (PermitConstructions
+    [''Array,''State,''GroupState,''Int
+    ,''MutByteArray,''Step]) #-}
 {-# NOINLINE reverseUnbox #-}
 reverseUnbox :: Int -> Int -> IO ()
 reverseUnbox value = withStream value (composeN 1 Stream.reverseUnbox)

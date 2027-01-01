@@ -5,18 +5,26 @@
 -- Maintainer  : streamly@composewell.com
 
 {-# LANGUAGE CPP #-}
+{-# LANGUAGE MagicHash #-}
 {-# LANGUAGE FlexibleContexts #-}
 {-# LANGUAGE ScopedTypeVariables #-}
 
 module Main (main) where
 
 import Control.DeepSeq (NFData(..))
-import Control.Exception (SomeException)
-import Control.Monad.Catch (MonadCatch)
+import Control.Exception (Exception, SomeException)
+import Control.Monad.Catch (MonadCatch, onException, try)
 import Data.Char (ord)
+import Data.STRef (STRef)
 import Data.Word (Word8)
+import GHC.Classes (IP)
+import GHC.Exts (lazy, mkWeak#, readMutVar#)
+import Streamly.Internal.Data.Array (Array)
+import Streamly.Internal.Data.MutArray (ArrayUnsafe)
+import Streamly.Internal.Data.Producer (ConcatState, EnumToState)
+import Streamly.Internal.Data.Stream (UnfoldState, Step)
 import Streamly.Internal.Data.Unfold (Unfold)
-import System.IO (Handle, hClose)
+import System.IO (Handle, hClose, hGetBufSome, hPutBuf)
 import System.Random (randomRIO)
 
 import qualified Prelude
@@ -31,6 +39,8 @@ import qualified Streamly.Internal.Data.StreamK as K
 import qualified Unfold.Enumeration as Enumeration
 import qualified Unfold.Type as Type
 
+import Fusion.Plugin.Types
+import Streamly.Internal.Data.Fold (Tuple'Fused)
 import Test.Tasty.Bench hiding (env)
 import Prelude hiding
     (take, filter, zipWith, map, mapM, takeWhile, scanl, repeat, dropWhile)
@@ -73,11 +83,13 @@ drainTransformationDefault to =
 -- Operations on input
 -------------------------------------------------------------------------------
 
+{-# ANN discardFirst CheckFusion #-}
 {-# NOINLINE discardFirst #-}
 discardFirst :: Int -> Int -> IO ()
 discardFirst size start =
     drainTransformationDefault (size + start) UF.discardFirst (start, start)
 
+{-# ANN discardSecond CheckFusion #-}
 {-# NOINLINE discardSecond #-}
 discardSecond :: Int -> Int -> IO ()
 discardSecond size start =
@@ -87,6 +99,8 @@ discardSecond size start =
 -- Stream generation
 -------------------------------------------------------------------------------
 
+{-# ANN fromStream (PermitPatternMatches [''Int,''Step]) #-}
+{-# ANN fromStream (PermitConstructions [''Int,''Step]) #-}
 {-# NOINLINE fromStream #-}
 fromStream :: Int -> Int -> IO ()
 fromStream size start =
@@ -94,10 +108,15 @@ fromStream size start =
 
 -- XXX INVESTIGATE: Although the performance of this should be equivalent to
 -- fromStream, this is considerably worse. More than 4x worse.
+{-# ANN fromStreamK (PermitPatternMatches [''Maybe,''(,)]) #-}
+{-# ANN fromStreamK (PermitConstructions
+    [''Maybe,''(,)]) #-}
 {-# NOINLINE fromStreamK #-}
 fromStreamK :: Int -> Int -> IO ()
 fromStreamK size start = drainGeneration UF.fromStreamK (K.replicate size start)
 
+{-# ANN fromStreamD (PermitPatternMatches [''Int,''Step]) #-}
+{-# ANN fromStreamD (PermitConstructions [''Int,''Step]) #-}
 {-# NOINLINE fromStreamD #-}
 fromStreamD :: Int -> Int -> IO ()
 fromStreamD size start =
@@ -105,17 +124,23 @@ fromStreamD size start =
 
 -- 'nilM' runs its action on the seed but yields no output, so unfold it over an
 -- outer source of value seeds to run it ~value times.
+{-# ANN nilM CheckFusion #-}
 {-# NOINLINE nilM #-}
 nilM :: Int -> Int -> IO ()
 nilM value start =
     drainGeneration (UF.unfoldEach (UF.nilM return) (source (start + value)))
         start
 
+{-# ANN nil CheckFusion #-}
 {-# NOINLINE nil #-}
 nil :: Int -> Int -> IO ()
 nil value start =
     drainGeneration (UF.unfoldEach UF.nil (source (start + value))) start
 
+{-# ANN consM (PermitPatternMatches
+    [''Int,''EnumToState,''Step,''UnfoldState]) #-}
+{-# ANN consM (PermitConstructions
+    [''UnfoldState,''EnumToState,''Int,''Step]) #-}
 {-# NOINLINE consM #-}
 consM :: Int -> Int -> IO ()
 consM size start =
@@ -129,28 +154,35 @@ _fromSVar = undefined
 _fromProducer :: Int -> Int -> m ()
 _fromProducer = undefined
 
+{-# ANN fromListM (PermitPatternMatches [''[]]) #-}
+{-# ANN fromListM (PermitConstructions [''Int,''[]]) #-}
 {-# NOINLINE fromListM #-}
 fromListM :: Int -> Int -> IO ()
 fromListM size start =
     drainGeneration UF.fromListM (Prelude.map return [start .. start + size])
 
+{-# ANN replicateM CheckFusion #-}
 {-# NOINLINE replicateM #-}
 replicateM :: Int -> Int -> IO ()
 replicateM size start = drainGeneration UF.replicateM (size, return start)
 
+{-# ANN repeatM CheckFusion #-}
 {-# NOINLINE repeatM #-}
 repeatM :: Int -> Int -> IO ()
 repeatM size start = drainGeneration (UF.take size UF.repeatM) (return start)
 
+{-# ANN repeat CheckFusion #-}
 {-# NOINLINE repeat #-}
 repeat :: Int -> Int -> IO ()
 repeat size start = drainGeneration (UF.take size UF.repeat) start
 
+{-# ANN iterateM CheckFusion #-}
 {-# NOINLINE iterateM #-}
 iterateM :: Int -> Int -> IO ()
 iterateM size start =
     drainGeneration (UF.take size (UF.iterateM return)) (return start)
 
+{-# ANN fromIndicesM CheckFusion #-}
 {-# NOINLINE fromIndicesM #-}
 fromIndicesM :: Int -> Int -> IO ()
 fromIndicesM size start =
@@ -160,16 +192,19 @@ fromIndicesM size start =
 -- Stream transformation
 -------------------------------------------------------------------------------
 
+{-# ANN postscanl CheckFusion #-}
 {-# NOINLINE postscanl #-}
 postscanl :: Int -> Int -> IO ()
 postscanl size start =
     drainTransformationDefault (size + start) (UF.postscanl Scanl.sum) start
 
+{-# ANN scanl CheckFusion #-}
 {-# NOINLINE scanl #-}
 scanl :: Int -> Int -> IO ()
 scanl size start =
     drainTransformationDefault (size + start) (UF.scanl Scanl.sum) start
 
+{-# ANN scanlMany CheckFusion #-}
 {-# NOINLINE scanlMany #-}
 scanlMany :: Int -> Int -> IO ()
 scanlMany size start =
@@ -180,15 +215,18 @@ scanlMany size start =
 -- Stream filtering
 -------------------------------------------------------------------------------
 
+{-# ANN take CheckFusion #-}
 {-# NOINLINE take #-}
 take :: Int -> Int -> IO ()
 take size start = drainTransformationDefault (size + start) (UF.take size) start
 
+{-# ANN filter CheckFusion #-}
 {-# NOINLINE filter #-}
 filter :: Int -> Int -> IO ()
 filter size start =
     drainTransformationDefault (size + start) (UF.filter (\_ -> True)) start
 
+{-# ANN filterM CheckFusion #-}
 {-# NOINLINE filterM #-}
 filterM :: Int -> Int -> IO ()
 filterM size start =
@@ -200,17 +238,20 @@ filterM size start =
 -- Dropping one element from a large stream is dominated by generation, so
 -- instead exercise 'drop' ~value/2 times: generate value/2 two-element streams
 -- with 'fromTuple', 'drop' the first element of each, and flatten the rest.
+{-# ANN drop_One CheckFusion #-}
 {-# NOINLINE drop_One #-}
 drop_One :: Int -> Int -> IO ()
 drop_One value start =
     let outer = UF.map (\i -> (i, i)) (source (start + value `div` 2))
      in drainGeneration (UF.unfoldEach (UF.drop 1 UF.fromTuple) outer) start
 
+{-# ANN drop_All CheckFusion #-}
 {-# NOINLINE drop_All #-}
 drop_All :: Int -> Int -> IO ()
 drop_All size start =
     drainTransformationDefault (size + start) (UF.drop (size + 1)) start
 
+{-# ANN dropWhile_True CheckFusion #-}
 {-# NOINLINE dropWhile_True #-}
 dropWhile_True :: Int -> Int -> IO ()
 dropWhile_True size start =
@@ -219,6 +260,7 @@ dropWhile_True size start =
         (UF.dropWhile (\_ -> True))
         start
 
+{-# ANN dropWhile_False CheckFusion #-}
 {-# NOINLINE dropWhile_False #-}
 dropWhile_False :: Int -> Int -> IO ()
 dropWhile_False size start =
@@ -227,6 +269,7 @@ dropWhile_False size start =
         (UF.dropWhile (\_ -> False))
         start
 
+{-# ANN dropWhileM_True CheckFusion #-}
 {-# NOINLINE dropWhileM_True #-}
 dropWhileM_True :: Int -> Int -> IO ()
 dropWhileM_True size start =
@@ -235,6 +278,7 @@ dropWhileM_True size start =
         (UF.dropWhileM (\_ -> return True))
         start
 
+{-# ANN dropWhileM_False CheckFusion #-}
 {-# NOINLINE dropWhileM_False #-}
 dropWhileM_False :: Int -> Int -> IO ()
 dropWhileM_False size start =
@@ -243,17 +287,20 @@ dropWhileM_False size start =
         (UF.dropWhileM (\_ -> return False))
         start
 
+{-# ANN mapMaybe CheckFusion #-}
 {-# NOINLINE mapMaybe #-}
 mapMaybe :: Int -> Int -> IO ()
 mapMaybe size start =
     drainTransformationDefault (size + start) (UF.mapMaybe Just) start
 
+{-# ANN mapMaybeM CheckFusion #-}
 {-# NOINLINE mapMaybeM #-}
 mapMaybeM :: Int -> Int -> IO ()
 mapMaybeM size start =
     drainTransformationDefault (size + start) (UF.mapMaybeM (return . Just))
         start
 
+{-# ANN catMaybes CheckFusion #-}
 {-# NOINLINE catMaybes #-}
 catMaybes :: Int -> Int -> IO ()
 catMaybes size start =
@@ -263,6 +310,7 @@ catMaybes size start =
 -- Stream combination
 -------------------------------------------------------------------------------
 
+{-# ANN either_Left CheckFusion #-}
 {-# NOINLINE either_Left #-}
 either_Left :: Int -> Int -> IO ()
 either_Left size start =
@@ -270,6 +318,7 @@ either_Left size start =
         (UF.either (source (size + start)) (source (size + start)))
         (Left start)
 
+{-# ANN zipRepeat CheckFusion #-}
 {-# NOINLINE zipRepeat #-}
 zipRepeat :: Int -> Int -> IO ()
 zipRepeat size start =
@@ -282,6 +331,8 @@ zipRepeat size start =
 nthRoot :: Double -> Int -> Int
 nthRoot n value = round (fromIntegral value**(1/n))
 
+{-# ANN innerJoin (PermitPatternMatches [''Int]) #-}
+{-# ANN innerJoin (PermitConstructions [''Int]) #-}
 {-# NOINLINE innerJoin #-}
 innerJoin :: Int -> Int -> IO ()
 innerJoin value start =
@@ -293,18 +344,21 @@ innerJoin value start =
 -- Resource management
 -------------------------------------------------------------------------------
 
+{-# ANN before CheckFusion #-}
 {-# NOINLINE before #-}
 before :: Int -> Int -> IO ()
 before size start =
     drainTransformationDefault (size + start) (UF.before (\_ -> return ()))
         start
 
+{-# ANN after_ CheckFusion #-}
 {-# NOINLINE after_ #-}
 after_ :: Int -> Int -> IO ()
 after_ size start =
     drainTransformationDefault (size + start) (UF.after_ (\_ -> return ()))
         start
 
+{-# ANN afterIO (PermitCalls ['readMutVar#, 'mkWeak#]) #-}
 {-# NOINLINE afterIO #-}
 afterIO :: Int -> Int -> IO ()
 afterIO size start =
@@ -313,7 +367,12 @@ afterIO size start =
             (UF.supplySecond (size + start) UF.enumerateFromToNum))
         start
 
+{-# ANN finallyIO (PermitPatternMatches [''Step, ''EnumToState, ''Int]) #-}
+{-# ANN finallyIO (PermitConstructions [''Int, ''Step, ''EnumToState]) #-}
+{-# ANN finallyIO (PermitTypeClasses [''IP,''MonadCatch]) #-}
+{-# ANN finallyIO (PermitCalls ['readMutVar#, 'mkWeak#, 'onException]) #-}
 {-# NOINLINE finallyIO #-}
+{-# ANN finallyIO DumpCore #-}
 finallyIO :: Int -> Int -> IO ()
 finallyIO size start =
     UF.fold FL.drain
@@ -321,6 +380,12 @@ finallyIO size start =
             (UF.supplySecond (size + start) UF.enumerateFromToNum))
         start
 
+{-# ANN bracketIO (PermitPatternMatches
+    [''STRef, ''(,), ''Step, ''EnumToState, ''Int]) #-}
+{-# ANN bracketIO (PermitConstructions
+    [''Int, ''Step, ''EnumToState, ''STRef, ''(,)]) #-}
+{-# ANN bracketIO (PermitTypeClasses [''IP,''MonadCatch]) #-}
+{-# ANN bracketIO (PermitCalls ['readMutVar#, 'onException]) #-}
 {-# NOINLINE bracketIO #-}
 bracketIO :: Int -> Int -> IO ()
 bracketIO size start =
@@ -333,6 +398,10 @@ lf :: Word8
 lf = fromIntegral (ord '\n')
 
 -- | Split on line feed.
+{-# ANN foldMany (PermitPatternMatches
+    [''IO,''Int,''Array]) #-}
+{-# ANN foldMany (PermitTypeClasses [''IP]) #-}
+{-# ANN foldMany (PermitCalls ['lazy, 'hGetBufSome, 'error]) #-}
 {-# NOINLINE foldMany #-}
 foldMany :: Handle -> IO Int
 foldMany =
@@ -354,6 +423,12 @@ moduleName = "Data.Unfold"
 -------------------------------------------------------------------------------
 
 -- | Send the file contents to /dev/null with exception handling
+{-# ANN onException_CopyFileChunks (PermitPatternMatches
+    [''IO,''Int,''Array,''Step]) #-}
+{-# ANN onException_CopyFileChunks (PermitConstructions [''Step]) #-}
+{-# ANN onException_CopyFileChunks (PermitTypeClasses [''IP,''MonadCatch]) #-}
+{-# ANN onException_CopyFileChunks (PermitCalls
+    ['hPutBuf, 'lazy, 'hGetBufSome, 'onException, 'error]) #-}
 {-# NOINLINE onException_CopyFileChunks #-}
 onException_CopyFileChunks :: Handle -> Handle -> IO ()
 onException_CopyFileChunks inh devNull =
@@ -361,6 +436,12 @@ onException_CopyFileChunks inh devNull =
     in UF.fold (IFH.writeChunks devNull) readEx inh
 
 -- | Send the file contents to /dev/null with exception handling
+{-# ANN bracket__CopyFileChunks (PermitPatternMatches
+    [''IO,''Int,''Array,''Step]) #-}
+{-# ANN bracket__CopyFileChunks (PermitConstructions [''Step]) #-}
+{-# ANN bracket__CopyFileChunks (PermitTypeClasses [''IP,''MonadCatch]) #-}
+{-# ANN bracket__CopyFileChunks (PermitCalls
+    ['hPutBuf, 'lazy, 'hGetBufSome, 'onException, 'error]) #-}
 {-# NOINLINE bracket__CopyFileChunks #-}
 bracket__CopyFileChunks :: Handle -> Handle -> IO ()
 bracket__CopyFileChunks inh devNull =
@@ -368,6 +449,14 @@ bracket__CopyFileChunks inh devNull =
     in UF.fold (IFH.writeChunks devNull) readEx inh
 
 -- | Send the file contents to /dev/null with exception handling
+{-# ANN onException_CopyFileBytes (PermitPatternMatches
+    [''Word8,''IO,''Int,''Array,''ArrayUnsafe
+    ,''ConcatState,''Step,''(),''Tuple'Fused]) #-}
+{-# ANN onException_CopyFileBytes (PermitConstructions
+    [ ''Int, ''Step, ''ConcatState, ''ArrayUnsafe, ''Word8, ''Tuple'Fused]) #-}
+{-# ANN onException_CopyFileBytes (PermitTypeClasses [''IP,''MonadCatch]) #-}
+{-# ANN onException_CopyFileBytes (PermitCalls
+    ['lazy, 'hGetBufSome, 'hPutBuf, 'onException, 'error]) #-}
 {-# NOINLINE onException_CopyFileBytes #-}
 onException_CopyFileBytes :: Handle -> Handle -> IO ()
 onException_CopyFileBytes inh devNull =
@@ -375,6 +464,15 @@ onException_CopyFileBytes inh devNull =
     in S.fold (FH.write devNull) $ S.unfold readEx inh
 
 -- | Send the file contents to /dev/null with exception handling
+{-# ANN handle_CopyFileBytes (PermitPatternMatches
+    [''Either,''Word8,''IO,''Int,''Array
+    ,''ArrayUnsafe,''ConcatState,''Step,''(),''Tuple'Fused]) #-}
+{-# ANN handle_CopyFileBytes (PermitConstructions
+    [ ''Int, ''Step, ''ConcatState, ''ArrayUnsafe, ''Word8, ''Tuple'Fused]) #-}
+{-# ANN handle_CopyFileBytes (PermitTypeClasses
+    [''IP,''MonadCatch,''Exception]) #-}
+{-# ANN handle_CopyFileBytes (PermitCalls
+    ['lazy, 'hGetBufSome, 'hPutBuf, 'try, 'error]) #-}
 {-# NOINLINE handle_CopyFileBytes #-}
 handle_CopyFileBytes :: Handle -> Handle -> IO ()
 handle_CopyFileBytes inh devNull =
@@ -383,6 +481,14 @@ handle_CopyFileBytes inh devNull =
     in S.fold (FH.write devNull) $ S.unfold readEx inh
 
 -- | Send the file contents to /dev/null with exception handling
+{-# ANN finally__CopyFileBytes (PermitPatternMatches
+    [''Word8,''IO,''Int,''Array,''ArrayUnsafe
+    ,''ConcatState,''Step,''(),''Tuple'Fused]) #-}
+{-# ANN finally__CopyFileBytes (PermitConstructions
+    [ ''Int, ''Step, ''ConcatState, ''ArrayUnsafe, ''Word8, ''Tuple'Fused]) #-}
+{-# ANN finally__CopyFileBytes (PermitTypeClasses [''IP,''MonadCatch]) #-}
+{-# ANN finally__CopyFileBytes (PermitCalls
+    ['lazy, 'hGetBufSome, 'hPutBuf, 'onException, 'error]) #-}
 {-# NOINLINE finally__CopyFileBytes #-}
 finally__CopyFileBytes :: Handle -> Handle -> IO ()
 finally__CopyFileBytes inh devNull =
@@ -390,6 +496,14 @@ finally__CopyFileBytes inh devNull =
     in S.fold (FH.write devNull) $ S.unfold readEx inh
 
 -- | Send the file contents to /dev/null with exception handling
+{-# ANN bracket__CopyFileBytes (PermitPatternMatches
+    [''Word8,''IO,''Int,''Array,''ArrayUnsafe
+    ,''ConcatState,''Step,''(),''Tuple'Fused]) #-}
+{-# ANN bracket__CopyFileBytes (PermitConstructions
+    [ ''Int, ''Step, ''ConcatState, ''ArrayUnsafe, ''Word8, ''Tuple'Fused]) #-}
+{-# ANN bracket__CopyFileBytes (PermitTypeClasses [''IP,''MonadCatch]) #-}
+{-# ANN bracket__CopyFileBytes (PermitCalls
+    ['lazy, 'hGetBufSome, 'hPutBuf, 'onException, 'error]) #-}
 {-# NOINLINE bracket__CopyFileBytes #-}
 bracket__CopyFileBytes :: Handle -> Handle -> IO ()
 bracket__CopyFileBytes inh devNull =

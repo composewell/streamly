@@ -12,7 +12,9 @@ module Unfold.Type (benchmarks) where
 
 import GHC.Types (SPEC(..))
 import Control.DeepSeq (NFData(..))
-import Control.Exception (ErrorCall, try)
+import Control.Exception (ErrorCall, try, Exception, SomeException)
+import Data.Typeable (Typeable)
+import GHC.Classes (IP)
 import Streamly.Internal.Data.Unfold (Unfold)
 import System.Random (randomRIO)
 
@@ -20,10 +22,14 @@ import qualified Data.Tuple as Tuple
 import qualified Streamly.Internal.Data.Fold as FL
 import qualified Streamly.Internal.Data.Unfold as UF
 
+import Fusion.Plugin.Types
 import Test.Tasty.Bench hiding (env)
 import Prelude hiding
     (take, filter, zipWith, map, mapM, takeWhile, scanl, repeat, dropWhile)
 import Streamly.Benchmark.Common
+import Streamly.Internal.Data.Producer
+    (ConcatMapReaderState, EnumToState, InterleaveEachState)
+import Streamly.Internal.Data.Stream (Step)
 
 {-# INLINE benchIO #-}
 benchIO :: (NFData b) => String -> (Int -> IO b) -> Benchmark
@@ -84,21 +90,25 @@ drainProductDefault to = drainProduct src src
 -- Operations on input
 -------------------------------------------------------------------------------
 
+{-# ANN lmap CheckFusion #-}
 {-# NOINLINE lmap #-}
 lmap :: Int -> Int -> IO ()
 lmap size start =
     drainTransformationDefault (size + start) (UF.lmap (+ 1)) start
 
+{-# ANN lmapM CheckFusion #-}
 {-# NOINLINE lmapM #-}
 lmapM :: Int -> Int -> IO ()
 lmapM size start =
     drainTransformationDefault (size + start) (UF.lmapM (return . (+) 1)) start
 
+{-# ANN both CheckFusion #-}
 {-# NOINLINE both #-}
 both :: Int -> Int -> IO ()
 both size start =
     drainTransformationDefault (size + start) (UF.supply start) ()
 
+{-# ANN first CheckFusion #-}
 {-# NOINLINE first #-}
 first :: Int -> Int -> IO ()
 first size start =
@@ -107,6 +117,7 @@ first size start =
         (UF.supplyFirst start)
         1
 
+{-# ANN second CheckFusion #-}
 {-# NOINLINE second #-}
 second :: Int -> Int -> IO ()
 second size =
@@ -114,16 +125,19 @@ second size =
         (UF.take size UF.enumerateFromThenNum)
         (UF.supplySecond 1)
 
+{-# ANN consInput CheckFusion #-}
 {-# NOINLINE consInput #-}
 consInput :: Int -> Int -> IO ()
 consInput size start =
     drainTransformationDefault (size + start) UF.consInput start
 
+{-# ANN consInputWith CheckFusion #-}
 {-# NOINLINE consInputWith #-}
 consInputWith :: Int -> Int -> IO ()
 consInputWith size start =
     drainTransformationDefault (size + start) (UF.consInputWith (+1)) start
 
+{-# ANN swap CheckFusion #-}
 {-# NOINLINE swap #-}
 swap :: Int -> Int -> IO ()
 swap size start =
@@ -139,23 +153,27 @@ swap size start =
 -- 'functionM', 'function', 'identity' and 'fromEffect' generate a single
 -- element per seed, so to process ~value elements we unfold them over an outer
 -- source of value seeds.
+{-# ANN functionM CheckFusion #-}
 {-# NOINLINE functionM #-}
 functionM :: Int -> Int -> IO ()
 functionM value start =
     drainGeneration
         (UF.unfoldEach (UF.functionM return) (source (start + value))) start
 
+{-# ANN function CheckFusion #-}
 {-# NOINLINE function #-}
 function :: Int -> Int -> IO ()
 function value start =
     drainGeneration
         (UF.unfoldEach (UF.function id) (source (start + value))) start
 
+{-# ANN identity CheckFusion #-}
 {-# NOINLINE identity #-}
 identity :: Int -> Int -> IO ()
 identity value start =
     drainGeneration (UF.unfoldEach UF.identity (source (start + value))) start
 
+{-# ANN fromEffect CheckFusion #-}
 {-# NOINLINE fromEffect #-}
 fromEffect :: Int -> Int -> IO ()
 fromEffect value start =
@@ -163,6 +181,7 @@ fromEffect value start =
         (UF.unfoldEach (UF.fromEffect (return start)) (source (start + value)))
         start
 
+{-# ANN fromPure CheckFusion #-}
 {-# NOINLINE fromPure #-}
 fromPure :: Int -> Int -> IO ()
 fromPure value start =
@@ -170,6 +189,7 @@ fromPure value start =
         (UF.unfoldEach (UF.fromPure start) (source (start + value)))
         start
 
+{-# ANN functionMaybeM CheckFusion #-}
 {-# NOINLINE functionMaybeM #-}
 functionMaybeM :: Int -> Int -> IO ()
 functionMaybeM value start =
@@ -180,6 +200,7 @@ functionMaybeM value start =
 
 -- 'fromTuple' generates two elements per seed, so unfold it over value/2 tuples
 -- to emit and drain ~value elements.
+{-# ANN fromTuple CheckFusion #-}
 {-# NOINLINE fromTuple #-}
 fromTuple :: Int -> Int -> IO ()
 fromTuple value start =
@@ -198,16 +219,20 @@ sourceUnfoldrM size start = UF.unfoldrM step
               then Just (i, i + 1)
               else Nothing
 
+{-# ANN unfoldrM CheckFusion #-}
 {-# NOINLINE unfoldrM #-}
 unfoldrM :: Int -> Int -> IO ()
 unfoldrM size start = drainGeneration (sourceUnfoldrM size start) start
 
+{-# ANN unfoldr CheckFusion #-}
 {-# NOINLINE unfoldr #-}
 unfoldr :: Int -> Int -> IO ()
 unfoldr size start = drainGeneration (UF.unfoldr step) start
     where
     step i = if i < start + size then Just (i, i + 1) else Nothing
 
+{-# ANN fromList (PermitPatternMatches [''[]]) #-}
+{-# ANN fromList (PermitConstructions [''Int,''[]]) #-}
 {-# NOINLINE fromList #-}
 fromList :: Int -> Int -> IO ()
 fromList size start = drainGeneration UF.fromList [start .. start + size]
@@ -216,15 +241,18 @@ fromList size start = drainGeneration UF.fromList [start .. start + size]
 -- Stream transformation
 -------------------------------------------------------------------------------
 
+{-# ANN map CheckFusion #-}
 {-# NOINLINE map #-}
 map :: Int -> Int -> IO ()
 map size start = drainTransformationDefault (size + start) (UF.map (+1)) start
 
+{-# ANN mapM CheckFusion #-}
 {-# NOINLINE mapM #-}
 mapM :: Int -> Int -> IO ()
 mapM size start =
     drainTransformationDefault (size + start) (UF.mapM (return . (+) 1)) start
 
+{-# ANN mapM_CarryInput CheckFusion #-}
 {-# NOINLINE mapM_CarryInput #-}
 mapM_CarryInput :: Int -> Int -> IO ()
 mapM_CarryInput size =
@@ -236,6 +264,7 @@ mapM_CarryInput size =
 -- Stream filtering
 -------------------------------------------------------------------------------
 
+{-# ANN takeWhileM CheckFusion #-}
 {-# NOINLINE takeWhileM #-}
 takeWhileM :: Int -> Int -> IO ()
 takeWhileM size start =
@@ -244,6 +273,7 @@ takeWhileM size start =
         (UF.takeWhileM (\b -> return (b <= size + start)))
         start
 
+{-# ANN takeWhile CheckFusion #-}
 {-# NOINLINE takeWhile #-}
 takeWhile :: Int -> Int -> IO ()
 takeWhile size start =
@@ -256,11 +286,15 @@ takeWhile size start =
 -- Stream combination
 -------------------------------------------------------------------------------
 
+{-# ANN zipWith (PermitPatternMatches [''Int]) #-}
+{-# ANN zipWith (PermitConstructions [''Int]) #-}
 {-# NOINLINE zipWith #-}
 zipWith :: Int -> Int -> IO ()
 zipWith size start =
     drainProductDefault (size + start) (UF.zipWith (+)) start
 
+{-# ANN zipWithM (PermitPatternMatches [''Int]) #-}
+{-# ANN zipWithM (PermitConstructions [''Int]) #-}
 {-# NOINLINE zipWithM #-}
 zipWithM :: Int -> Int -> IO ()
 zipWithM size start =
@@ -269,11 +303,14 @@ zipWithM size start =
         (UF.zipWithM (\a b -> return $ a + b))
         start
 
+{-# ANN interleave CheckFusion #-}
 {-# NOINLINE interleave #-}
 interleave :: Int -> Int -> IO ()
 interleave size start =
     drainProductDefault (size + start) UF.interleave (start, start)
 
+{-# ANN zipArrowWithM (PermitPatternMatches [''Int]) #-}
+{-# ANN zipArrowWithM (PermitConstructions [''Int]) #-}
 {-# NOINLINE zipArrowWithM #-}
 zipArrowWithM :: Int -> Int -> IO ()
 zipArrowWithM size start =
@@ -282,6 +319,8 @@ zipArrowWithM size start =
         (UF.zipArrowWithM (\a b -> return (a + b)))
         (start, start)
 
+{-# ANN zipArrowWith (PermitPatternMatches [''Int]) #-}
+{-# ANN zipArrowWith (PermitConstructions [''Int]) #-}
 {-# NOINLINE zipArrowWith #-}
 zipArrowWith :: Int -> Int -> IO ()
 zipArrowWith size start =
@@ -294,6 +333,8 @@ zipArrowWith size start =
 nthRoot :: Double -> Int -> Int
 nthRoot n value = round (fromIntegral value**(1/n))
 
+{-# ANN ap_ApplicativeInstance_x2 (PermitPatternMatches [''Int]) #-}
+{-# ANN ap_ApplicativeInstance_x2 (PermitConstructions [''Int]) #-}
 {-# NOINLINE ap_ApplicativeInstance_x2 #-}
 ap_ApplicativeInstance_x2 :: Int -> Int -> IO ()
 ap_ApplicativeInstance_x2 value start =
@@ -302,6 +343,8 @@ ap_ApplicativeInstance_x2 value start =
     -- in UF.fold ((+) <$> s <*> s) FL.drain start
     in UF.fold FL.drain (((+) `fmap` s) `UF.crossApply` s) start
 
+{-# ANN crossApplyFst (PermitPatternMatches [''Int]) #-}
+{-# ANN crossApplyFst (PermitConstructions [''Int]) #-}
 {-# NOINLINE crossApplyFst #-}
 crossApplyFst :: Int -> Int -> IO ()
 crossApplyFst value start =
@@ -309,6 +352,8 @@ crossApplyFst value start =
         s = source end
     in UF.fold FL.drain (s `UF.crossApplyFst` s) start
 
+{-# ANN crossApplySnd (PermitPatternMatches [''Int]) #-}
+{-# ANN crossApplySnd (PermitConstructions [''Int]) #-}
 {-# NOINLINE crossApplySnd #-}
 crossApplySnd :: Int -> Int -> IO ()
 crossApplySnd value start =
@@ -316,6 +361,8 @@ crossApplySnd value start =
         s = source end
     in UF.fold FL.drain (s `UF.crossApplySnd` s) start
 
+{-# ANN cross (PermitPatternMatches [''Int]) #-}
+{-# ANN cross (PermitConstructions [''Int]) #-}
 {-# NOINLINE cross #-}
 cross :: Int -> Int -> IO ()
 cross value start =
@@ -323,6 +370,10 @@ cross value start =
         s = source end
     in UF.fold FL.drain (s `UF.cross` s) start
 
+{-# ANN fairCross (PermitPatternMatches
+    [''(,),''Int,''[],''EnumToState]) #-}
+{-# ANN fairCross (PermitConstructions
+    [''Int,''(,),''[],''EnumToState]) #-}
 {-# NOINLINE fairCross #-}
 fairCross :: Int -> Int -> IO ()
 fairCross value start =
@@ -330,6 +381,8 @@ fairCross value start =
         s = source end
     in UF.fold FL.drain (s `UF.fairCross` s) start
 
+{-# ANN crossApply (PermitPatternMatches [''Int]) #-}
+{-# ANN crossApply (PermitConstructions [''Int]) #-}
 {-# NOINLINE crossApply #-}
 crossApply :: Int -> Int -> IO ()
 crossApply value start =
@@ -337,6 +390,8 @@ crossApply value start =
         s = source end
     in UF.fold FL.drain (UF.crossApply (UF.map (+) s) s) start
 
+{-# ANN crossWithM (PermitPatternMatches [''Int]) #-}
+{-# ANN crossWithM (PermitConstructions [''Int]) #-}
 {-# NOINLINE crossWithM #-}
 crossWithM :: Int -> Int -> IO ()
 crossWithM value start =
@@ -344,6 +399,8 @@ crossWithM value start =
         s = source end
     in UF.fold FL.drain (UF.crossWithM (\a b -> return (a + b)) s s) start
 
+{-# ANN crossWith (PermitPatternMatches [''Int]) #-}
+{-# ANN crossWith (PermitConstructions [''Int]) #-}
 {-# NOINLINE crossWith #-}
 crossWith :: Int -> Int -> IO ()
 crossWith value start =
@@ -351,6 +408,10 @@ crossWith value start =
         s = source end
     in UF.fold FL.drain (UF.crossWith (+) s s) start
 
+{-# ANN fairCrossWithM (PermitPatternMatches
+    [''(,),''Int,''[],''EnumToState]) #-}
+{-# ANN fairCrossWithM (PermitConstructions
+    [''Int,''(,),''[],''EnumToState]) #-}
 {-# NOINLINE fairCrossWithM #-}
 fairCrossWithM :: Int -> Int -> IO ()
 fairCrossWithM value start =
@@ -358,6 +419,10 @@ fairCrossWithM value start =
         s = source end
     in UF.fold FL.drain (UF.fairCrossWithM (\a b -> return (a + b)) s s) start
 
+{-# ANN fairCrossWith (PermitPatternMatches
+    [''(,),''Int,''[],''EnumToState]) #-}
+{-# ANN fairCrossWith (PermitConstructions
+    [''Int,''(,),''[],''EnumToState]) #-}
 {-# NOINLINE fairCrossWith #-}
 fairCrossWith :: Int -> Int -> IO ()
 fairCrossWith value start =
@@ -371,6 +436,8 @@ fairCrossWith value start =
 
 -- XXX to keep the benchmarks same as Stream we should use sourceUnfoldrM in
 -- all of these, and other benchmarks too.
+{-# ANN concatMapM (PermitPatternMatches [''Int,''EnumToState,''Step]) #-}
+{-# ANN concatMapM (PermitConstructions [''Int,''EnumToState,''Step]) #-}
 {-# NOINLINE concatMapM #-}
 concatMapM :: Int -> Int -> Int -> IO ()
 concatMapM inner outer start =
@@ -384,6 +451,12 @@ concatMapM inner outer start =
 -- The 'bind'-based benchmarks use the Unfold monad ('UF.bind'), which is a
 -- concatMap and does not fuse, so the 'Step' constructors remain.
 
+{-# ANN bind_MonadInstance_x2 (PermitPatternMatches
+    [''Bool,''Int,''ConcatMapReaderState,''EnumToState
+    ,''Step]) #-}
+{-# ANN bind_MonadInstance_x2 (PermitConstructions
+    [''Int,''Step,''ConcatMapReaderState
+    ,''EnumToState]) #-}
 {-# NOINLINE bind_MonadInstance_x2 #-}
 bind_MonadInstance_x2 :: Int -> Int -> IO ()
 bind_MonadInstance_x2 value start =
@@ -400,6 +473,12 @@ bind_MonadInstance_x2 value start =
                 UF.fromPure (x + y)
      in UF.fold FL.drain u start
 
+{-# ANN bind_MonadInstance_x3 (PermitPatternMatches
+    [''Bool,''Int,''ConcatMapReaderState,''EnumToState
+    ,''Step,''Unfold]) #-}
+{-# ANN bind_MonadInstance_x3 (PermitConstructions
+    [''Int,''Step,''ConcatMapReaderState
+    ,''EnumToState,''Unfold]) #-}
 {-# NOINLINE bind_MonadInstance_x3 #-}
 bind_MonadInstance_x3 :: Int -> Int -> IO ()
 bind_MonadInstance_x3 value start =
@@ -418,6 +497,12 @@ bind_MonadInstance_x3 value start =
                 UF.fromPure (x + y + z)
      in UF.fold FL.drain u start
 
+{-# ANN concatMap_x2 (PermitPatternMatches
+    [''Bool,''Int,''ConcatMapReaderState,''EnumToState
+    ,''Step]) #-}
+{-# ANN concatMap_x2 (PermitConstructions
+    [''Int,''Step,''ConcatMapReaderState
+    ,''EnumToState]) #-}
 {-# NOINLINE concatMap_x2 #-}
 concatMap_x2 :: Int -> Int -> IO ()
 concatMap_x2 value start =
@@ -428,6 +513,12 @@ concatMap_x2 value start =
                 UF.fromPure (x + y)) src) src
      in UF.fold FL.drain u start
 
+{-# ANN concatMap_x3 (PermitPatternMatches
+    [''Bool,''Int,''ConcatMapReaderState,''EnumToState
+    ,''Step,''Unfold]) #-}
+{-# ANN concatMap_x3 (PermitConstructions
+    [''Int,''Step,''ConcatMapReaderState
+    ,''EnumToState,''Unfold]) #-}
 {-# NOINLINE concatMap_x3 #-}
 concatMap_x3 :: Int -> Int -> IO ()
 concatMap_x3 value start =
@@ -439,6 +530,12 @@ concatMap_x3 value start =
                 UF.fromPure (x + y + z)) src) src) src
      in UF.fold FL.drain u start
 
+{-# ANN bind_MonadInstance_ToList_x2 (PermitPatternMatches
+    [''Bool,''Int,''ConcatMapReaderState,''EnumToState
+    ,''Step]) #-}
+{-# ANN bind_MonadInstance_ToList_x2 (PermitConstructions
+    [''Int,''Step,''ConcatMapReaderState,''[]
+    ,''EnumToState]) #-}
 {-# NOINLINE bind_MonadInstance_ToList_x2 #-}
 bind_MonadInstance_ToList_x2 :: Int -> Int -> IO [Int]
 bind_MonadInstance_ToList_x2 value start = do
@@ -455,6 +552,12 @@ bind_MonadInstance_ToList_x2 value start = do
                 UF.fromPure (x + y)
      in UF.fold FL.toList u start
 
+{-# ANN bind_MonadInstance_ToListSome_x2 (PermitPatternMatches
+    [''Bool,''Int,''ConcatMapReaderState,''EnumToState
+    ,''Step]) #-}
+{-# ANN bind_MonadInstance_ToListSome_x2 (PermitConstructions
+    [''Int,''Step,''ConcatMapReaderState,''[]
+    ,''EnumToState]) #-}
 {-# NOINLINE bind_MonadInstance_ToListSome_x2 #-}
 bind_MonadInstance_ToListSome_x2 :: Int -> Int -> IO [Int]
 bind_MonadInstance_ToListSome_x2 value start = do
@@ -471,6 +574,12 @@ bind_MonadInstance_ToListSome_x2 value start = do
                 UF.fromPure (x + y)
      in UF.fold FL.toList (UF.take 1000 u) start
 
+{-# ANN bind_MonadInstance_FilterAllOut_x2 (PermitPatternMatches
+    [''Bool,''Int,''ConcatMapReaderState,''EnumToState
+    ,''Step]) #-}
+{-# ANN bind_MonadInstance_FilterAllOut_x2 (PermitConstructions
+    [''Int,''Step,''ConcatMapReaderState
+    ,''EnumToState]) #-}
 {-# NOINLINE bind_MonadInstance_FilterAllOut_x2 #-}
 bind_MonadInstance_FilterAllOut_x2 :: Int -> Int -> IO ()
 bind_MonadInstance_FilterAllOut_x2 value start = do
@@ -489,6 +598,12 @@ bind_MonadInstance_FilterAllOut_x2 value start = do
                 else UF.nilM (return . const ())
      in UF.fold FL.drain u start
 
+{-# ANN bind_MonadInstance_FilterAllIn_x2 (PermitPatternMatches
+    [''Bool,''Int,''ConcatMapReaderState,''EnumToState
+    ,''Step]) #-}
+{-# ANN bind_MonadInstance_FilterAllIn_x2 (PermitConstructions
+    [''Int,''Step,''ConcatMapReaderState
+    ,''EnumToState]) #-}
 {-# NOINLINE bind_MonadInstance_FilterAllIn_x2 #-}
 bind_MonadInstance_FilterAllIn_x2 :: Int -> Int -> IO ()
 bind_MonadInstance_FilterAllIn_x2 value start = do
@@ -507,6 +622,12 @@ bind_MonadInstance_FilterAllIn_x2 value start = do
                 else UF.nilM (return . const ())
      in UF.fold FL.drain u start
 
+{-# ANN bind_MonadInstance_FilterSome_x2 (PermitPatternMatches
+    [''Bool,''Int,''ConcatMapReaderState,''EnumToState
+    ,''Step]) #-}
+{-# ANN bind_MonadInstance_FilterSome_x2 (PermitConstructions
+    [''Int,''Step,''ConcatMapReaderState
+    ,''EnumToState]) #-}
 {-# NOINLINE bind_MonadInstance_FilterSome_x2 #-}
 bind_MonadInstance_FilterSome_x2 :: Int -> Int -> IO ()
 bind_MonadInstance_FilterSome_x2 value start = do
@@ -525,6 +646,14 @@ bind_MonadInstance_FilterSome_x2 value start = do
                 else UF.nilM (return . const ())
      in UF.fold FL.drain u start
 
+{-# ANN bind_MonadInstance_BreakAfterSome_x2 (PermitPatternMatches
+    [''SomeException,''Bool,''Int,''Step
+    ,''ConcatMapReaderState,''EnumToState,''Unfold]) #-}
+{-# ANN bind_MonadInstance_BreakAfterSome_x2 (PermitConstructions
+    [ ''Either, ''Int, ''Step, ''ConcatMapReaderState, ''EnumToState]) #-}
+{-# ANN bind_MonadInstance_BreakAfterSome_x2 (PermitTypeClasses
+    [''Typeable,''IP,''Exception]) #-}
+{-# ANN bind_MonadInstance_BreakAfterSome_x2 (PermitCalls ['error]) #-}
 {-# NOINLINE bind_MonadInstance_BreakAfterSome_x2 #-}
 bind_MonadInstance_BreakAfterSome_x2 :: Int -> Int -> IO ()
 bind_MonadInstance_BreakAfterSome_x2 value start =
@@ -549,6 +678,7 @@ bind_MonadInstance_BreakAfterSome_x2 value start =
 -- Benchmark ops
 -------------------------------------------------------------------------------
 
+{-# ANN unfoldEach CheckFusion #-}
 {-# NOINLINE unfoldEach #-}
 unfoldEach :: Int -> Int -> Int -> IO ()
 unfoldEach inner outer start = do
@@ -559,6 +689,10 @@ unfoldEach inner outer start = do
         start
 
 -- NOTE: Inlining this blows up the heap requirement to 1 GB.
+{-# ANN unfoldEachInterleave (PermitPatternMatches
+    [''InterleaveEachState,''Int,''[],''SPEC]) #-}
+{-# ANN unfoldEachInterleave (PermitConstructions
+    [''InterleaveEachState,''Int,''[]]) #-}
 {-# NOINLINE unfoldEachInterleave #-}
 unfoldEachInterleave :: Int -> Int -> Int -> IO ()
 unfoldEachInterleave inner outer start = do
@@ -568,6 +702,8 @@ unfoldEachInterleave inner outer start = do
             (sourceUnfoldrM inner start) (sourceUnfoldrM outer start))
         start
 
+{-# ANN concatMap_Pure (PermitPatternMatches [''Int,''EnumToState,''Step]) #-}
+{-# ANN concatMap_Pure (PermitConstructions [''Int,''EnumToState,''Step]) #-}
 {-# NOINLINE concatMap_Pure #-}
 concatMap_Pure :: Int -> Int -> Int -> IO ()
 concatMap_Pure inner outer start =

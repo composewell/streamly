@@ -32,7 +32,7 @@ module Streamly.Benchmark.Data.Parser.Groups
 import Control.DeepSeq (NFData(..))
 import Data.Functor (($>))
 import Streamly.Internal.Data.Parser (ParseError(..))
-import Streamly.Internal.Data.Stream (Stream)
+import Streamly.Internal.Data.Stream (AppendState, EnumToState, Step, Stream)
 import System.Random (randomRIO)
 import Test.Tasty.Bench (Benchmark, bench, nfIO)
 
@@ -41,6 +41,7 @@ import qualified Streamly.Internal.Data.Parser as PR
 import qualified Streamly.Internal.Data.Stream as Stream
 
 import Streamly.Benchmark.Common
+import Fusion.Plugin.Types
 import Prelude hiding (takeWhile, dropWhile, span)
 
 #ifdef INSPECTION
@@ -98,6 +99,7 @@ sourceEscapedFrames value = Stream.unfoldrM step
 -- Parsers
 -------------------------------------------------------------------------------
 
+{-# ANN takeBetween (PermitPatternMatches [''[]]) #-}
 {-# NOINLINE takeBetween #-}
 takeBetween :: Int -> Int -> IO (Either ParseError ())
 takeBetween value =
@@ -112,6 +114,7 @@ inspect $ 'takeBetween `hasNoType` ''SPEC
 -- inspect $ 'takeBetween `hasNoType` ''PR.Tuple'Fused
 #endif
 
+{-# ANN takeEQ (PermitPatternMatches [''[]]) #-}
 {-# NOINLINE takeEQ #-}
 takeEQ :: Int -> Int -> IO (Either ParseError ())
 takeEQ value = withStream value $ Stream.parse (PR.takeEQ value Fold.drain)
@@ -125,6 +128,9 @@ inspect $ 'takeEQ `hasNoType` ''SPEC
 inspect $ 'takeEQ `hasNoType` ''PR.Tuple'Fused
 #endif
 
+{-# ANN takeGE (PermitPatternMatches [''[], ''()]) #-}
+{-# ANN takeGE (PermitConstructions
+    [''Step, ''Stream, ''Either, ''[], ''Int]) #-}
 {-# NOINLINE takeGE #-}
 takeGE :: Int -> Int -> IO (Either ParseError ())
 takeGE value = withStream value $ Stream.parse (PR.takeGE value Fold.drain)
@@ -138,6 +144,7 @@ inspect $ 'takeGE `hasNoType` ''SPEC
 inspect $ 'takeGE `hasNoType` ''PR.TakeGEState
 #endif
 
+{-# ANN dropWhile CheckFusion #-}
 {-# NOINLINE dropWhile #-}
 dropWhile :: Int -> Int -> IO (Either ParseError ())
 dropWhile value = withStream value $ Stream.parse (PR.dropWhile (<= value))
@@ -150,6 +157,7 @@ inspect $ 'dropWhile `hasNoType` ''FL.Step
 inspect $ 'dropWhile `hasNoType` ''SPEC
 #endif
 
+{-# ANN takeBeginBy CheckFusion #-}
 {-# NOINLINE takeBeginBy #-}
 takeBeginBy :: Int -> Int -> IO (Either ParseError ())
 takeBeginBy value n =
@@ -167,6 +175,10 @@ inspect $ 'takeBeginBy `hasNoType` ''FL.Step
 inspect $ 'takeBeginBy `hasNoType` ''SPEC
 #endif
 
+{-# ANN takeFramedByEsc_ (PermitPatternMatches
+    [''Maybe, ''(,), ''Char, ''Int]) #-}
+{-# ANN takeFramedByEsc_ (PermitConstructions
+    [''Maybe, ''(,), ''Int]) #-}
 {-# NOINLINE takeFramedByEsc_ #-}
 takeFramedByEsc_ :: Int -> Int -> IO (Either ParseError ())
 takeFramedByEsc_ value n =
@@ -182,10 +194,16 @@ takeFramedByEsc_ value n =
 
 -- The caller passes the list to match, so that the list is built only once
 -- and shared by all the runs, and its construction is not measured.
+{-# ANN listEqBy (PermitPatternMatches [''[], ''Int]) #-}
 {-# NOINLINE listEqBy #-}
 listEqBy :: [Int] -> Int -> Int -> IO (Either ParseError [Int])
 listEqBy xs value = withStream value $ Stream.parse (PR.listEqBy (==) xs)
 
+{-# ANN streamEqBy (PermitPatternMatches
+    [''[], ''Int, ''AppendState, ''EnumToState]) #-}
+{-# ANN streamEqBy (PermitConstructions
+    [''Either, ''[], ''Step, ''Int, ''AppendState, ''Stream
+    ,''EnumToState]) #-}
 {-# NOINLINE streamEqBy #-}
 streamEqBy :: Int -> Int -> IO (Either ParseError ())
 streamEqBy value =
@@ -193,6 +211,7 @@ streamEqBy value =
         $ Stream.parse
             (PR.streamEqBy (==) (Stream.enumerateFromTo 1 value))
 
+{-# ANN takeWhile CheckFusion #-}
 {-# NOINLINE takeWhile #-}
 takeWhile :: Int -> Int -> IO (Either ParseError ())
 takeWhile value =
@@ -206,6 +225,7 @@ inspect $ 'takeWhile `hasNoType` ''FL.Step
 inspect $ 'takeWhile `hasNoType` ''SPEC
 #endif
 
+{-# ANN takeWhileP CheckFusion #-}
 {-# NOINLINE takeWhileP #-}
 takeWhileP :: Int -> Int -> IO (Either ParseError ())
 takeWhileP value =
@@ -222,12 +242,14 @@ inspect $ 'takeWhileP `hasNoType` ''FL.Step
 inspect $ 'takeWhileP `hasNoType` ''SPEC
 #endif
 
+{-# ANN takeP CheckFusion #-}
 {-# NOINLINE takeP #-}
 takeP :: Int -> Int -> IO (Either ParseError ())
 takeP value =
     withStream value
         $ Stream.parse (PR.takeP value (PR.fromFold Fold.drain))
 
+{-# ANN groupBy CheckFusion #-}
 {-# NOINLINE groupBy #-}
 groupBy :: Int -> Int -> IO (Either ParseError ())
 groupBy value = withStream value $ Stream.parse (PR.groupBy (<=) Fold.drain)
@@ -241,6 +263,7 @@ inspect $ 'groupBy `hasNoType` ''SPEC
 inspect $ 'groupBy `hasNoType` ''GroupByState
 #endif
 
+{-# ANN groupByRolling CheckFusion #-}
 {-# NOINLINE groupByRolling #-}
 groupByRolling :: Int -> Int -> IO (Either ParseError ())
 groupByRolling value =
@@ -255,6 +278,7 @@ inspect $ 'groupByRolling `hasNoType` ''SPEC
 inspect $ 'groupByRolling `hasNoType` ''GroupByState
 #endif
 
+{-# ANN wordBy CheckFusion #-}
 {-# NOINLINE wordBy #-}
 wordBy :: Int -> Int -> IO (Either ParseError ())
 wordBy value =
@@ -268,6 +292,7 @@ inspect $ 'wordBy `hasNoType` ''FL.Step
 inspect $ 'wordBy `hasNoType` ''SPEC
 #endif
 
+{-# ANN takeEndBy_ CheckFusion #-}
 {-# NOINLINE takeEndBy_ #-}
 takeEndBy_ :: Int -> Int -> IO (Either ParseError ())
 takeEndBy_ value =
@@ -287,6 +312,10 @@ inspect $ 'takeEndBy_ `hasNoType` ''SPEC
 -- Spanning
 -------------------------------------------------------------------------------
 
+{-# ANN span (PermitPatternMatches
+    [''(,)]) #-}
+{-# ANN span (PermitConstructions
+    [''(,)]) #-}
 {-# NOINLINE span #-}
 span :: Int -> Int -> IO (Either ParseError ((), ()))
 span value =
@@ -303,6 +332,10 @@ inspect $ 'span `hasNoType` ''FL.Step
 -- inspect $ 'span `hasNoType` ''SeqParseState
 #endif
 
+{-# ANN spanBy (PermitPatternMatches
+    [''(,)]) #-}
+{-# ANN spanBy (PermitConstructions
+    [''(,)]) #-}
 {-# NOINLINE spanBy #-}
 spanBy :: Int -> Int -> IO (Either ParseError ((), ()))
 spanBy value =
@@ -321,6 +354,10 @@ inspect $ 'spanBy `hasNoType` ''FL.Step
 -- inspect $ 'spanBy `hasNoType` ''GroupByState
 #endif
 
+{-# ANN spanByRolling (PermitPatternMatches
+    [''(,)]) #-}
+{-# ANN spanByRolling (PermitConstructions
+    [''(,)]) #-}
 {-# NOINLINE spanByRolling #-}
 spanByRolling :: Int -> Int -> IO (Either ParseError ((), ()))
 spanByRolling value =
@@ -343,6 +380,7 @@ inspect $ 'spanByRolling `hasNoType` ''FL.Step
 --
 -------------------------------------------------------------------------------
 
+{-# ANN lookAhead (PermitPatternMatches [''[]]) #-}
 {-# NOINLINE lookAhead #-}
 lookAhead :: Int -> Int -> IO (Either ParseError ())
 lookAhead value =

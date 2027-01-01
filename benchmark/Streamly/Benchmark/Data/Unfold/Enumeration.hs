@@ -15,6 +15,7 @@ import System.Random (randomRIO)
 import qualified Streamly.Internal.Data.Fold as FL
 import qualified Streamly.Internal.Data.Unfold as UF
 
+import Fusion.Plugin.Types
 import Test.Tasty.Bench hiding (env)
 import Prelude hiding
     (take, filter, zipWith, map, mapM, takeWhile, scanl, repeat, dropWhile)
@@ -32,15 +33,18 @@ drainGeneration = UF.fold FL.drain
 -- Stream generation
 -------------------------------------------------------------------------------
 
+{-# ANN enumerateFromNum CheckFusion #-}
 {-# NOINLINE enumerateFromNum #-}
 enumerateFromNum :: Int -> Int -> IO ()
 enumerateFromNum size = drainGeneration (UF.take size UF.enumerateFromNum)
 
+{-# ANN enumerateFromThenNum CheckFusion #-}
 {-# NOINLINE enumerateFromThenNum #-}
 enumerateFromThenNum :: Int -> Int -> IO ()
 enumerateFromThenNum size start =
     drainGeneration (UF.take size UF.enumerateFromThenNum) (start, 1)
 
+{-# ANN enumerateFromToNum CheckFusion #-}
 {-# NOINLINE enumerateFromToNum #-}
 enumerateFromToNum :: Int -> Int -> IO ()
 enumerateFromToNum size start =
@@ -50,6 +54,7 @@ enumerateFromToNum size start =
       UF.enumerateFromToNum
     ) start
 
+{-# ANN enumerateFromToRealFloat CheckFusion #-}
 {-# NOINLINE enumerateFromToRealFloat #-}
 enumerateFromToRealFloat :: Int -> Int -> IO ()
 enumerateFromToRealFloat size start =
