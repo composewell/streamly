@@ -283,16 +283,23 @@ in [A tree as a stream](tree-traversal.md#a-tree-as-a-stream).
 
 The numbers for trees held in memory are produced by the `Data.Stream`
 benchmark of the `streamly-benchmarks` package, in the `benchmark` directory of
-the streamly repository. The benchmarks named `iterate/<tree>/<combinator>`
-give the traversal orders and the bottom-up folds; those named
-`iterateUsage/...` give the leaf nodes, the values used at every node and the
-visited set of a graph. The traversals are run on 10^6 nodes and the folds,
-`foldUnfoldTree`, `foldUnfoldTreeWith`, `refoldUnfoldTree` and
+the streamly repository. The benchmarks are named
+`<combinator>_<tree>`, for example `bfsUnfoldIterateMaybe_BinaryTree`, where
+the tree is `Kary1000Tree`, `BinaryTree`, `Comb10Tree`, `CombTree` or
+`LambdaTree`; a second underscore follows a combinator name that ends with an
+underscore, as in `unfoldIterateMaybe__CombTree`. These give the traversal
+orders and the bottom-up folds. The names with `_Identity` run the
+traversals in the Identity monad, and `_Identity_FromList` generates the
+children with `Unfold.fromList`. The leaf nodes, the values used at every
+node and the visited set of a graph are given by the benchmarks whose names
+end with `_JustLeaves`, `_LazyBound` and `_StrictBound`, and by the
+`bfsConcatIterate_Graph_` benchmarks. The traversals are run on 10^6 nodes
+and the folds, `foldUnfoldTree`, `foldUnfoldTreeWith`, `refoldUnfoldTree` and
 `unfoldTreeEvents_`, on 10^5 nodes:
 
 ```
 cabal run --enable-benchmarks streamly-benchmarks:bench:Data.Stream -- \
-    --stream-size 1000000 -p '/iterate\// || /iterateUsage\//' +RTS -T -RTS
+    --stream-size 1000000 -p '/Tree/ || /Graph/' +RTS -T -RTS
 ```
 
 The directory listings are produced by the `FileSystem.DirIO` benchmark, which
