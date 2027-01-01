@@ -101,6 +101,12 @@ module Streamly.Internal.Data.Stream.Parse
     -- * Internal
     , FIterState (..)
     , GroupByState (..)
+    , WordsByState
+    , SplitOnSeqState
+    , SplitOnSuffixSeqState
+    , DropInfixState
+    , ReplaceInfixState
+    , DropSuffixState
 
     -- * Deprecated
     , parseManyD

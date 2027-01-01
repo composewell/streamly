@@ -280,6 +280,7 @@ module Streamly.Internal.Data.MutArray.Type
 
     -- XXX snoc 128/256/512 bit data using SIMD.
     , snocWith -- XXX snocGrowWith
+    , snocWithRealloc
     , snoc
     , snocGrowBy
     , snocMay
@@ -369,6 +370,7 @@ module Streamly.Internal.Data.MutArray.Type
     , chunksOf
     , chunksOf' -- chunksOf'
     -- , timedChunksOf -- see the Streamly.Data.Stream.Prelude module
+    , GroupState
     , buildChunks
     , chunksEndBy
     , chunksEndBy'
@@ -449,6 +451,7 @@ module Streamly.Internal.Data.MutArray.Type
     , writeChunks
     , flattenArrays
     , flattenArraysRev
+    , FlattenState
     , fromArrayStreamK
     , fromStreamDN
     , fromStreamD
