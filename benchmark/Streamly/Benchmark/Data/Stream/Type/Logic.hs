@@ -29,7 +29,7 @@ import qualified Streamly.Internal.Data.Stream as Stream
 import qualified Streamly.Internal.Data.Unfold as Unfold
 
 import Test.Tasty.Bench
-import Stream.Type.Basic (benchIO, withRandomIntIO)
+import Stream.Type.Basic (benchIO)
 import Streamly.Benchmark.Common
 import Prelude hiding (concatMap, mapM, zipWith)
 
@@ -108,34 +108,36 @@ fairStreamCrossEqn maxVal input =
 {-# INLINE unfoldEachEqn #-}
 unfoldEachEqn :: Monad m => Int -> Unfold m ((), ()) Int -> Stream m Int -> m ()
 unfoldEachEqn maxVal input ints =
-    let intu = Unfold.carryInput $ Unfold.lmap (const (undefined, undefined)) input
+    let intu =
+            Unfold.carryInput
+                $ Unfold.lmap (const (undefined, undefined)) input
      in result
         $ Stream.mapM (checkPair maxVal)
         $ Stream.unfoldEach intu ints
 
-{-# NOINLINE concatForBounded #-}
-concatForBounded :: Int -> IO ()
-concatForBounded maxVal = withRandomIntIO $ \n ->
+{-# NOINLINE concatFor_Bounded #-}
+concatFor_Bounded :: Int -> Int -> IO ()
+concatFor_Bounded maxVal n =
     concatForEqn maxVal (boundedInts maxVal n)
 
-{-# NOINLINE streamCrossBounded #-}
-streamCrossBounded :: Int -> IO ()
-streamCrossBounded maxVal = withRandomIntIO $ \n ->
+{-# NOINLINE cross_Bounded #-}
+cross_Bounded :: Int -> Int -> IO ()
+cross_Bounded maxVal n =
     streamCrossEqn maxVal (boundedInts maxVal n)
 
-{-# NOINLINE fairStreamCrossBounded #-}
-fairStreamCrossBounded :: Int -> IO ()
-fairStreamCrossBounded maxVal = withRandomIntIO $ \n ->
+{-# NOINLINE fairCross_Bounded #-}
+fairCross_Bounded :: Int -> Int -> IO ()
+fairCross_Bounded maxVal n =
     fairStreamCrossEqn maxVal (boundedInts maxVal n)
 
-{-# NOINLINE fairStreamCrossInfinite #-}
-fairStreamCrossInfinite :: Int -> IO ()
-fairStreamCrossInfinite maxVal = withRandomIntIO $ \n ->
+{-# NOINLINE fairCross_Infinite #-}
+fairCross_Infinite :: Int -> Int -> IO ()
+fairCross_Infinite maxVal n =
     fairStreamCrossEqn maxVal (infiniteInts maxVal n)
 
-{-# NOINLINE unfoldEachBounded #-}
-unfoldEachBounded :: Int -> IO ()
-unfoldEachBounded maxVal = withRandomIntIO $ \n ->
+{-# NOINLINE unfoldEach_Bounded #-}
+unfoldEach_Bounded :: Int -> Int -> IO ()
+unfoldEach_Bounded maxVal n =
     unfoldEachEqn maxVal (boundedIntsUnfold maxVal 0) (boundedInts maxVal n)
 
 -------------------------------------------------------------------------------
@@ -143,20 +145,21 @@ unfoldEachBounded maxVal = withRandomIntIO $ \n ->
 -------------------------------------------------------------------------------
 
 {-# ANN benchmarks "HLint: ignore" #-}
+-- See "Naming benchmarks" in docs/Developer/Benchmarks.md.
 benchmarks :: Int -> [(SpaceComplexity, Benchmark)]
 benchmarks size =
     -- Logic Programming
     -- Solve simultaneous equations by exploring all possibilities
-    [ (SpaceO_1, benchIO "equations/concatFor (bounded)" $
-          concatForBounded sqrtVal)
-    , (SpaceO_1, benchIO "equations/streamCross (bounded)" $
-          streamCrossBounded sqrtVal)
-    , (SpaceO_1, benchIO "equations/fairStreamCross (bounded)" $
-          fairStreamCrossBounded sqrtVal)
-    , (SpaceO_1, benchIO "equations/fairStreamCross (infinite)" $
-          fairStreamCrossInfinite sqrtVal)
-    , (SpaceO_1, benchIO "equations/unfoldEach (bounded)" $
-          unfoldEachBounded sqrtVal)
+    [ (SpaceO_1, benchIO "concatFor_Bounded (equations)" $
+          concatFor_Bounded sqrtVal)
+    , (SpaceO_1, benchIO "cross_Bounded (equations)" $
+          cross_Bounded sqrtVal)
+    , (SpaceO_1, benchIO "fairCross_Bounded (equations)" $
+          fairCross_Bounded sqrtVal)
+    , (SpaceO_1, benchIO "fairCross_Infinite (equations)" $
+          fairCross_Infinite sqrtVal)
+    , (SpaceO_1, benchIO "unfoldEach_Bounded (equations)" $
+          unfoldEach_Bounded sqrtVal)
     ]
 
     where

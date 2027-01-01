@@ -50,78 +50,80 @@ import qualified Streamly.Internal.Data.Stream as S
 #endif
 
 {-# INLINE benchIO #-}
-benchIO :: NFData b => String -> IO b -> Benchmark
-benchIO name = bench name . nfIO
+benchIO :: NFData b => String -> (Int -> IO b) -> Benchmark
+benchIO name f = bench name $ nfIO $ randomRIO (1, 1 :: Int) >>= f
 
 {-# INLINE withStream #-}
-withStream :: Int -> (Stream IO Int -> IO b) -> IO b
-withStream value f = randomRIO (1,1) >>= f . streamUnfoldrM value
+withStream :: Int -> (Stream IO Int -> IO b) -> Int -> IO b
+withStream value f = f . streamUnfoldrM value
 
 -------------------------------------------------------------------------------
 -- Parsers
 -------------------------------------------------------------------------------
 
-{-# INLINE sepByWords #-}
-sepByWords :: Int -> IO (Either ParseError ())
-sepByWords value = withStream value $ Stream.parse (wrds even Fold.drain)
+{-# NOINLINE sepBy_Words #-}
+sepBy_Words :: Int -> Int -> IO (Either ParseError ())
+sepBy_Words value = withStream value $ Stream.parse (wrds even Fold.drain)
     where
     wrds p = PR.sepBy (PR.takeWhile (not . p) Fold.drain) (PR.dropWhile p)
 
 #ifdef INSPECTION
-inspect $ 'sepByWords `hasNoType` ''S.Step
-inspect $ 'sepByWords `hasNoType` ''PR.Step
-inspect $ 'sepByWords `hasNoType` ''PR.Initial
-inspect $ 'sepByWords `hasNoType` ''FL.Step
-inspect $ 'sepByWords `hasNoType` ''SPEC
-inspect $ 'sepByWords `hasNoType` ''PR.SepByState
+inspect $ 'sepBy_Words `hasNoType` ''S.Step
+inspect $ 'sepBy_Words `hasNoType` ''PR.Step
+inspect $ 'sepBy_Words `hasNoType` ''PR.Initial
+inspect $ 'sepBy_Words `hasNoType` ''FL.Step
+inspect $ 'sepBy_Words `hasNoType` ''SPEC
+inspect $ 'sepBy_Words `hasNoType` ''PR.SepByState
 #endif
 
-{-# INLINE sepByAllWords #-}
-sepByAllWords :: Int -> IO (Either ParseError ())
-sepByAllWords value = withStream value $ Stream.parse (wrds even Fold.drain)
+{-# NOINLINE sepByAll_Words #-}
+sepByAll_Words :: Int -> Int -> IO (Either ParseError ())
+sepByAll_Words value = withStream value $ Stream.parse (wrds even Fold.drain)
     where
     wrds p = PR.sepByAll (PR.takeWhile (not . p) Fold.drain) (PR.dropWhile p)
 
 #ifdef INSPECTION
-inspect $ 'sepByAllWords `hasNoType` ''S.Step
-inspect $ 'sepByAllWords `hasNoType` ''PR.Step
-inspect $ 'sepByAllWords `hasNoType` ''PR.Initial
-inspect $ 'sepByAllWords `hasNoType` ''FL.Step
-inspect $ 'sepByAllWords `hasNoType` ''SPEC
-inspect $ 'sepByAllWords `hasNoType` ''PR.DeintercalateAllState
+inspect $ 'sepByAll_Words `hasNoType` ''S.Step
+inspect $ 'sepByAll_Words `hasNoType` ''PR.Step
+inspect $ 'sepByAll_Words `hasNoType` ''PR.Initial
+inspect $ 'sepByAll_Words `hasNoType` ''FL.Step
+inspect $ 'sepByAll_Words `hasNoType` ''SPEC
+inspect $ 'sepByAll_Words `hasNoType` ''PR.DeintercalateAllState
 #endif
 
 -- Returning a list to compare with the sepBy1 in ParserK
-{-# INLINE sepBy1 #-}
-sepBy1 :: Int -> IO (Either ParseError [Int])
-sepBy1 value =
+{-# NOINLINE sepBy1_Satisfy #-}
+sepBy1_Satisfy :: Int -> Int -> IO (Either ParseError [Int])
+sepBy1_Satisfy value =
     withStream value $
         Stream.parse (PR.sepBy1 (PR.satisfy odd) (PR.satisfy even) Fold.toList)
 
-{-# INLINE sepByWords1 #-}
-sepByWords1 :: Int -> IO (Either ParseError ())
-sepByWords1 value = withStream value $ Stream.parse (wrds even Fold.drain)
+{-# NOINLINE sepBy1_Words #-}
+sepBy1_Words :: Int -> Int -> IO (Either ParseError ())
+sepBy1_Words value = withStream value $ Stream.parse (wrds even Fold.drain)
     where
     wrds p = PR.sepBy1 (PR.takeWhile (not . p) Fold.drain) (PR.dropWhile p)
 
 #ifdef INSPECTION
-inspect $ 'sepByWords1 `hasNoType` ''S.Step
-inspect $ 'sepByWords1 `hasNoType` ''PR.Step
-inspect $ 'sepByWords1 `hasNoType` ''PR.Initial
-inspect $ 'sepByWords1 `hasNoType` ''FL.Step
-inspect $ 'sepByWords1 `hasNoType` ''SPEC
-inspect $ 'sepByWords1 `hasNoType` ''PR.SepBy1State
+inspect $ 'sepBy1_Words `hasNoType` ''S.Step
+inspect $ 'sepBy1_Words `hasNoType` ''PR.Step
+inspect $ 'sepBy1_Words `hasNoType` ''PR.Initial
+inspect $ 'sepBy1_Words `hasNoType` ''FL.Step
+inspect $ 'sepBy1_Words `hasNoType` ''SPEC
+inspect $ 'sepBy1_Words `hasNoType` ''PR.SepBy1State
 #endif
 
-{-# INLINE deintercalate #-}
-deintercalate :: Int -> IO (Either ParseError ())
+{-# NOINLINE deintercalate #-}
+deintercalate :: Int -> Int -> IO (Either ParseError ())
 deintercalate value = withStream value $ Stream.parse (partition even)
 
     where
 
     partition p =
         PR.deintercalate
-            (PR.takeWhile (not . p) Fold.sum) (PR.takeWhile p Fold.sum) Fold.drain
+            (PR.takeWhile (not . p) Fold.sum)
+            (PR.takeWhile p Fold.sum)
+            Fold.drain
 
 #ifdef INSPECTION
 inspect $ 'deintercalate `hasNoType` ''S.Step
@@ -132,15 +134,17 @@ inspect $ 'deintercalate `hasNoType` ''SPEC
 inspect $ 'deintercalate `hasNoType` ''PR.DeintercalateState
 #endif
 
-{-# INLINE deintercalate1 #-}
-deintercalate1 :: Int -> IO (Either ParseError ())
+{-# NOINLINE deintercalate1 #-}
+deintercalate1 :: Int -> Int -> IO (Either ParseError ())
 deintercalate1 value = withStream value $ Stream.parse (partition even)
 
     where
 
     partition p =
         PR.deintercalate1
-            (PR.takeWhile (not . p) Fold.sum) (PR.takeWhile p Fold.sum) Fold.drain
+            (PR.takeWhile (not . p) Fold.sum)
+            (PR.takeWhile p Fold.sum)
+            Fold.drain
 
 #ifdef INSPECTION
 inspect $ 'deintercalate1 `hasNoType` ''S.Step
@@ -151,15 +155,17 @@ inspect $ 'deintercalate1 `hasNoType` ''SPEC
 inspect $ 'deintercalate1 `hasNoType` ''PR.Deintercalate1State
 #endif
 
-{-# INLINE deintercalateAll #-}
-deintercalateAll :: Int -> IO (Either ParseError ())
+{-# NOINLINE deintercalateAll #-}
+deintercalateAll :: Int -> Int -> IO (Either ParseError ())
 deintercalateAll value = withStream value $ Stream.parse (partition even)
 
     where
 
     partition p =
         PR.deintercalateAll
-            (PR.takeWhile (not . p) Fold.sum) (PR.takeWhile p Fold.sum) Fold.drain
+            (PR.takeWhile (not . p) Fold.sum)
+            (PR.takeWhile p Fold.sum)
+            Fold.drain
 
 #ifdef INSPECTION
 inspect $ 'deintercalateAll `hasNoType` ''S.Step
@@ -170,11 +176,18 @@ inspect $ 'deintercalateAll `hasNoType` ''SPEC
 inspect $ 'deintercalateAll `hasNoType` ''PR.DeintercalateAllState
 #endif
 
+#ifdef INSPECTION
+
+-- XXX NOINLINE makes the inspection tests fail and INLINE makes non-inspection
+-- build fail.
 {-# INLINE manyTill #-}
-manyTill :: Int -> IO (Either ParseError Int)
-manyTill value =
-    withStream value $
-        Stream.parse (PR.manyTill (PR.satisfy (> 0)) (PR.satisfy (== value)) Fold.length)
+#endif
+manyTill :: Int -> Int -> IO (Either ParseError Int)
+manyTill value x =
+    (withStream value $
+        Stream.parse
+            (PR.manyTill
+                (PR.satisfy (> 0)) (PR.satisfy (== value)) Fold.length)) x
 
 #ifdef INSPECTION
 inspect $ 'manyTill `hasNoType` ''S.Step
@@ -193,6 +206,8 @@ instance NFData ParseError where
     {-# INLINE rnf #-}
     rnf (ParseError x) = rnf x
 
+-- See "Naming benchmarks" in docs/Developer/Benchmarks.md for the names of the
+-- benchmarks and of their actions.
 benchmarks :: Int -> [(SpaceComplexity, Benchmark)]
 benchmarks value =
     [
@@ -202,9 +217,10 @@ benchmarks value =
     , (SpaceO_1, benchIO "deintercalateAll" $ deintercalateAll value)
 
     -- Accumulates the results in a list.
-    , (HeapO_n, benchIO "sepBy1" $ sepBy1 value)
-    , (SpaceO_1, benchIO "sepBy1 (words)" $ sepByWords1 value)
-    , (SpaceO_1, benchIO "sepBy (words)" $ sepByWords value)
-    , (SpaceO_1, benchIO "sepByAll (words)" $ sepByAllWords value)
+    , (HeapO_n, benchIO "sepBy1_Satisfy (odd & even, toList)"
+          $ sepBy1_Satisfy value)
+    , (SpaceO_1, benchIO "sepBy1_Words" $ sepBy1_Words value)
+    , (SpaceO_1, benchIO "sepBy_Words" $ sepBy_Words value)
+    , (SpaceO_1, benchIO "sepByAll_Words" $ sepByAll_Words value)
     , (SpaceO_1, benchIO "manyTill" $ manyTill value)
     ]

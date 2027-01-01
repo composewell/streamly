@@ -33,29 +33,30 @@ fairUnfoldCrossEqn maxVal input =
         $ Stream.mapM (Type.checkPair maxVal)
         $ Stream.unfold (Unfold.fairCross input input) (undefined, undefined)
 
-{-# NOINLINE unfoldCrossBounded #-}
-unfoldCrossBounded :: Int -> IO ()
-unfoldCrossBounded maxVal =
+{-# NOINLINE cross_Bounded_Unfold #-}
+cross_Bounded_Unfold :: Int -> Int -> IO ()
+cross_Bounded_Unfold maxVal _ =
     unfoldCrossEqn maxVal (Type.boundedIntsUnfold maxVal 0)
 
-{-# NOINLINE fairUnfoldCrossBounded #-}
-fairUnfoldCrossBounded :: Int -> IO ()
-fairUnfoldCrossBounded maxVal =
+{-# NOINLINE fairCross_Bounded_Unfold #-}
+fairCross_Bounded_Unfold :: Int -> Int -> IO ()
+fairCross_Bounded_Unfold maxVal _ =
     fairUnfoldCrossEqn maxVal (Type.boundedIntsUnfold maxVal 0)
 
-{-# NOINLINE fairUnfoldCrossInfinite #-}
-fairUnfoldCrossInfinite :: Int -> IO ()
-fairUnfoldCrossInfinite maxVal =
+{-# NOINLINE fairCross_Infinite_Unfold #-}
+fairCross_Infinite_Unfold :: Int -> Int -> IO ()
+fairCross_Infinite_Unfold maxVal _ =
     fairUnfoldCrossEqn maxVal (infiniteIntsUnfold maxVal 0)
 
+-- See "Naming benchmarks" in docs/Developer/Benchmarks.md.
 benchmarks :: Int -> [(SpaceComplexity, Benchmark)]
 benchmarks size =
-      [ (SpaceO_1, benchIO "equations/unfoldCross (bounded)"
-            $ unfoldCrossBounded sqrtVal)
-      , (SpaceO_1, benchIO "equations/fairUnfoldCross (bounded)"
-            $ fairUnfoldCrossBounded sqrtVal)
-      , (SpaceO_1, benchIO "equations/fairUnfoldCross (infinite)"
-            $ fairUnfoldCrossInfinite sqrtVal)
+      [ (SpaceO_1, benchIO "cross_Bounded_Unfold (Unfold equations)" $
+            cross_Bounded_Unfold sqrtVal)
+      , (SpaceO_1, benchIO "fairCross_Bounded_Unfold (Unfold equations)" $
+            fairCross_Bounded_Unfold sqrtVal)
+      , (SpaceO_1, benchIO "fairCross_Infinite_Unfold (Unfold equations)" $
+            fairCross_Infinite_Unfold sqrtVal)
       ]
 
     where

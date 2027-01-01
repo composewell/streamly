@@ -24,58 +24,33 @@
 {-# LANGUAGE FlexibleContexts #-}
 {-# LANGUAGE ScopedTypeVariables #-}
 
--- Benchmarks for operations exported from Streamly.Internal.Data.Scanl.Combinators.
+-- Benchmarks for operations exported from
+-- Streamly.Internal.Data.Scanl.Combinators.
 module Scanl.Combinators (benchmarks) where
 
 import Data.Monoid (Sum(..))
 import Streamly.Internal.Data.Scanl (Scanl)
 import Streamly.Internal.Data.Stream (Stream)
-import System.Random (randomRIO)
 
 import qualified Streamly.Internal.Data.Fold as FL
 import qualified Streamly.Internal.Data.Pipe as Pipe
 import qualified Streamly.Internal.Data.Scanl as Scanl
 import qualified Streamly.Internal.Data.Stream as Stream
 
+import Scanl.Type (benchIO, withStream, withPostscanl, withPostscanlMap)
 import Streamly.Benchmark.Common
 import Test.Tasty.Bench
 import Prelude hiding (sum, product, mconcat, foldMap, unzip)
 
 #ifdef INSPECTION
-import GHC.Types (SPEC(..))
 import Streamly.Internal.Data.Stream (Step(..))
+import GHC.Types (SPEC(..))
 import Test.Inspection
 #endif
 
 -------------------------------------------------------------------------------
 -- Helpers
 -------------------------------------------------------------------------------
-
-{-# INLINE sourceUnfoldrM #-}
-sourceUnfoldrM :: Monad m => Int -> Int -> Stream m Int
-sourceUnfoldrM value n = Stream.unfoldrM step n
-    where
-    step cnt =
-        if cnt > n + value
-        then return Nothing
-        else return (Just (cnt, cnt + 1))
-
-{-# INLINE withStream #-}
-withStream :: Int -> (Stream IO Int -> IO b) -> IO b
-withStream n f = randomRIO (1, 1) >>= f . sourceUnfoldrM n
-
-{-# INLINE withPostscanl #-}
-withPostscanl :: Int -> Scanl IO Int b -> IO ()
-withPostscanl n s = withStream n $ Stream.fold FL.drain . Stream.postscanl s
-
-{-# INLINE withPostscanlMap #-}
-withPostscanlMap :: Int -> (Int -> a) -> Scanl IO a b -> IO ()
-withPostscanlMap n f s =
-    withStream n $ Stream.fold FL.drain . Stream.postscanl s . fmap f
-
-{-# INLINE benchIO #-}
-benchIO :: String -> (Int -> IO ()) -> Int -> Benchmark
-benchIO name f value = bench name $ nfIO $ f value
 
 {-# INLINE oddEven #-}
 oddEven :: Int -> Either Int Int
@@ -86,7 +61,7 @@ oddEven x = if odd x then Left x else Right x
 -------------------------------------------------------------------------------
 
 {-# NOINLINE sconcat #-}
-sconcat :: Int -> IO ()
+sconcat :: Int -> Int -> IO ()
 sconcat n = withPostscanlMap n Sum (Scanl.sconcat (Sum 0))
 
 #ifdef INSPECTION
@@ -96,7 +71,7 @@ inspect $ 'sconcat `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE mconcat #-}
-mconcat :: Int -> IO ()
+mconcat :: Int -> Int -> IO ()
 mconcat n = withPostscanlMap n Sum Scanl.mconcat
 
 #ifdef INSPECTION
@@ -106,7 +81,7 @@ inspect $ 'mconcat `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE foldMap #-}
-foldMap :: Int -> IO ()
+foldMap :: Int -> Int -> IO ()
 foldMap n = withPostscanl n (Scanl.foldMap Sum)
 
 #ifdef INSPECTION
@@ -116,7 +91,7 @@ inspect $ 'foldMap `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE foldMapM #-}
-foldMapM :: Int -> IO ()
+foldMapM :: Int -> Int -> IO ()
 foldMapM n = withPostscanl n (Scanl.foldMapM (return . Sum))
 
 #ifdef INSPECTION
@@ -130,7 +105,7 @@ inspect $ 'foldMapM `hasNoType` ''SPEC
 -------------------------------------------------------------------------------
 
 {-# NOINLINE drainMapM #-}
-drainMapM :: Int -> IO ()
+drainMapM :: Int -> Int -> IO ()
 drainMapM n = withPostscanl n (Scanl.drainMapM return)
 
 #ifdef INSPECTION
@@ -140,7 +115,7 @@ inspect $ 'drainMapM `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE the #-}
-the :: Int -> IO ()
+the :: Int -> Int -> IO ()
 the n = withPostscanlMap n (const (1 :: Int)) Scanl.the
 
 #ifdef INSPECTION
@@ -150,7 +125,7 @@ inspect $ 'the `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE mean #-}
-mean :: Int -> IO ()
+mean :: Int -> Int -> IO ()
 mean n = withPostscanlMap n (fromIntegral :: Int -> Double) Scanl.mean
 
 #ifdef INSPECTION
@@ -160,7 +135,7 @@ inspect $ 'mean `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE rollingHash #-}
-rollingHash :: Int -> IO ()
+rollingHash :: Int -> Int -> IO ()
 rollingHash n = withPostscanl n Scanl.rollingHash
 
 #ifdef INSPECTION
@@ -170,8 +145,9 @@ inspect $ 'rollingHash `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE rollingHashWithSalt #-}
-rollingHashWithSalt :: Int -> IO ()
-rollingHashWithSalt n = withPostscanl n (Scanl.rollingHashWithSalt Scanl.defaultSalt)
+rollingHashWithSalt :: Int -> Int -> IO ()
+rollingHashWithSalt n =
+    withPostscanl n (Scanl.rollingHashWithSalt Scanl.defaultSalt)
 
 #ifdef INSPECTION
 inspect $ 'rollingHashWithSalt `hasNoType` ''Step
@@ -180,7 +156,7 @@ inspect $ 'rollingHashWithSalt `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE rollingHashFirstN #-}
-rollingHashFirstN :: Int -> IO ()
+rollingHashFirstN :: Int -> Int -> IO ()
 rollingHashFirstN n = withPostscanl n (Scanl.rollingHashFirstN n)
 
 #ifdef INSPECTION
@@ -189,7 +165,7 @@ inspect $ 'rollingHashFirstN `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE sum #-}
-sum :: Int -> IO ()
+sum :: Int -> Int -> IO ()
 sum n = withPostscanl n Scanl.sum
 
 #ifdef INSPECTION
@@ -199,7 +175,7 @@ inspect $ 'sum `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE product #-}
-product :: Int -> IO ()
+product :: Int -> Int -> IO ()
 product n = withPostscanl n Scanl.product
 
 #ifdef INSPECTION
@@ -213,7 +189,7 @@ inspect $ 'product `hasNoType` ''SPEC
 -------------------------------------------------------------------------------
 
 {-# NOINLINE indexingWith #-}
-indexingWith :: Int -> IO ()
+indexingWith :: Int -> Int -> IO ()
 indexingWith n = withPostscanl n (Scanl.indexingWith 0 (+ 1))
 
 #ifdef INSPECTION
@@ -223,7 +199,7 @@ inspect $ 'indexingWith `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE indexing #-}
-indexing :: Int -> IO ()
+indexing :: Int -> Int -> IO ()
 indexing n = withPostscanl n Scanl.indexing
 
 #ifdef INSPECTION
@@ -233,7 +209,7 @@ inspect $ 'indexing `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE indexingRev #-}
-indexingRev :: Int -> IO ()
+indexingRev :: Int -> Int -> IO ()
 indexingRev n = withPostscanl n (Scanl.indexingRev n)
 
 #ifdef INSPECTION
@@ -243,7 +219,7 @@ inspect $ 'indexingRev `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE rollingMap #-}
-rollingMap :: Int -> IO ()
+rollingMap :: Int -> Int -> IO ()
 rollingMap n = withPostscanl n (Scanl.rollingMap (\_ x -> x))
 
 #ifdef INSPECTION
@@ -253,7 +229,7 @@ inspect $ 'rollingMap `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE rollingMapM #-}
-rollingMapM :: Int -> IO ()
+rollingMapM :: Int -> Int -> IO ()
 rollingMapM n = withPostscanl n (Scanl.rollingMapM (\_ x -> return x))
 
 #ifdef INSPECTION
@@ -267,7 +243,7 @@ inspect $ 'rollingMapM `hasNoType` ''SPEC
 -------------------------------------------------------------------------------
 
 {-# NOINLINE deleteBy #-}
-deleteBy :: Int -> IO ()
+deleteBy :: Int -> Int -> IO ()
 deleteBy n = withPostscanl n (Scanl.deleteBy (==) 0)
 
 #ifdef INSPECTION
@@ -277,7 +253,7 @@ inspect $ 'deleteBy `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE uniqBy #-}
-uniqBy :: Int -> IO ()
+uniqBy :: Int -> Int -> IO ()
 uniqBy n = withPostscanl n (Scanl.uniqBy (==))
 
 #ifdef INSPECTION
@@ -287,7 +263,7 @@ inspect $ 'uniqBy `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE uniq #-}
-uniq :: Int -> IO ()
+uniq :: Int -> Int -> IO ()
 uniq n = withPostscanl n Scanl.uniq
 
 #ifdef INSPECTION
@@ -297,7 +273,7 @@ inspect $ 'uniq `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE findIndices #-}
-findIndices :: Int -> IO ()
+findIndices :: Int -> Int -> IO ()
 findIndices n = withPostscanl n (Scanl.findIndices (== n))
 
 #ifdef INSPECTION
@@ -307,7 +283,7 @@ inspect $ 'findIndices `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE elemIndices #-}
-elemIndices :: Int -> IO ()
+elemIndices :: Int -> Int -> IO ()
 elemIndices n = withPostscanl n (Scanl.elemIndices n)
 
 #ifdef INSPECTION
@@ -321,7 +297,7 @@ inspect $ 'elemIndices `hasNoType` ''SPEC
 -------------------------------------------------------------------------------
 
 {-# NOINLINE drainN #-}
-drainN :: Int -> IO ()
+drainN :: Int -> Int -> IO ()
 drainN n = withPostscanl n (Scanl.drainN n)
 
 #ifdef INSPECTION
@@ -335,7 +311,7 @@ inspect $ 'drainN `hasNoType` ''SPEC
 -------------------------------------------------------------------------------
 
 {-# NOINLINE takingEndByM #-}
-takingEndByM :: Int -> IO ()
+takingEndByM :: Int -> Int -> IO ()
 takingEndByM n = withPostscanl n (Scanl.takingEndByM (return . (>= n)))
 
 #ifdef INSPECTION
@@ -345,7 +321,7 @@ inspect $ 'takingEndByM `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE takingEndBy #-}
-takingEndBy :: Int -> IO ()
+takingEndBy :: Int -> Int -> IO ()
 takingEndBy n = withPostscanl n (Scanl.takingEndBy (>= n))
 
 #ifdef INSPECTION
@@ -355,7 +331,7 @@ inspect $ 'takingEndBy `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE takingEndByM_ #-}
-takingEndByM_ :: Int -> IO ()
+takingEndByM_ :: Int -> Int -> IO ()
 takingEndByM_ n = withPostscanl n (Scanl.takingEndByM_ (return . (>= n)))
 
 #ifdef INSPECTION
@@ -365,7 +341,7 @@ inspect $ 'takingEndByM_ `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE takingEndBy_ #-}
-takingEndBy_ :: Int -> IO ()
+takingEndBy_ :: Int -> Int -> IO ()
 takingEndBy_ n = withPostscanl n (Scanl.takingEndBy_ (>= n))
 
 #ifdef INSPECTION
@@ -375,7 +351,7 @@ inspect $ 'takingEndBy_ `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE droppingWhileM #-}
-droppingWhileM :: Int -> IO ()
+droppingWhileM :: Int -> Int -> IO ()
 droppingWhileM n = withPostscanl n (Scanl.droppingWhileM (return . (<= n)))
 
 #ifdef INSPECTION
@@ -385,7 +361,7 @@ inspect $ 'droppingWhileM `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE droppingWhile #-}
-droppingWhile :: Int -> IO ()
+droppingWhile :: Int -> Int -> IO ()
 droppingWhile n = withPostscanl n (Scanl.droppingWhile (<= n))
 
 #ifdef INSPECTION
@@ -399,7 +375,7 @@ inspect $ 'droppingWhile `hasNoType` ''SPEC
 -------------------------------------------------------------------------------
 
 {-# NOINLINE compose #-}
-compose :: Int -> IO ()
+compose :: Int -> Int -> IO ()
 compose n = withPostscanl n (Scanl.compose Scanl.sum Scanl.drain)
 
 #ifdef INSPECTION
@@ -408,8 +384,9 @@ inspect $ 'compose `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE composeMany #-}
-composeMany :: Int -> IO ()
-composeMany n = withPostscanl n (Scanl.composeMany (Scanl.take 2 Scanl.sum) Scanl.drain)
+composeMany :: Int -> Int -> IO ()
+composeMany n =
+    withPostscanl n (Scanl.composeMany (Scanl.take 2 Scanl.sum) Scanl.drain)
 
 #ifdef INSPECTION
 inspect $ 'composeMany `hasNoType` ''Step
@@ -417,8 +394,9 @@ inspect $ 'composeMany `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE pipe #-}
-pipe :: Int -> IO ()
-pipe n = withPostscanl n (Scanl.pipe (Pipe.mapM (\x -> return (x + 1))) Scanl.drain)
+pipe :: Int -> Int -> IO ()
+pipe n =
+    withPostscanl n (Scanl.pipe (Pipe.mapM (\x -> return (x + 1))) Scanl.drain)
 
 #ifdef INSPECTION
 inspect $ 'pipe `hasNoType` ''Step
@@ -427,7 +405,7 @@ inspect $ 'pipe `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE indexed #-}
-indexed :: Int -> IO ()
+indexed :: Int -> Int -> IO ()
 indexed n = withPostscanl n (Scanl.indexed Scanl.length)
 
 #ifdef INSPECTION
@@ -440,7 +418,7 @@ inspect $ 'indexed `hasNoType` ''SPEC
 -------------------------------------------------------------------------------
 
 {-# NOINLINE mapMaybeM #-}
-mapMaybeM :: Int -> IO ()
+mapMaybeM :: Int -> Int -> IO ()
 mapMaybeM n =
     withPostscanl n
         (Scanl.mapMaybeM
@@ -454,7 +432,7 @@ inspect $ 'mapMaybeM `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE mapMaybe #-}
-mapMaybe :: Int -> IO ()
+mapMaybe :: Int -> Int -> IO ()
 mapMaybe n =
     withPostscanl n
         (Scanl.mapMaybe (\x -> if even x then Just x else Nothing) Scanl.drain)
@@ -466,7 +444,7 @@ inspect $ 'mapMaybe `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE sampleFromthen #-}
-sampleFromthen :: Int -> IO ()
+sampleFromthen :: Int -> Int -> IO ()
 sampleFromthen n = withPostscanl n (Scanl.sampleFromthen 0 2 Scanl.drain)
 
 #ifdef INSPECTION
@@ -479,7 +457,7 @@ inspect $ 'sampleFromthen `hasNoType` ''SPEC
 -------------------------------------------------------------------------------
 
 {-# NOINLINE tee #-}
-tee :: Int -> IO ()
+tee :: Int -> Int -> IO ()
 tee n = withPostscanl n (Scanl.tee Scanl.sum Scanl.length)
 
 #ifdef INSPECTION
@@ -489,7 +467,7 @@ inspect $ 'tee `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE distribute #-}
-distribute :: Int -> IO ()
+distribute :: Int -> Int -> IO ()
 distribute n = withPostscanl n (Scanl.distribute [Scanl.sum, Scanl.length])
 
 -------------------------------------------------------------------------------
@@ -497,7 +475,7 @@ distribute n = withPostscanl n (Scanl.distribute [Scanl.sum, Scanl.length])
 -------------------------------------------------------------------------------
 
 {-# NOINLINE unzip #-}
-unzip :: Int -> IO ()
+unzip :: Int -> Int -> IO ()
 unzip n = withPostscanlMap n (\a -> (a, a)) (Scanl.unzip Scanl.sum Scanl.length)
 
 #ifdef INSPECTION
@@ -507,8 +485,9 @@ inspect $ 'unzip `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE unzipWith #-}
-unzipWith :: Int -> IO ()
-unzipWith n = withPostscanl n (Scanl.unzipWith (\a -> (a, a)) Scanl.sum Scanl.length)
+unzipWith :: Int -> Int -> IO ()
+unzipWith n =
+    withPostscanl n (Scanl.unzipWith (\a -> (a, a)) Scanl.sum Scanl.length)
 
 #ifdef INSPECTION
 inspect $ 'unzipWith `hasNoType` ''Step
@@ -517,9 +496,10 @@ inspect $ 'unzipWith `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE unzipWithM #-}
-unzipWithM :: Int -> IO ()
+unzipWithM :: Int -> Int -> IO ()
 unzipWithM n =
-    withPostscanl n (Scanl.unzipWithM (\a -> return (a, a)) Scanl.sum Scanl.length)
+    withPostscanl n
+        (Scanl.unzipWithM (\a -> return (a, a)) Scanl.sum Scanl.length)
 
 #ifdef INSPECTION
 inspect $ 'unzipWithM `hasNoType` ''Step
@@ -532,9 +512,10 @@ inspect $ 'unzipWithM `hasNoType` ''SPEC
 -------------------------------------------------------------------------------
 
 {-# NOINLINE partitionByM #-}
-partitionByM :: Int -> IO ()
+partitionByM :: Int -> Int -> IO ()
 partitionByM n =
-    withPostscanl n (Scanl.partitionByM (return . oddEven) Scanl.sum Scanl.length)
+    withPostscanl n
+        (Scanl.partitionByM (return . oddEven) Scanl.sum Scanl.length)
 
 #ifdef INSPECTION
 inspect $ 'partitionByM `hasNoType` ''Step
@@ -543,8 +524,9 @@ inspect $ 'partitionByM `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE partitionBy #-}
-partitionBy :: Int -> IO ()
-partitionBy n = withPostscanl n (Scanl.partitionBy oddEven Scanl.sum Scanl.length)
+partitionBy :: Int -> Int -> IO ()
+partitionBy n =
+    withPostscanl n (Scanl.partitionBy oddEven Scanl.sum Scanl.length)
 
 #ifdef INSPECTION
 inspect $ 'partitionBy `hasNoType` ''Step
@@ -553,8 +535,9 @@ inspect $ 'partitionBy `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE partition #-}
-partition :: Int -> IO ()
-partition n = withPostscanlMap n oddEven (Scanl.partition Scanl.sum Scanl.length)
+partition :: Int -> Int -> IO ()
+partition n =
+    withPostscanlMap n oddEven (Scanl.partition Scanl.sum Scanl.length)
 
 #ifdef INSPECTION
 inspect $ 'partition `hasNoType` ''Step
@@ -567,43 +550,44 @@ inspect $ 'partition `hasNoType` ''SPEC
 -------------------------------------------------------------------------------
 
 {-# NOINLINE toListRev #-}
-toListRev :: Int -> IO ()
+toListRev :: Int -> Int -> IO ()
 toListRev n = withPostscanl n Scanl.toListRev
 
 {-# NOINLINE toStream #-}
-toStream :: Int -> IO ()
+toStream :: Int -> Int -> IO ()
 toStream n =
     withStream n
         $ Stream.fold FL.drain
         . Stream.postscanl (Scanl.toStream :: Scanl IO Int (Stream IO Int))
 
 {-# NOINLINE toStreamRev #-}
-toStreamRev :: Int -> IO ()
+toStreamRev :: Int -> Int -> IO ()
 toStreamRev n =
     withStream n
         $ Stream.fold FL.drain
         . Stream.postscanl (Scanl.toStreamRev :: Scanl IO Int (Stream IO Int))
 
 {-# NOINLINE topBy #-}
-topBy :: Int -> IO ()
+topBy :: Int -> Int -> IO ()
 topBy n = withPostscanl n (Scanl.topBy compare 10)
 
 {-# NOINLINE top #-}
-top :: Int -> IO ()
+top :: Int -> Int -> IO ()
 top n = withPostscanl n (Scanl.top 10)
 
 {-# NOINLINE bottomBy #-}
-bottomBy :: Int -> IO ()
+bottomBy :: Int -> Int -> IO ()
 bottomBy n = withPostscanl n (Scanl.bottomBy compare 10)
 
 {-# NOINLINE bottom #-}
-bottom :: Int -> IO ()
+bottom :: Int -> Int -> IO ()
 bottom n = withPostscanl n (Scanl.bottom 10)
 
 -------------------------------------------------------------------------------
 -- Benchmarks
 -------------------------------------------------------------------------------
 
+-- See "Naming benchmarks" in docs/Developer/Benchmarks.md.
 benchmarks :: Int -> [(SpaceComplexity, Benchmark)]
 benchmarks value =
     fmap (SpaceO_1,)
@@ -638,13 +622,13 @@ benchmarks value =
         , benchIO "droppingWhile" droppingWhile value
         , benchIO "compose (sum)" compose value
         , benchIO "composeMany (take 2 sum)" composeMany value
-        , benchIO "pipe-mapM" pipe value
+        , benchIO "pipe (mapM)" pipe value
         , benchIO "indexed" indexed value
         , benchIO "mapMaybeM" mapMaybeM value
         , benchIO "mapMaybe" mapMaybe value
         , benchIO "sampleFromthen" sampleFromthen value
         , benchIO "tee (sum, length)" tee value
-        , benchIO "distribute [sum, length]" distribute value
+        , benchIO "distribute (sum, length)" distribute value
         , benchIO "unzip (sum, length)" unzip value
         , benchIO "unzipWith (sum, length)" unzipWith value
         , benchIO "unzipWithM (sum, length)" unzipWithM value
@@ -656,8 +640,8 @@ benchmarks value =
         [ benchIO "toListRev" toListRev value
         , benchIO "toStream" toStream value
         , benchIO "toStreamRev" toStreamRev value
-        , benchIO "topBy 10" topBy value
-        , benchIO "top 10" top value
-        , benchIO "bottomBy 10" bottomBy value
-        , benchIO "bottom 10" bottom value
+        , benchIO "topBy (10)" topBy value
+        , benchIO "top (10)" top value
+        , benchIO "bottomBy (10)" bottomBy value
+        , benchIO "bottom (10)" bottom value
         ]

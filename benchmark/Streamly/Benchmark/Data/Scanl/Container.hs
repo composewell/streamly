@@ -9,47 +9,27 @@
 {-# LANGUAGE FlexibleContexts #-}
 {-# LANGUAGE ScopedTypeVariables #-}
 
-{-# OPTIONS_GHC -Wno-orphans #-}
-
--- Benchmarks for operations exported from Streamly.Internal.Data.Scanl.Container.
+-- Benchmarks for operations exported from
+-- Streamly.Internal.Data.Scanl.Container.
 module Scanl.Container (benchmarks) where
 
 import Data.IORef (IORef, newIORef, readIORef, modifyIORef)
 import Data.Map.Strict (Map)
 import Streamly.Internal.Data.Scanl (Scanl(..))
-import Streamly.Internal.Data.Stream (Stream)
 import System.IO.Unsafe (unsafePerformIO)
-import System.Random (randomRIO)
 
 import qualified Data.Set as Set
 import qualified Streamly.Internal.Data.Fold as FL
 import qualified Streamly.Internal.Data.Scanl as Scanl
 import qualified Streamly.Internal.Data.Stream as Stream
 
+import Scanl.Type (benchIO, withStream, withPostscanl)
 import Streamly.Benchmark.Common
 import Test.Tasty.Bench
 
 -------------------------------------------------------------------------------
 -- Helpers
 -------------------------------------------------------------------------------
-
-{-# INLINE source #-}
-source :: (Monad m, Num a, Stream.Enumerable a) =>
-    Int -> a -> Stream m a
-source len from =
-    Stream.enumerateFromThenTo from (from + 1) (from + fromIntegral len)
-
-{-# INLINE withStream #-}
-withStream :: Int -> (Stream IO Int -> IO b) -> IO b
-withStream len f = randomRIO (1, 1 :: Int) >>= f . source len
-
-{-# INLINE withPostscanl #-}
-withPostscanl :: Int -> Scanl IO Int b -> IO ()
-withPostscanl n s = withStream n $ Stream.fold FL.drain . Stream.postscanl s
-
-{-# INLINE benchIO #-}
-benchIO :: String -> (Int -> IO ()) -> Int -> Benchmark
-benchIO name f value = bench name $ nfIO $ f value
 
 {-# INLINE getKey #-}
 getKey :: Int -> Int -> Int
@@ -78,68 +58,68 @@ getScanl k = do
 -------------------------------------------------------------------------------
 
 {-# NOINLINE toSet #-}
-toSet :: Int -> IO ()
+toSet :: Int -> Int -> IO ()
 toSet n = withPostscanl n Scanl.toSet
 
 {-# NOINLINE toIntSet #-}
-toIntSet :: Int -> IO ()
+toIntSet :: Int -> Int -> IO ()
 toIntSet n = withPostscanl n Scanl.toIntSet
 
 {-# NOINLINE countDistinct #-}
-countDistinct :: Int -> IO ()
+countDistinct :: Int -> Int -> IO ()
 countDistinct n = withPostscanl n Scanl.countDistinct
 
 {-# NOINLINE countDistinctInt #-}
-countDistinctInt :: Int -> IO ()
+countDistinctInt :: Int -> Int -> IO ()
 countDistinctInt n = withPostscanl n Scanl.countDistinctInt
 
 {-# NOINLINE nub #-}
-nub :: Int -> IO ()
+nub :: Int -> Int -> IO ()
 nub n = withPostscanl n Scanl.nub
 
 {-# NOINLINE nubInt #-}
-nubInt :: Int -> IO ()
+nubInt :: Int -> Int -> IO ()
 nubInt n = withPostscanl n Scanl.nubInt
 
 -------------------------------------------------------------------------------
 -- Demultiplexing
 -------------------------------------------------------------------------------
 
-{-# NOINLINE demuxIOOneShot #-}
-demuxIOOneShot :: Int -> IO ()
-demuxIOOneShot len =
+{-# NOINLINE demuxIO_Sum100 #-}
+demuxIO_Sum100 :: Int -> Int -> IO ()
+demuxIO_Sum100 len =
     withStream len $
         Stream.fold FL.drain
         . Stream.postscanl (Scanl.demuxIO (getKey 64) getScanl)
 
-{-# NOINLINE demuxIOSum #-}
-demuxIOSum :: Int -> IO ()
-demuxIOSum len =
+{-# NOINLINE demuxIO_Sum #-}
+demuxIO_Sum :: Int -> Int -> IO ()
+demuxIO_Sum len =
     withStream len $
         Stream.fold FL.drain
         . Stream.postscanl
             (Scanl.demuxIO (getKey 64) (const (pure (Just Scanl.sum))))
 
-{-# NOINLINE demuxSum #-}
-demuxSum :: Int -> IO ()
-demuxSum len =
+{-# NOINLINE demux_Sum #-}
+demux_Sum :: Int -> Int -> IO ()
+demux_Sum len =
     withStream len $
         Stream.fold FL.drain
         . Stream.postscanl
             (Scanl.demux (getKey 64) (const (pure (Just Scanl.sum))))
 
-{-# NOINLINE demuxGenericSum #-}
-demuxGenericSum :: Int -> IO ()
-demuxGenericSum len =
+{-# NOINLINE demuxGeneric_Sum #-}
+demuxGeneric_Sum :: Int -> Int -> IO ()
+demuxGeneric_Sum len =
     withStream len $
         Stream.fold FL.drain
         . Stream.postscanl
             (Scanl.demuxGeneric (getKey 64) (const (pure (Just Scanl.sum)))
                 :: Scanl IO Int (IO (Map Int Int), Maybe (Int, Int)))
 
-{-# NOINLINE demuxGenericIOSum #-}
-demuxGenericIOSum :: Int -> IO ()
-demuxGenericIOSum len =
+{-# NOINLINE demuxGenericIO_Sum #-}
+demuxGenericIO_Sum :: Int -> Int -> IO ()
+demuxGenericIO_Sum len =
     withStream len $
         Stream.fold FL.drain
         . Stream.postscanl
@@ -150,39 +130,39 @@ demuxGenericIOSum len =
 -- Classifying
 -------------------------------------------------------------------------------
 
-{-# NOINLINE classifyLimitedSum #-}
-classifyLimitedSum :: Int -> IO ()
-classifyLimitedSum len =
+{-# NOINLINE classifyIO_Sum100 #-}
+classifyIO_Sum100 :: Int -> Int -> IO ()
+classifyIO_Sum100 len =
     withStream len $
         Stream.fold FL.drain
         . Stream.postscanl (Scanl.classifyIO (getKey 64) (limitedSum 100))
 
-{-# NOINLINE classifyIOSum #-}
-classifyIOSum :: Int -> IO ()
-classifyIOSum len =
+{-# NOINLINE classifyIO_Sum #-}
+classifyIO_Sum :: Int -> Int -> IO ()
+classifyIO_Sum len =
     withStream len $
         Stream.fold FL.drain
         . Stream.postscanl (Scanl.classifyIO (getKey 64) Scanl.sum)
 
-{-# NOINLINE classifySum #-}
-classifySum :: Int -> IO ()
-classifySum len =
+{-# NOINLINE classify_Sum #-}
+classify_Sum :: Int -> Int -> IO ()
+classify_Sum len =
     withStream len $
         Stream.fold FL.drain
         . Stream.postscanl (Scanl.classify (getKey 64) Scanl.sum)
 
-{-# NOINLINE classifyGenericSum #-}
-classifyGenericSum :: Int -> IO ()
-classifyGenericSum len =
+{-# NOINLINE classifyGeneric_Sum #-}
+classifyGeneric_Sum :: Int -> Int -> IO ()
+classifyGeneric_Sum len =
     withStream len $
         Stream.fold FL.drain
         . Stream.postscanl
             (Scanl.classifyGeneric (getKey 64) Scanl.sum
                 :: Scanl IO Int (IO (Map Int Int), Maybe (Int, Int)))
 
-{-# NOINLINE classifyGenericIOSum #-}
-classifyGenericIOSum :: Int -> IO ()
-classifyGenericIOSum len =
+{-# NOINLINE classifyGenericIO_Sum #-}
+classifyGenericIO_Sum :: Int -> Int -> IO ()
+classifyGenericIO_Sum len =
     withStream len $
         Stream.fold FL.drain
         . Stream.postscanl
@@ -193,13 +173,14 @@ classifyGenericIOSum len =
 -- Benchmarks
 -------------------------------------------------------------------------------
 
+-- See "Naming benchmarks" in docs/Developer/Benchmarks.md.
 benchmarks :: Int -> [(SpaceComplexity, Benchmark)]
 benchmarks value =
     fmap (SpaceO_1,)
-        [ benchIO "demuxIO (1-shot) (64 buckets) [sum 100]" demuxIOOneShot value
-        , benchIO "demuxIO (64 buckets) [sum]" demuxIOSum value
-        , benchIO "classifyIO (64 buckets) [sum 100]" classifyLimitedSum value
-        , benchIO "classifyIO (64 buckets) [sum]" classifyIOSum value
+        [ benchIO "demuxIO_Sum100 (64 buckets)" demuxIO_Sum100 value
+        , benchIO "demuxIO_Sum (64 buckets)" demuxIO_Sum value
+        , benchIO "classifyIO_Sum100 (64 buckets)" classifyIO_Sum100 value
+        , benchIO "classifyIO_Sum (64 buckets)" classifyIO_Sum value
         ]
     ++ fmap (HeapO_n,)
         [ benchIO "toSet" toSet value
@@ -208,10 +189,11 @@ benchmarks value =
         , benchIO "countDistinctInt" countDistinctInt value
         , benchIO "nub" nub value
         , benchIO "nubInt" nubInt value
-        , benchIO "demux (64 buckets) [sum]" demuxSum value
-        , benchIO "demuxGeneric (64 buckets) [sum]" demuxGenericSum value
-        , benchIO "demuxGenericIO (64 buckets) [sum]" demuxGenericIOSum value
-        , benchIO "classify (64 buckets) [sum]" classifySum value
-        , benchIO "classifyGeneric (64 buckets) [sum]" classifyGenericSum value
-        , benchIO "classifyGenericIO (64 buckets) [sum]" classifyGenericIOSum value
+        , benchIO "demux_Sum (64 buckets)" demux_Sum value
+        , benchIO "demuxGeneric_Sum (64 buckets)" demuxGeneric_Sum value
+        , benchIO "demuxGenericIO_Sum (64 buckets)" demuxGenericIO_Sum value
+        , benchIO "classify_Sum (64 buckets)" classify_Sum value
+        , benchIO "classifyGeneric_Sum (64 buckets)" classifyGeneric_Sum value
+        , benchIO "classifyGenericIO_Sum (64 buckets)" classifyGenericIO_Sum
+            value
         ]

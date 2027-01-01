@@ -17,7 +17,7 @@ import qualified Array.Stream as ArrayStream
 import qualified Streamly.Internal.Data.Array as A
 
 import Array.Type
-    (typeCommonBenchmarks, benchIO, withRandomIntIO, withArray, withStream)
+    (typeCommonBenchmarks, benchIO, withArray, withStream)
 
 #if __GLASGOW_HASKELL__ >= 810
 type Arr :: Type -> Type
@@ -30,18 +30,19 @@ type Arr = A.Array
 -- Bench Ops
 -------------------------------------------------------------------------------
 
-{-# INLINE sourceIsList #-}
-sourceIsList :: Int -> IO (Arr Int)
-sourceIsList value = withRandomIntIO $ \n -> return $! GHC.fromList [n..n+value]
+{-# NOINLINE fromList_IsList #-}
+fromList_IsList :: Int -> Int -> IO (Arr Int)
+fromList_IsList value n = return $! GHC.fromList [n..n+value]
 
-{-# INLINE sourceIsString #-}
-sourceIsString :: Int -> IO (Arr P.Char)
-sourceIsString value = withRandomIntIO $ \n ->
+{-# NOINLINE fromString_IsString #-}
+fromString_IsString :: Int -> Int -> IO (Arr P.Char)
+fromString_IsString value n =
     return $! GHC.fromString (P.replicate (n + value) 'a')
 
-{-# INLINE toListLength #-}
-toListLength :: Int -> IO Int
-toListLength value = withArray value $ \arr -> return $! length (GHC.toList arr)
+{-# NOINLINE toList_length_IsList #-}
+toList_length_IsList :: Int -> Int -> IO Int
+toList_length_IsList value =
+    withArray value $ \arr -> return $! P.length (GHC.toList arr)
 
 -------------------------------------------------------------------------------
 -- Bench groups
@@ -53,6 +54,8 @@ moduleName = "Data.Array"
 defStreamSize :: Int
 defStreamSize = defaultStreamSize
 
+-- See "Naming benchmarks" in docs/Developer/Benchmarks.md for the names of the
+-- benchmarks and of their actions.
 benchmarks :: Int -> [(SpaceComplexity, Benchmark)]
 benchmarks size =
     typeCommonBenchmarks size
@@ -62,9 +65,10 @@ benchmarks size =
     -- typeCommonBenchmarks (Array.Type source module common with
     -- Array.Generic) or commonBenchmarks (Array module common with
     -- Array.Generic) above.
-      [ (SpaceO_1, benchIO "writeN . IsList.fromList" $ sourceIsList size)
-      , (SpaceO_1, benchIO "writeN . IsString.fromString" $ sourceIsString size)
-      , (SpaceO_1, benchIO "length . IsList.toList" $ toListLength size)
+      [ (SpaceO_1, benchIO "fromList_IsList" $ fromList_IsList size)
+      , (SpaceO_1, benchIO "fromString_IsString" $ fromString_IsString size)
+      , (SpaceO_1, benchIO "toList_length_IsList"
+            $ toList_length_IsList size)
       ]
 
 main :: IO ()

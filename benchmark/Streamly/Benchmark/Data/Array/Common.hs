@@ -20,41 +20,47 @@ onArray
     -> m (Arr Int)
 onArray value f arr = S.fold (A.createOf value) $ f $ S.unfold A.reader arr
 
-{-# INLINE scanl' #-}
-scanl' :: Int -> IO (Arr Int)
-scanl' value = withArray value $ composeN 1 $ onArray value $ S.scanl (Scanl.scanl' (+) 0)
+{-# NOINLINE scanl'_x1 #-}
+scanl'_x1 :: Int -> Int -> IO (Arr Int)
+scanl'_x1 value =
+    withArray value
+        $ composeN 1 $ onArray value $ S.scanl (Scanl.scanl' (+) 0)
 
-{-# INLINE scanl'X4 #-}
-scanl'X4 :: Int -> IO (Arr Int)
-scanl'X4 value = withArray value $ composeN 4 $ onArray value $ S.scanl (Scanl.scanl' (+) 0)
+{-# NOINLINE scanl'_x4 #-}
+scanl'_x4 :: Int -> Int -> IO (Arr Int)
+scanl'_x4 value =
+    withArray value
+        $ composeN 4 $ onArray value $ S.scanl (Scanl.scanl' (+) 0)
 
-{-# INLINE scanl1' #-}
-scanl1' :: Int -> IO (Arr Int)
-scanl1' value = withArray value $ composeN 1 $ onArray value $ Stream.scanl1' (+)
+{-# NOINLINE scanl1'_x1 #-}
+scanl1'_x1 :: Int -> Int -> IO (Arr Int)
+scanl1'_x1 value =
+    withArray value $ composeN 1 $ onArray value $ Stream.scanl1' (+)
 
-{-# INLINE scanl1'X4 #-}
-scanl1'X4 :: Int -> IO (Arr Int)
-scanl1'X4 value = withArray value $ composeN 4 $ onArray value $ Stream.scanl1' (+)
+{-# NOINLINE scanl1'_x4 #-}
+scanl1'_x4 :: Int -> Int -> IO (Arr Int)
+scanl1'_x4 value =
+    withArray value $ composeN 4 $ onArray value $ Stream.scanl1' (+)
 
-{-# INLINE map #-}
-map :: Int -> IO (Arr Int)
-map value = withArray value $ composeN 1 $ onArray value $ fmap (+1)
+{-# NOINLINE fmap_x1 #-}
+fmap_x1 :: Int -> Int -> IO (Arr Int)
+fmap_x1 value = withArray value $ composeN 1 $ onArray value $ fmap (+1)
 
-{-# INLINE mapX4 #-}
-mapX4 :: Int -> IO (Arr Int)
-mapX4 value = withArray value $ composeN 4 $ onArray value $ fmap (+1)
+{-# NOINLINE fmap_x4 #-}
+fmap_x4 :: Int -> Int -> IO (Arr Int)
+fmap_x4 value = withArray value $ composeN 4 $ onArray value $ fmap (+1)
 
-{-# INLINE createOfLast1 #-}
-createOfLast1 :: Int -> IO (Arr Int)
-createOfLast1 value = withStream value (S.fold (A.createOfLast 1))
+{-# NOINLINE createOfLast_1 #-}
+createOfLast_1 :: Int -> Int -> IO (Arr Int)
+createOfLast_1 value = withStream value (S.fold (A.createOfLast 1))
 
-{-# INLINE createOfLast10 #-}
-createOfLast10 :: Int -> IO (Arr Int)
-createOfLast10 value = withStream value (S.fold (A.createOfLast 10))
+{-# NOINLINE createOfLast_10 #-}
+createOfLast_10 :: Int -> Int -> IO (Arr Int)
+createOfLast_10 value = withStream value (S.fold (A.createOfLast 10))
 
-{-# INLINE createOfLastMax #-}
-createOfLastMax :: Int -> IO (Arr Int)
-createOfLastMax value = withStream value (S.fold (A.createOfLast (value + 1)))
+{-# NOINLINE createOfLast_Max #-}
+createOfLast_Max :: Int -> Int -> IO (Arr Int)
+createOfLast_Max value = withStream value (S.fold (A.createOfLast (value + 1)))
 
 -------------------------------------------------------------------------------
 -- Bench groups
@@ -62,16 +68,16 @@ createOfLastMax value = withStream value (S.fold (A.createOfLast (value + 1)))
 
 commonBenchmarks :: Int -> [(SpaceComplexity, Benchmark)]
 commonBenchmarks size =
-      [ (SpaceO_1, benchIO "scanl'" $ scanl' size)
-      , (SpaceO_1, benchIO "scanl1'" $ scanl1' size)
-      , (SpaceO_1, benchIO "map" $ map size)
+      [ (SpaceO_1, benchIO "scanl'_x1" $ scanl'_x1 size)
+      , (SpaceO_1, benchIO "scanl1'_x1" $ scanl1'_x1 size)
+      , (SpaceO_1, benchIO "fmap_x1" $ fmap_x1 size)
 
-      , (SpaceO_1, benchIO "scanl'X4" $ scanl'X4 size)
-      , (SpaceO_1, benchIO "scanl1'X4" $ scanl1'X4 size)
-      , (SpaceO_1, benchIO "mapX4" $ mapX4 size)
+      , (SpaceO_1, benchIO "scanl'_x4" $ scanl'_x4 size)
+      , (SpaceO_1, benchIO "scanl1'_x4" $ scanl1'_x4 size)
+      , (SpaceO_1, benchIO "fmap_x4" $ fmap_x4 size)
 
-      , (SpaceO_1, benchIO "createOfLast.1" $ createOfLast1 size)
-      , (SpaceO_1, benchIO "createOfLast.10" $ createOfLast10 size)
+      , (SpaceO_1, benchIO "createOfLast_1" $ createOfLast_1 size)
+      , (SpaceO_1, benchIO "createOfLast_10" $ createOfLast_10 size)
 
-      , (HeapO_n, benchIO "createOfLast.Max" $ createOfLastMax size)
+      , (HeapO_n, benchIO "createOfLast_Max" $ createOfLast_Max size)
       ]

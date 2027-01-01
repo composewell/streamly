@@ -58,6 +58,7 @@ toarr :: String -> Array Word8
 toarr = Array.fromList . map (fromIntegral . ord)
 
 -- | Split on line feed.
+{-# NOINLINE splitOn #-}
 splitOn :: Handle -> IO Int
 splitOn inh =
     Stream.fold Fold.length
@@ -75,6 +76,7 @@ inspect $ 'splitOn `hasNoType` ''MutArray.ArrayUnsafe  -- FH.read/A.read
 #endif
 
 -- | Words by space
+{-# NOINLINE wordsBy #-}
 wordsBy :: Handle -> IO Int
 wordsBy inh =
     Stream.fold Fold.length
@@ -98,6 +100,7 @@ splitOneOf pats inh =
         $ Handle.read inh
 
 -- | Split on a word8 sequence.
+{-# NOINLINE splitOnSeq #-}
 splitOnSeq :: String -> Handle -> IO Int
 splitOnSeq str inh =
     Stream.fold Fold.length $ Stream.splitSepBySeq_ (toarr str) Fold.drain
@@ -111,6 +114,7 @@ inspect $ 'splitOnSeq `hasNoType` ''Fold.Step
 inspect $ 'splitOnSeq `hasNoType` ''SPEC
 #endif
 
+{-# NOINLINE takeEndBy #-}
 takeEndBy :: Word8 -> Handle -> IO Int
 takeEndBy c inh =
     Stream.fold Fold.length
@@ -127,6 +131,7 @@ inspect $ 'takeEndBy `hasNoType` ''Producer.ConcatState -- FH.read/UF.many
 inspect $ 'takeEndBy `hasNoType` ''MutArray.ArrayUnsafe  -- FH.read/A.read
 #endif
 
+{-# NOINLINE takeEndBy_ #-}
 takeEndBy_ :: Word8 -> Handle -> IO Int
 takeEndBy_ c inh =
     Stream.fold Fold.length
@@ -143,6 +148,7 @@ inspect $ 'takeEndBy_ `hasNoType` ''Producer.ConcatState -- FH.read/UF.many
 inspect $ 'takeEndBy_ `hasNoType` ''MutArray.ArrayUnsafe  -- FH.read/A.read
 #endif
 
+{-# NOINLINE takeEndBySeq #-}
 takeEndBySeq :: String -> Handle -> IO Int
 takeEndBySeq str inh =
     Stream.fold Fold.length
@@ -159,6 +165,7 @@ inspect $ 'takeEndBySeq `hasNoType` ''Fold.Step
 inspect $ 'takeEndBySeq `hasNoType` ''SPEC
 #endif
 
+{-# NOINLINE takeEndBySeq_ #-}
 takeEndBySeq_ :: String -> Handle -> IO Int
 takeEndBySeq_ str inh =
     Stream.fold Fold.length
@@ -173,6 +180,7 @@ inspect $ 'takeEndBySeq_ `hasNoType` ''Fold.Step
 inspect $ 'takeEndBySeq_ `hasNoType` ''SPEC
 #endif
 
+{-# NOINLINE takeEndBySeq100k #-}
 takeEndBySeq100k :: Handle -> IO Int
 takeEndBySeq100k inh = do
     arr <- Stream.fold Array.create $ Stream.replicate 100000 123
@@ -188,6 +196,7 @@ inspect $ 'takeEndBySeq100k `hasNoType` ''Fold.Step
 inspect $ 'takeEndBySeq100k `hasNoType` ''SPEC
 #endif
 
+{-# NOINLINE takeEndBySeq_100k #-}
 takeEndBySeq_100k :: Handle -> IO Int
 takeEndBySeq_100k inh = do
     arr <- Stream.fold Array.create $ Stream.replicate 100000 123
@@ -204,6 +213,7 @@ inspect $ 'takeEndBySeq_100k `hasNoType` ''SPEC
 #endif
 
 -- | Split on a word8 sequence.
+{-# NOINLINE splitOnSeq100k #-}
 splitOnSeq100k :: Handle -> IO Int
 splitOnSeq100k inh = do
     arr <- Stream.fold Array.create $ Stream.replicate 100000 123
@@ -219,6 +229,7 @@ inspect $ 'splitOnSeq100k `hasNoType` ''SPEC
 #endif
 
 -- | Split on suffix sequence.
+{-# NOINLINE splitOnSuffixSeq #-}
 splitOnSuffixSeq :: String -> Handle -> IO Int
 splitOnSuffixSeq str inh =
     Stream.fold Fold.length
@@ -234,6 +245,7 @@ inspect $ 'splitOnSuffixSeq `hasNoType` ''SPEC
 #endif
 
 -- | Split on suffix sequence.
+{-# NOINLINE splitWithSuffixSeq #-}
 splitWithSuffixSeq :: String -> Handle -> IO Int
 splitWithSuffixSeq str inh =
     Stream.fold Fold.length

@@ -21,8 +21,8 @@
 module Stream.Parse.Group (benchmarks) where
 
 #ifdef INSPECTION
-import GHC.Types (SPEC(..))
 import Test.Inspection
+import GHC.Types (SPEC(..))
 #endif
 
 import Data.Bits (shiftR)
@@ -40,37 +40,44 @@ import Stream.Type (benchIO, withStream)
 -- Grouping transformations
 -------------------------------------------------------------------------------
 
-{-# NOINLINE groups #-}
-groups :: Int -> IO ()
-groups value = withStream value $ Common.drain . S.groupsWhile (==) FL.drain
+-- XXX use errorWithoutStackTrace to get rid of IP/srcLoc/CallStack
+{-# NOINLINE groupsWhile_LT #-}
+groupsWhile_LT :: Int -> Int -> IO ()
+groupsWhile_LT value =
+    withStream value $ Common.drain . S.groupsWhile (<) FL.drain
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'groups
--- inspect $ 'groups `hasNoType` ''S.Step
-inspect $ 'groups `hasNoType` ''FL.Step
-inspect $ 'groups `hasNoType` ''SPEC
+inspect $ hasNoTypeClasses 'groupsWhile_LT
+-- XXX fails but can't find the type in the core printed
+-- inspect $ 'groupsWhile_LT `hasNoType` ''S.Step
+inspect $ 'groupsWhile_LT `hasNoType` ''FL.Step
+inspect $ 'groupsWhile_LT `hasNoType` ''SPEC
 #endif
 
-{-# NOINLINE groupsWhileLT #-}
-groupsWhileLT :: Int -> IO ()
-groupsWhileLT value = withStream value $ Common.drain . S.groupsWhile (<) FL.drain
+{-# NOINLINE groupsWhile_Eq #-}
+groupsWhile_Eq :: Int -> Int -> IO ()
+groupsWhile_Eq value =
+    withStream value $ Common.drain . S.groupsWhile (==) FL.drain
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'groupsWhileLT
--- inspect $ 'groupsWhileLT `hasNoType` ''S.Step
-inspect $ 'groupsWhileLT `hasNoType` ''FL.Step
-inspect $ 'groupsWhileLT `hasNoType` ''SPEC
+inspect $ hasNoTypeClasses 'groupsWhile_Eq
+-- XXX fails but can't find the type in the core printed
+-- inspect $ 'groupsWhile_Eq `hasNoType` ''S.Step
+inspect $ 'groupsWhile_Eq `hasNoType` ''FL.Step
+inspect $ 'groupsWhile_Eq `hasNoType` ''SPEC
 #endif
 
-{-# NOINLINE groupsWhileEq #-}
-groupsWhileEq :: Int -> IO ()
-groupsWhileEq value = withStream value $ Common.drain . S.groupsWhile (==) FL.drain
+{-# NOINLINE groupsRollingBy_LT #-}
+groupsRollingBy_LT :: Int -> Int -> IO ()
+groupsRollingBy_LT value =
+    withStream value $ Common.drain . S.groupsRollingBy (<) FL.drain
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'groupsWhileEq
--- inspect $ 'groupsWhileEq `hasNoType` ''S.Step
-inspect $ 'groupsWhileEq `hasNoType` ''FL.Step
-inspect $ 'groupsWhileEq `hasNoType` ''SPEC
+inspect $ hasNoTypeClasses 'groupsRollingBy_LT
+inspect $ 'groupsRollingBy_LT `hasNoType` ''S.Step
+-- inspect $ 'groupsRollingBy_LT `hasNoType` ''GroupByState
+inspect $ 'groupsRollingBy_LT `hasNoType` ''FL.Step
+inspect $ 'groupsRollingBy_LT `hasNoType` ''SPEC
 #endif
 
 -- A fold that does little work, in place of FL.drain. It uses every element
@@ -80,43 +87,32 @@ sumInt :: Monad m => FL.Fold m Int Int
 sumInt = FL.foldl' (+) 0
 
 -- Groups of 16 equal elements.
-{-# NOINLINE groupsWhileEq16 #-}
-groupsWhileEq16 :: Int -> IO Int
-groupsWhileEq16 value =
+{-# NOINLINE groupsWhile_Eq16 #-}
+groupsWhile_Eq16 :: Int -> Int -> IO Int
+groupsWhile_Eq16 value =
     withStream value
         $ S.fold sumInt . S.groupsWhile (==) sumInt . fmap (`shiftR` 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'groupsWhileEq16
-inspect $ 'groupsWhileEq16 `hasNoType` ''FL.Step
+inspect $ hasNoTypeClasses 'groupsWhile_Eq16
+inspect $ 'groupsWhile_Eq16 `hasNoType` ''FL.Step
 #endif
 
-{-# NOINLINE groupsByRollingLT #-}
-groupsByRollingLT :: Int -> IO ()
-groupsByRollingLT value = withStream value $ Common.drain . S.groupsRollingBy (<) FL.drain
+{-# NOINLINE groupsRollingBy_Eq #-}
+groupsRollingBy_Eq :: Int -> Int -> IO ()
+groupsRollingBy_Eq value =
+    withStream value $ Common.drain . S.groupsRollingBy (==) FL.drain
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'groupsByRollingLT
-inspect $ 'groupsByRollingLT `hasNoType` ''S.Step
--- inspect $ 'groupsByRollingLT `hasNoType` ''S.GroupByState
-inspect $ 'groupsByRollingLT `hasNoType` ''FL.Step
-inspect $ 'groupsByRollingLT `hasNoType` ''SPEC
-#endif
-
-{-# NOINLINE groupsByRollingEq #-}
-groupsByRollingEq :: Int -> IO ()
-groupsByRollingEq value = withStream value $ Common.drain . S.groupsRollingBy (==) FL.drain
-
-#ifdef INSPECTION
-inspect $ hasNoTypeClasses 'groupsByRollingEq
-inspect $ 'groupsByRollingEq `hasNoType` ''S.Step
--- inspect $ 'groupsByRollingEq `hasNoType` ''S.GroupByState
-inspect $ 'groupsByRollingEq `hasNoType` ''FL.Step
-inspect $ 'groupsByRollingEq `hasNoType` ''SPEC
+inspect $ hasNoTypeClasses 'groupsRollingBy_Eq
+inspect $ 'groupsRollingBy_Eq `hasNoType` ''S.Step
+-- inspect $ 'groupsRollingBy_Eq `hasNoType` ''GroupByState
+inspect $ 'groupsRollingBy_Eq `hasNoType` ''FL.Step
+inspect $ 'groupsRollingBy_Eq `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE foldIterateM #-}
-foldIterateM :: Int -> IO ()
+foldIterateM :: Int -> Int -> IO ()
 foldIterateM value =
     withStream value $
         Common.drain
@@ -137,15 +133,15 @@ inspect $ 'foldIterateM `hasNoType` ''SPEC
 -- Main
 -------------------------------------------------------------------------------
 
+-- See "Naming benchmarks" in docs/Developer/Benchmarks.md.
 benchmarks :: Int -> [(SpaceComplexity, Benchmark)]
 benchmarks size =
     -- Buffering operations using heap proportional to group/window sizes.
-      [ (SpaceO_1, benchIO "groups" $ groups size)
-      , (SpaceO_1, benchIO "groupsWhileLT" $ groupsWhileLT size)
-      , (SpaceO_1, benchIO "groupsWhileEq" $ groupsWhileEq size)
-      , (SpaceO_1, benchIO "groupsWhileEq16" $ groupsWhileEq16 size)
-      , (SpaceO_1, benchIO "groupsByRollingLT" $ groupsByRollingLT size)
-      , (SpaceO_1, benchIO "groupsByRollingEq" $ groupsByRollingEq size)
+      [ (SpaceO_1, benchIO "groupsWhile_LT" $ groupsWhile_LT size)
+      , (SpaceO_1, benchIO "groupsWhile_Eq" $ groupsWhile_Eq size)
+      , (SpaceO_1, benchIO "groupsWhile_Eq16" $ groupsWhile_Eq16 size)
+      , (SpaceO_1, benchIO "groupsRollingBy_LT" $ groupsRollingBy_LT size)
+      , (SpaceO_1, benchIO "groupsRollingBy_Eq" $ groupsRollingBy_Eq size)
 
       , (SpaceO_1, benchIO "foldIterateM" $ foldIterateM size)
       ]

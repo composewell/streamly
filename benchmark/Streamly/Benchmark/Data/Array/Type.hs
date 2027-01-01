@@ -14,7 +14,6 @@ module Array.Type
     (
       typeCommonBenchmarks
     , benchIO
-    , withRandomIntIO
     , withArray
     , withStream
     ) where
@@ -45,9 +44,9 @@ instance NFData (A.Array a) where
     {-# INLINE rnf #-}
     rnf _ = ()
 
-{-# INLINE sourceIntFromToFromList #-}
-sourceIntFromToFromList :: Int -> IO (Arr Int)
-sourceIntFromToFromList value = withRandomIntIO $ \n ->
+{-# NOINLINE fromListN #-}
+fromListN :: Int -> Int -> IO (Arr Int)
+fromListN value n =
     P.return $ A.fromListN value [n..n + value]
 
 #include "Streamly/Benchmark/Data/Array/TypeCommon.hs"

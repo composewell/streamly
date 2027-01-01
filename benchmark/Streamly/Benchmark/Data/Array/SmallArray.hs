@@ -3,6 +3,8 @@
 #include "Streamly/Benchmark/Data/Array/CommonImports.hs"
 
 import qualified Streamly.Internal.Data.SmallArray as A
+
+-- Select the array type in the common includes below
 type Arr = A.SmallArray
 
 #include "Streamly/Benchmark/Data/Array/TypeCommon.hs"
@@ -13,9 +15,9 @@ type Arr = A.SmallArray
 -- Bench Ops
 -------------------------------------------------------------------------------
 
-{-# INLINE sourceIntFromToFromList #-}
-sourceIntFromToFromList :: Int -> IO (Arr Int)
-sourceIntFromToFromList value = withRandomIntIO $ \n ->
+{-# NOINLINE fromListN #-}
+fromListN :: Int -> Int -> IO (Arr Int)
+fromListN value n =
     P.return $ A.fromListN value [n..n + value]
 
 {-# INLINE parseInstance #-}
@@ -27,8 +29,8 @@ parseInstance str =
         _ -> P.error "parseInstance: no parse"
 
 {-# INLINE readInstance #-}
-readInstance :: Int -> IO (Arr Int)
-readInstance value =
+readInstance :: Int -> Int -> IO (Arr Int)
+readInstance value _ =
     let testStr = "fromListN " ++ show (value + 1)
                     ++ "[1" ++ concat (replicate value ",1") ++ "]"
     in return $! parseInstance testStr
@@ -70,6 +72,8 @@ moduleName = "Data.SmallArray"
 defStreamSize :: Int
 defStreamSize = 128
 
+-- See "Naming benchmarks" in docs/Developer/Benchmarks.md for the names of the
+-- benchmarks and of their actions.
 benchmarks :: Int -> [(SpaceComplexity, Benchmark)]
 benchmarks size =
       [ (SpaceO_1, benchIO "read" $ readInstance size)

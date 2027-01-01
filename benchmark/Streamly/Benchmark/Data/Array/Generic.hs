@@ -12,6 +12,7 @@ import qualified Stream.Common as P
 
 import qualified Streamly.Internal.Data.Array.Generic as A
 
+-- Select the array type in the common includes below
 type Arr = A.Array
 
 #include "Streamly/Benchmark/Data/Array/TypeCommon.hs"
@@ -26,9 +27,9 @@ instance NFData a => NFData (A.Array a) where
 -- Bench Ops
 -------------------------------------------------------------------------------
 
-{-# INLINE sourceIntFromToFromList #-}
-sourceIntFromToFromList :: Int -> IO (Arr Int)
-sourceIntFromToFromList value = withRandomIntIO $ \n ->
+{-# NOINLINE fromListN #-}
+fromListN :: Int -> Int -> IO (Arr Int)
+fromListN value n =
     P.return $ A.fromListN value [n..n + value]
 
 #ifdef DEVBUILD
@@ -53,6 +54,8 @@ moduleName = "Data.Array.Generic"
 defStreamSize :: Int
 defStreamSize = defaultStreamSize
 
+-- See "Naming benchmarks" in docs/Developer/Benchmarks.md for the names of the
+-- benchmarks and of their actions.
 benchmarks :: Int -> [(SpaceComplexity, Benchmark)]
 benchmarks size =
     typeCommonBenchmarks size

@@ -45,6 +45,7 @@ import Test.Inspection
 -------------------------------------------------------------------------------
 
 -- | Split on a character sequence.
+{-# NOINLINE splitOnSeqUtf8 #-}
 splitOnSeqUtf8 :: String -> Handle -> IO Int
 splitOnSeqUtf8 str inh =
     Stream.fold Fold.length

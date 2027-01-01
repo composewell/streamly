@@ -22,7 +22,6 @@ module Stream.Eliminate (benchmarks) where
 import Control.Monad ((>=>), when)
 import Data.Functor.Identity (Identity(..), runIdentity)
 import Data.Maybe (isJust)
-import System.Random (randomRIO)
 
 import qualified Streamly.Internal.Data.Fold as Fold
 
@@ -50,19 +49,19 @@ import qualified Prelude
 -- Reductions
 -------------------------------------------------------------------------------
 
-{-# NOINLINE streamInit #-}
-streamInit :: Int -> IO ()
-streamInit value = withStream value (S.init >=> Prelude.mapM_ S.drain)
+{-# NOINLINE init #-}
+init :: Int -> Int -> IO ()
+init value = withStream value (S.init >=> Prelude.mapM_ S.drain)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'streamInit
-inspect $ 'streamInit `hasNoType` ''S.Step
-inspect $ 'streamInit `hasNoType` ''Fold.Step
-inspect $ 'streamInit `hasNoType` ''SPEC
+inspect $ hasNoTypeClasses 'init
+inspect $ 'init `hasNoType` ''S.Step
+inspect $ 'init `hasNoType` ''Fold.Step
+inspect $ 'init `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE mapM_ #-}
-mapM_ :: Int -> IO ()
+mapM_ :: Int -> Int -> IO ()
 mapM_ value = withStream value (S.mapM_ (\_ -> return ()))
 
 #ifdef INSPECTION
@@ -72,38 +71,40 @@ inspect $ 'mapM_ `hasNoType` ''Fold.Step
 inspect $ 'mapM_ `hasNoType` ''SPEC
 #endif
 
-{-# NOINLINE streamLast #-}
-streamLast :: Int -> IO (Maybe Int)
-streamLast value = withStream value S.last
+{-# NOINLINE last #-}
+last :: Int -> Int -> IO (Maybe Int)
+last value = withStream value S.last
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'streamLast
-inspect $ 'streamLast `hasNoType` ''S.Step
-inspect $ 'streamLast `hasNoType` ''Fold.Step
-inspect $ 'streamLast `hasNoType` ''SPEC
+inspect $ hasNoTypeClasses 'last
+inspect $ 'last `hasNoType` ''S.Step
+inspect $ 'last `hasNoType` ''Fold.Step
+inspect $ 'last `hasNoType` ''SPEC
 #endif
 
-{-# NOINLINE foldl1'Reduce #-}
-foldl1'Reduce :: Int -> IO (Maybe Int)
-foldl1'Reduce value = withStream value (S.fold (Fold.foldl1' (+)))
+{-# NOINLINE foldl1' #-}
+foldl1' :: Int -> Int -> IO (Maybe Int)
+foldl1' value = withStream value (S.fold (Fold.foldl1' (+)))
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'foldl1'Reduce
-inspect $ 'foldl1'Reduce `hasNoType` ''S.Step
+inspect $ hasNoTypeClasses 'foldl1'
+inspect $ 'foldl1' `hasNoType` ''S.Step
 #endif
 
-{-# NOINLINE foldl1'ReduceIdentity #-}
-foldl1'ReduceIdentity :: Int -> IO (Maybe Int)
-foldl1'ReduceIdentity value =
-    withPureStream value (runIdentity . S.fold (Fold.foldl1' (+)))
+-- NOTE: eta expansion is required to eliminate the pattern match on S.Step
+-- type. Step is included to avoid accidental eta reduction.
+{-# NOINLINE foldl1'_Identity #-}
+foldl1'_Identity :: Int -> Int -> IO (Maybe Int)
+foldl1'_Identity value n =
+    withPureStream value (runIdentity . S.fold (Fold.foldl1' (+))) n
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'foldl1'ReduceIdentity
-inspect $ 'foldl1'ReduceIdentity `hasNoType` ''S.Step
+inspect $ hasNoTypeClasses 'foldl1'_Identity
+inspect $ 'foldl1'_Identity `hasNoType` ''S.Step
 #endif
 
 {-# NOINLINE elem #-}
-elem :: Int -> IO Bool
+elem :: Int -> Int -> IO Bool
 elem value = withStream value (S.elem (value + 1))
 
 #ifdef INSPECTION
@@ -114,7 +115,7 @@ inspect $ 'elem `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE notElem #-}
-notElem :: Int -> IO Bool
+notElem :: Int -> Int -> IO Bool
 notElem value = withStream value (S.notElem (value + 1))
 
 #ifdef INSPECTION
@@ -125,7 +126,7 @@ inspect $ 'notElem `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE length #-}
-length :: Int -> IO Int
+length :: Int -> Int -> IO Int
 length value = withStream value (S.fold Fold.length)
 
 #ifdef INSPECTION
@@ -136,7 +137,7 @@ inspect $ 'length `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE all #-}
-all :: Int -> IO Bool
+all :: Int -> Int -> IO Bool
 all value = withStream value (S.all (<= (value + 1)))
 
 #ifdef INSPECTION
@@ -147,7 +148,7 @@ inspect $ 'all `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE any #-}
-any :: Int -> IO Bool
+any :: Int -> Int -> IO Bool
 any value = withStream value (S.any (> (value + 1)))
 
 #ifdef INSPECTION
@@ -158,7 +159,7 @@ inspect $ 'any `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE and #-}
-and :: Int -> IO Bool
+and :: Int -> Int -> IO Bool
 and value = withStream value (S.fold Fold.and . S.map (<= (value + 1)))
 
 #ifdef INSPECTION
@@ -169,7 +170,7 @@ inspect $ 'and `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE or #-}
-or :: Int -> IO Bool
+or :: Int -> Int -> IO Bool
 or value = withStream value (S.fold Fold.or . S.map (> (value + 1)))
 
 #ifdef INSPECTION
@@ -180,7 +181,7 @@ inspect $ 'or `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE find #-}
-find :: Int -> IO (Maybe Int)
+find :: Int -> Int -> IO (Maybe Int)
 find value = withStream value (S.find (== (value + 1)))
 
 #ifdef INSPECTION
@@ -191,7 +192,7 @@ inspect $ 'find `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE findM #-}
-findM :: Int -> IO (Maybe Int)
+findM :: Int -> Int -> IO (Maybe Int)
 findM value = withStream value (S.findM (\z -> return $ z == (value + 1)))
 
 #ifdef INSPECTION
@@ -202,7 +203,7 @@ inspect $ 'findM `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE maximum #-}
-maximum :: Int -> IO (Maybe Int)
+maximum :: Int -> Int -> IO (Maybe Int)
 maximum value = withStream value S.maximum
 
 #ifdef INSPECTION
@@ -213,7 +214,7 @@ inspect $ 'maximum `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE minimum #-}
-minimum :: Int -> IO (Maybe Int)
+minimum :: Int -> Int -> IO (Maybe Int)
 minimum value = withStream value S.minimum
 
 #ifdef INSPECTION
@@ -224,7 +225,7 @@ inspect $ 'minimum `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE sum #-}
-sum :: Int -> IO Int
+sum :: Int -> Int -> IO Int
 sum value = withStream value (S.fold Fold.sum)
 
 #ifdef INSPECTION
@@ -235,7 +236,7 @@ inspect $ 'sum `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE product #-}
-product :: Int -> IO Int
+product :: Int -> Int -> IO Int
 product value = withStream value (S.fold Fold.product)
 
 #ifdef INSPECTION
@@ -246,7 +247,7 @@ inspect $ 'product `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE minimumBy #-}
-minimumBy :: Int -> IO (Maybe Int)
+minimumBy :: Int -> Int -> IO (Maybe Int)
 minimumBy value = withStream value (S.minimumBy compare)
 
 #ifdef INSPECTION
@@ -257,7 +258,7 @@ inspect $ 'minimumBy `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE maximumBy #-}
-maximumBy :: Int -> IO (Maybe Int)
+maximumBy :: Int -> Int -> IO (Maybe Int)
 maximumBy value = withStream value (S.maximumBy compare)
 
 #ifdef INSPECTION
@@ -268,8 +269,8 @@ inspect $ 'maximumBy `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE the #-}
-the :: Int -> IO (Maybe Int)
-the value = randomRIO (1, 1) >>= S.the . repeat value
+the :: Int -> Int -> IO (Maybe Int)
+the value = S.the . repeat value
 
 #ifdef INSPECTION
 inspect $ hasNoTypeClasses 'the
@@ -279,7 +280,7 @@ inspect $ 'the `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE indexOp #-}
-indexOp :: Int -> IO (Maybe Int)
+indexOp :: Int -> Int -> IO (Maybe Int)
 indexOp value = withStream value (S.!! value)
 
 #ifdef INSPECTION
@@ -290,7 +291,7 @@ inspect $ 'indexOp `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE lookupNever #-}
-lookupNever :: Int -> IO (Maybe Int)
+lookupNever :: Int -> Int -> IO (Maybe Int)
 lookupNever value =
     withStream value (S.lookup (value + 1) . S.map (\x -> (x, x)))
 
@@ -302,17 +303,17 @@ inspect $ 'lookupNever `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE toListRev #-}
-toListRev :: Int -> IO [Int]
+toListRev :: Int -> Int -> IO [Int]
 toListRev value = withStream value S.toListRev
 
 -- NOTE: this is a Fold benchmark, used here only for comparison with toListRev
 {-# NOINLINE toStreamRev #-}
-toStreamRev :: Int -> IO (Stream Identity Int)
+toStreamRev :: Int -> Int -> IO (Stream Identity Int)
 toStreamRev value = withStream value (S.fold Fold.toStreamRev)
 
 -- NOTE: this is a Fold benchmark, used here only for comparison with ToList
 {-# NOINLINE toStream #-}
-toStream :: Int -> IO (Stream Identity Int)
+toStream :: Int -> Int -> IO (Stream Identity Int)
 toStream value = withStream value (S.fold Fold.toStream)
 
 -------------------------------------------------------------------------------
@@ -320,7 +321,7 @@ toStream value = withStream value (S.fold Fold.toStream)
 -------------------------------------------------------------------------------
 
 {-# NOINLINE isPrefixOf #-}
-isPrefixOf :: Int -> IO Bool
+isPrefixOf :: Int -> Int -> IO Bool
 isPrefixOf value = withStream value (\src -> S.isPrefixOf src src)
 
 #ifdef INSPECTION
@@ -331,7 +332,7 @@ inspect $ 'isPrefixOf `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE isSubsequenceOf #-}
-isSubsequenceOf :: Int -> IO Bool
+isSubsequenceOf :: Int -> Int -> IO Bool
 isSubsequenceOf value = withStream value (\src -> S.isSubsequenceOf src src)
 
 #ifdef INSPECTION
@@ -342,7 +343,7 @@ inspect $ 'isSubsequenceOf `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE stripPrefix #-}
-stripPrefix :: Int -> IO ()
+stripPrefix :: Int -> Int -> IO ()
 stripPrefix value = withStream value (\src -> do
     _ <- S.stripPrefix src src
     return ())
@@ -358,14 +359,14 @@ inspect $ 'stripPrefix `hasNoType` ''SPEC
 -- Iterating using tail
 -------------------------------------------------------------------------------
 
-{-# NOINLINE tail #-}
-tail :: Int -> IO ()
-tail value = withStream value go
+{-# NOINLINE tail_Iterated #-}
+tail_Iterated :: Int -> Int -> IO ()
+tail_Iterated value = withStream value go
     where go s = S.tail s >>= Prelude.mapM_ go
 
-{-# NOINLINE nullHeadTail #-}
-nullHeadTail :: Int -> IO ()
-nullHeadTail value = withStream value go
+{-# NOINLINE tail_Null_Head_Iterated #-}
+tail_Null_Head_Iterated :: Int -> Int -> IO ()
+tail_Null_Head_Iterated value = withStream value go
     where
     go s = do
         r <- S.null s
@@ -373,17 +374,17 @@ nullHeadTail value = withStream value go
             _ <- S.head s
             S.tail s >>= Prelude.mapM_ go
 
-{-# NOINLINE nullTail #-}
-nullTail :: Int -> IO ()
-nullTail value = withStream value go
+{-# NOINLINE tail_Null_Iterated #-}
+tail_Null_Iterated :: Int -> Int -> IO ()
+tail_Null_Iterated value = withStream value go
     where
     go s = do
         r <- S.null s
         when (not r) $ S.tail s >>= Prelude.mapM_ go
 
-{-# NOINLINE headTail #-}
-headTail :: Int -> IO ()
-headTail value = withStream value go
+{-# NOINLINE tail_Head_Iterated #-}
+tail_Head_Iterated :: Int -> Int -> IO ()
+tail_Head_Iterated value = withStream value go
     where
     go s = do
         h <- S.head s
@@ -396,16 +397,17 @@ headTail value = withStream value go
 -- In addition to gauge options, the number of elements in the stream can be
 -- passed using the --stream-size option.
 --
+-- See "Naming benchmarks" in docs/Developer/Benchmarks.md.
 benchmarks :: Int -> [(SpaceComplexity, Benchmark)]
 benchmarks size =
     -- Basic folds
-      [ (SpaceO_1, benchIO "foldl1'/IO" $ foldl1'Reduce size)
-      , (SpaceO_1, benchIO "foldl1'/Identity" $ foldl1'ReduceIdentity size)
+      [ (SpaceO_1, benchIO "foldl1'" $ foldl1' size)
+      , (SpaceO_1, benchIO "foldl1'_Identity" $ foldl1'_Identity size)
 
       -- deconstruction
       , (SpaceO_1, benchIO "mapM_" $ mapM_ size)
-      , (SpaceO_1, benchIO "last" $ streamLast size)
-      , (SpaceO_1, benchIO "init" $ streamInit size)
+      , (SpaceO_1, benchIO "last" $ last size)
+      , (SpaceO_1, benchIO "init" $ init size)
 
       -- this is too fast, causes all benchmarks reported in ns
     -- , benchIO "head" $ ...
@@ -441,8 +443,9 @@ benchmarks size =
       -- Converting the stream to a list or pure stream in a strict monad
       , (SpaceO_n, benchIO "toStream" $ toStream size)
 
-      , (StackO_n, benchIO "iterated/tail" $ tail size)
-      , (StackO_n, benchIO "iterated/nullTail" $ nullTail size)
-      , (StackO_n, benchIO "iterated/headTail" $ headTail size)
-      , (StackO_n, benchIO "iterated/nullHeadTail" $ nullHeadTail size)
+      , (StackO_n, benchIO "tail_Iterated" $ tail_Iterated size)
+      , (StackO_n, benchIO "tail_Null_Iterated" $ tail_Null_Iterated size)
+      , (StackO_n, benchIO "tail_Head_Iterated" $ tail_Head_Iterated size)
+      , (StackO_n, benchIO "tail_Null_Head_Iterated" $
+            tail_Null_Head_Iterated size)
       ]

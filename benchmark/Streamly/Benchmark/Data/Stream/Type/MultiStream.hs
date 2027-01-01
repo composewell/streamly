@@ -26,8 +26,8 @@ module Stream.Type.MultiStream
     ) where
 
 #ifdef INSPECTION
-import GHC.Types (SPEC(..))
 import Test.Inspection
+import GHC.Types (SPEC(..))
 import qualified Streamly.Internal.Data.Fold as Fold
 import qualified Streamly.Internal.Data.Producer as Producer
 #endif
@@ -45,7 +45,7 @@ import qualified Streamly.Internal.Data.Unfold as UF
 import Test.Tasty.Bench
 import qualified Stream.Common as Common
 import Stream.Common hiding (benchIO)
-import Stream.Type.Basic (benchIO, withRandomIntIO, withStream)
+import Stream.Type.Basic (benchIO, withStream)
 import Streamly.Benchmark.Common
 import Prelude hiding (concatMap, zipWith)
 
@@ -57,25 +57,25 @@ import Prelude hiding (concatMap, zipWith)
 -- Appending
 -------------------------------------------------------------------------------
 
-{-# NOINLINE serial2 #-}
-serial2 :: Int -> IO ()
-serial2 count = withRandomIntIO $ \n ->
+{-# NOINLINE append_x2 #-}
+append_x2 :: Int -> Int -> IO ()
+append_x2 count n =
     drain $
         Common.append
             (sourceUnfoldrM count n)
             (sourceUnfoldrM count (n + 1))
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'serial2
-inspect $ 'serial2 `hasNoType` ''SPEC
-inspect $ 'serial2 `hasNoType` ''S.AppendState
-inspect $ 'serial2 `hasNoType` ''S.Step
-inspect $ 'serial2 `hasNoType` ''Fold.Step
+inspect $ hasNoTypeClasses 'append_x2
+inspect $ 'append_x2 `hasNoType` ''SPEC
+inspect $ 'append_x2 `hasNoType` ''S.AppendState
+inspect $ 'append_x2 `hasNoType` ''S.Step
+inspect $ 'append_x2 `hasNoType` ''Fold.Step
 #endif
 
-{-# NOINLINE serial4 #-}
-serial4 :: Int -> IO ()
-serial4 count = withRandomIntIO $ \n ->
+{-# NOINLINE append_x4 #-}
+append_x4 :: Int -> Int -> IO ()
+append_x4 count n =
     drain $
     Common.append
         (Common.append
@@ -86,19 +86,20 @@ serial4 count = withRandomIntIO $ \n ->
               (sourceUnfoldrM count (n + 3)))
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'serial4
-inspect $ 'serial4 `hasNoType` ''SPEC
-inspect $ 'serial4 `hasNoType` ''S.AppendState
-inspect $ 'serial4 `hasNoType` ''S.Step
-inspect $ 'serial4 `hasNoType` ''Fold.Step
+inspect $ hasNoTypeClasses 'append_x4
+inspect $ 'append_x4 `hasNoType` ''SPEC
+inspect $ 'append_x4 `hasNoType` ''S.AppendState
+inspect $ 'append_x4 `hasNoType` ''S.Step
+inspect $ 'append_x4 `hasNoType` ''Fold.Step
 #endif
 
 -------------------------------------------------------------------------------
 -- Branching
 -------------------------------------------------------------------------------
 
-ifThenElse2 :: Int -> IO ()
-ifThenElse2 count = withRandomIntIO $ \n ->
+{-# NOINLINE ifThenElse #-}
+ifThenElse :: Int -> Int -> IO ()
+ifThenElse count n =
     drain $
         S.ifThenElse
             (return True)
@@ -106,11 +107,11 @@ ifThenElse2 count = withRandomIntIO $ \n ->
             (sourceUnfoldrM count (n + 1))
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'ifThenElse2
-inspect $ 'ifThenElse2 `hasNoType` ''SPEC
-inspect $ 'ifThenElse2 `hasNoType` ''S.IfThenElseState
-inspect $ 'ifThenElse2 `hasNoType` ''S.Step
-inspect $ 'ifThenElse2 `hasNoType` ''Fold.Step
+inspect $ hasNoTypeClasses 'ifThenElse
+inspect $ 'ifThenElse `hasNoType` ''SPEC
+inspect $ 'ifThenElse `hasNoType` ''S.IfThenElseState
+inspect $ 'ifThenElse `hasNoType` ''S.Step
+inspect $ 'ifThenElse `hasNoType` ''Fold.Step
 #endif
 
 -------------------------------------------------------------------------------
@@ -118,8 +119,8 @@ inspect $ 'ifThenElse2 `hasNoType` ''Fold.Step
 -------------------------------------------------------------------------------
 
 {-# NOINLINE zipWith #-}
-zipWith :: Int -> IO ()
-zipWith value = withRandomIntIO $ \n ->
+zipWith :: Int -> Int -> IO ()
+zipWith value n =
     let src = sourceUnfoldrM value n
     in drain $ S.zipWith (,) src src
 
@@ -130,8 +131,8 @@ inspect $ 'zipWith `hasNoType` ''Fold.Step
 #endif
 
 {-# NOINLINE zipWithM #-}
-zipWithM :: Int -> IO ()
-zipWithM value = withRandomIntIO $ \n ->
+zipWithM :: Int -> Int -> IO ()
+zipWithM value n =
     let src = sourceUnfoldrM value n
     in drain $ S.zipWithM (curry return) src src
 
@@ -146,18 +147,20 @@ inspect $ 'zipWithM `hasNoType` ''Fold.Step
 -------------------------------------------------------------------------------
 
 {-# INLINE sourceConcatMapSingletonStreams #-}
-sourceConcatMapSingletonStreams :: Monad m => Int -> Int -> Stream m (Stream m Int)
+sourceConcatMapSingletonStreams :: Monad m => Int -> Int
+    -> Stream m (Stream m Int)
 sourceConcatMapSingletonStreams count start =
     fmap Stream.fromPure $ sourceUnfoldr count start
 
 {-# INLINE sourceConcatMapStreams #-}
-sourceConcatMapStreams :: Monad m => Int -> Int -> Int -> Stream m (Stream m Int)
+sourceConcatMapStreams :: Monad m => Int -> Int -> Int
+    -> Stream m (Stream m Int)
 sourceConcatMapStreams outer inner start =
     fmap (sourceUnfoldr inner) $ sourceUnfoldr outer start
 
 {-# NOINLINE concatMap #-}
-concatMap :: Int -> Int -> IO ()
-concatMap outer inner = withRandomIntIO $ \n ->
+concatMap :: Int -> Int -> Int -> IO ()
+concatMap outer inner n =
     drain $ S.concatMap
         (sourceUnfoldrM inner)
         (sourceUnfoldrM outer n)
@@ -169,26 +172,26 @@ inspect $ 'concatMap `hasNoType` ''SPEC
 inspect $ 'concatMap `hasNoType` ''Fold.Step
 #endif
 
-{-# NOINLINE concatMapM2 #-}
-concatMapM2 :: Int -> IO ()
-concatMapM2 value = withStream value $ \s ->
+{-# NOINLINE concatMapM_x2 #-}
+concatMapM_x2 :: Int -> Int -> IO ()
+concatMapM_x2 value = withStream value $ \s ->
     drain $ do
         Stream.concatMapM (\x ->
             pure $ Stream.concatMapM (\y ->
                 pure $ Stream.fromPure $ x + y) s) s
 
-{-# NOINLINE concatMapM3 #-}
-concatMapM3 :: Int -> IO ()
-concatMapM3 value = withStream value $ \s ->
+{-# NOINLINE concatMapM_x3 #-}
+concatMapM_x3 :: Int -> Int -> IO ()
+concatMapM_x3 value = withStream value $ \s ->
     drain $ do
         Stream.concatMapM (\x ->
             pure $ Stream.concatMapM (\y ->
                 pure $ Stream.concatMapM (\z ->
                     pure $ Stream.fromPure $ x + y + z) s) s) s
 
-{-# NOINLINE concatMapViaUnfoldEach #-}
-concatMapViaUnfoldEach :: Int -> Int -> IO ()
-concatMapViaUnfoldEach outer inner = withRandomIntIO $ \n ->
+{-# NOINLINE unfoldEach_FromStream #-}
+unfoldEach_FromStream :: Int -> Int -> Int -> IO ()
+unfoldEach_FromStream outer inner n =
     drain $ cmap
         (sourceUnfoldrM inner)
         (sourceUnfoldrM outer n)
@@ -198,14 +201,15 @@ concatMapViaUnfoldEach outer inner = withRandomIntIO $ \n ->
     cmap f = Stream.unfoldEach (UF.lmap f UF.fromStream)
 
 {-# NOINLINE concatMapM #-}
-concatMapM :: Int -> Int -> IO ()
-concatMapM outer inner = withRandomIntIO $ \n ->
+concatMapM :: Int -> Int -> Int -> IO ()
+concatMapM outer inner n =
     drain $ S.concatMapM
         (return . sourceUnfoldrM inner)
         (sourceUnfoldrM outer n)
 
-concatEffect :: Int -> IO ()
-concatEffect count = withRandomIntIO $ \n ->
+{-# NOINLINE concatEffect #-}
+concatEffect :: Int -> Int -> IO ()
+concatEffect count n =
     drain $ S.concatEffect $ return $ sourceUnfoldrM count n
 
 #ifdef INSPECTION
@@ -217,15 +221,15 @@ inspect $ 'concatEffect `hasNoType` ''Fold.Step
 
 -- concatMap Streams
 
-{-# NOINLINE concatMapSingletonStreams #-}
-concatMapSingletonStreams :: Int -> IO ()
-concatMapSingletonStreams value =
-    withRandomIntIO (drain . S.concatMap id . sourceConcatMapSingletonStreams value)
+{-# NOINLINE concatMap_Streams_Singleton #-}
+concatMap_Streams_Singleton :: Int -> Int -> IO ()
+concatMap_Streams_Singleton value =
+    (drain . S.concatMap id . sourceConcatMapSingletonStreams value)
 
-{-# NOINLINE concatMapStreams #-}
-concatMapStreams :: Int -> Int -> IO ()
-concatMapStreams outer inner =
-    withRandomIntIO (S.drain . S.concatMap id . sourceConcatMapStreams outer inner)
+{-# NOINLINE concatMap_Streams #-}
+concatMap_Streams :: Int -> Int -> Int -> IO ()
+concatMap_Streams outer inner =
+    (S.drain . S.concatMap id . sourceConcatMapStreams outer inner)
 
 -- concatMap and unfoldEach with an inner stream of 3 elements, generated
 -- in different ways from the outer element. The elements are summed so
@@ -233,27 +237,27 @@ concatMapStreams outer inner =
 -- otherwise they are not inlined and the inner stream does not fuse.
 
 {-# INLINE sumConcatMap3 #-}
-sumConcatMap3 :: (Int -> Stream IO Int) -> Int -> IO Int
-sumConcatMap3 f outer = withRandomIntIO $ \n ->
+sumConcatMap3 :: (Int -> Stream IO Int) -> Int -> Int -> IO Int
+sumConcatMap3 f outer n =
     S.fold FL.sum $ S.concatMap f (sourceUnfoldr outer n)
 
-{-# NOINLINE concatMapFromList3 #-}
-concatMapFromList3 :: Int -> IO Int
-concatMapFromList3 outer =
-    sumConcatMap3 (\x -> S.fromList [x, x + 1, x + 2]) outer
+{-# NOINLINE concatMap_FromList #-}
+concatMap_FromList :: Int -> Int -> IO Int
+concatMap_FromList outer n =
+    sumConcatMap3 (\x -> S.fromList [x, x + 1, x + 2]) outer n
 
-{-# NOINLINE concatMapCons3 #-}
-concatMapCons3 :: Int -> IO Int
-concatMapCons3 outer =
+{-# NOINLINE concatMap_Cons #-}
+concatMap_Cons :: Int -> Int -> IO Int
+concatMap_Cons outer n =
     sumConcatMap3
-        (\x -> S.cons x $ S.cons (x + 1) $ S.fromPure (x + 2)) outer
+        (\x -> S.cons x $ S.cons (x + 1) $ S.fromPure (x + 2)) outer n
 
 -- The state of the inner stream is the index of the next element. The step
 -- function captures the outer element, the inner stream does not fuse.
-{-# NOINLINE concatMapGenerate3 #-}
-concatMapGenerate3 :: Int -> IO Int
-concatMapGenerate3 outer =
-    sumConcatMap3 (\x -> S.generate 3 (element x)) outer
+{-# NOINLINE concatMap_Generate #-}
+concatMap_Generate :: Int -> Int -> IO Int
+concatMap_Generate outer n =
+    sumConcatMap3 (\x -> S.generate 3 (element x)) outer n
 
     where
 
@@ -279,43 +283,44 @@ stepIndex3 (Index3 x i) =
             2 -> S.Yield (x + 2) (Index3 x 3)
             _ -> S.Stop
 
-{-# NOINLINE concatMapIndex3 #-}
-concatMapIndex3 :: Int -> IO Int
-concatMapIndex3 outer =
-    sumConcatMap3 (\x -> S.Stream (\_ st -> stepIndex3 st) (Index3 x 0)) outer
+{-# NOINLINE concatMap_Index #-}
+concatMap_Index :: Int -> Int -> IO Int
+concatMap_Index outer n =
+    sumConcatMap3
+        (\x -> S.Stream (\_ st -> stepIndex3 st) (Index3 x 0)) outer n
 
-{-# NOINLINE concatMapEnumerate3 #-}
-concatMapEnumerate3 :: Int -> IO Int
-concatMapEnumerate3 outer =
-    sumConcatMap3 (\x -> S.enumerateFromTo x (x + 2)) outer
+{-# NOINLINE concatMap_Enumerate #-}
+concatMap_Enumerate :: Int -> Int -> IO Int
+concatMap_Enumerate outer n =
+    sumConcatMap3 (\x -> S.enumerateFromTo x (x + 2)) outer n
 
 {-# INLINE sumUnfoldEach3 #-}
-sumUnfoldEach3 :: Unfold IO Int Int -> Int -> IO Int
-sumUnfoldEach3 unf outer = withRandomIntIO $ \n ->
+sumUnfoldEach3 :: Unfold IO Int Int -> Int -> Int -> IO Int
+sumUnfoldEach3 unf outer n =
     S.fold FL.sum $ S.unfoldEach unf (sourceUnfoldr outer n)
 
-{-# NOINLINE unfoldEachFromList3 #-}
-unfoldEachFromList3 :: Int -> IO Int
-unfoldEachFromList3 outer =
-    sumUnfoldEach3 (UF.lmap (\x -> [x, x + 1, x + 2]) UF.fromList) outer
+{-# NOINLINE unfoldEach_FromList #-}
+unfoldEach_FromList :: Int -> Int -> IO Int
+unfoldEach_FromList outer n =
+    sumUnfoldEach3 (UF.lmap (\x -> [x, x + 1, x + 2]) UF.fromList) outer n
 
-{-# NOINLINE unfoldEachEnumerate3 #-}
-unfoldEachEnumerate3 :: Int -> IO Int
-unfoldEachEnumerate3 outer =
-    sumUnfoldEach3 (UF.lmap (\x -> (x, x + 2)) UF.enumerateFromTo) outer
+{-# NOINLINE unfoldEach_Enumerate #-}
+unfoldEach_Enumerate :: Int -> Int -> IO Int
+unfoldEach_Enumerate outer n =
+    sumUnfoldEach3 (UF.lmap (\x -> (x, x + 2)) UF.enumerateFromTo) outer n
 
--- The index-state stream of concatMapIndex3 as an Unfold.
-{-# NOINLINE unfoldEachIndex3 #-}
-unfoldEachIndex3 :: Int -> IO Int
-unfoldEachIndex3 outer =
-    sumUnfoldEach3 (UF.Unfold stepIndex3 (\x -> return (Index3 x 0))) outer
+-- The index-state stream of concatMap_Index as an Unfold.
+{-# NOINLINE unfoldEach_Index #-}
+unfoldEach_Index :: Int -> Int -> IO Int
+unfoldEach_Index outer n =
+    sumUnfoldEach3 (UF.Unfold stepIndex3 (\x -> return (Index3 x 0))) outer n
 
 -- A range without the overflow handling of enumerateFromTo: it does not
 -- terminate if the end of the range is maxBound.
-{-# NOINLINE unfoldEachUnfoldr3 #-}
-unfoldEachUnfoldr3 :: Int -> IO Int
-unfoldEachUnfoldr3 outer =
-    sumUnfoldEach3 (UF.lmap (\x -> (x, x + 2)) (UF.unfoldr step)) outer
+{-# NOINLINE unfoldEach_Unfoldr #-}
+unfoldEach_Unfoldr :: Int -> Int -> IO Int
+unfoldEach_Unfoldr outer n =
+    sumUnfoldEach3 (UF.lmap (\x -> (x, x + 2)) (UF.unfoldr step)) outer n
 
     where
 
@@ -323,22 +328,22 @@ unfoldEachUnfoldr3 outer =
 
 -- concatMap unfoldr/unfoldr
 
-{-# NOINLINE concatMapPure #-}
-concatMapPure :: Int -> Int -> IO ()
-concatMapPure outer inner = withRandomIntIO $ \n ->
+{-# NOINLINE concatMap_Pure #-}
+concatMap_Pure :: Int -> Int -> Int -> IO ()
+concatMap_Pure outer inner n =
     drain $ S.concatMap
         (sourceUnfoldr inner)
         (sourceUnfoldr outer n)
 
 #ifdef INSPECTION
 #if __GLASGOW_HASKELL__ >= 906
-inspect $ hasNoTypeClassesExcept 'concatMapPure [''Applicative]
+inspect $ hasNoTypeClassesExcept 'concatMap_Pure [''Applicative]
 #else
-inspect $ hasNoTypeClasses 'concatMapPure
+inspect $ hasNoTypeClasses 'concatMap_Pure
 #endif
-inspect $ 'concatMapPure `hasNoType` ''SPEC
--- inspect $ 'concatMapPure `hasNoType` ''S.Step
-inspect $ 'concatMapPure `hasNoType` ''Fold.Step
+inspect $ 'concatMap_Pure `hasNoType` ''SPEC
+-- inspect $ 'concatMap_Pure `hasNoType` ''S.Step
+inspect $ 'concatMap_Pure `hasNoType` ''Fold.Step
 #endif
 
 {-# INLINE sourceUnfoldrMUnfold #-}
@@ -354,8 +359,8 @@ sourceUnfoldrMUnfold size start = UF.unfoldrM step
               else Nothing
 
 {-# NOINLINE unfoldEach #-}
-unfoldEach :: Int -> Int -> IO ()
-unfoldEach outer inner = withRandomIntIO $ \start -> drain $
+unfoldEach :: Int -> Int -> Int -> IO ()
+unfoldEach outer inner start = drain $
      S.unfoldEach (sourceUnfoldrMUnfold inner start)
         $ sourceUnfoldrM outer start
 
@@ -367,41 +372,43 @@ inspect $ 'unfoldEach `hasNoType` ''S.Step
 inspect $ 'unfoldEach `hasNoType` ''Fold.Step
 #endif
 
-{-# NOINLINE unfoldEach2 #-}
-unfoldEach2 :: Int -> Int -> IO ()
-unfoldEach2 outer inner = withRandomIntIO $ \start -> drain $
+{-# NOINLINE unfoldEach_CarryInput #-}
+unfoldEach_CarryInput :: Int -> Int -> Int -> IO ()
+unfoldEach_CarryInput outer inner start = drain $
      S.unfoldEach (UF.carryInput (sourceUnfoldrMUnfold inner start))
         $ sourceUnfoldrM outer start
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'unfoldEach2
-inspect $ 'unfoldEach2 `hasNoType` ''Producer.ConcatState
-inspect $ 'unfoldEach2 `hasNoType` ''S.Step
-inspect $ 'unfoldEach2 `hasNoType` ''Fold.Step
-inspect $ 'unfoldEach2 `hasNoType` ''SPEC
+inspect $ hasNoTypeClasses 'unfoldEach_CarryInput
+inspect $ 'unfoldEach_CarryInput `hasNoType` ''Producer.ConcatState
+inspect $ 'unfoldEach_CarryInput `hasNoType` ''S.Step
+inspect $ 'unfoldEach_CarryInput `hasNoType` ''Fold.Step
+inspect $ 'unfoldEach_CarryInput `hasNoType` ''SPEC
 #endif
 
-{-# NOINLINE unfoldEach3 #-}
-unfoldEach3 :: Int -> IO ()
-unfoldEach3 linearCount = withRandomIntIO $ \start -> drain $ do
-    S.unfoldEach (UF.carryInput (UF.lmap snd (sourceUnfoldrMUnfold nestedCount3 start)))
-         $ S.unfoldEach (UF.carryInput (sourceUnfoldrMUnfold nestedCount3 start))
+{-# NOINLINE unfoldEach_CarryInput_x3 #-}
+unfoldEach_CarryInput_x3 :: Int -> Int -> IO ()
+unfoldEach_CarryInput_x3 linearCount start = drain $ do
+    S.unfoldEach
+        (UF.carryInput (UF.lmap snd (sourceUnfoldrMUnfold nestedCount3 start)))
+         $ S.unfoldEach
+             (UF.carryInput (sourceUnfoldrMUnfold nestedCount3 start))
             $ sourceUnfoldrM nestedCount3 start
     where
 
     nestedCount3 = round (fromIntegral linearCount**(1/3::Double))
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'unfoldEach3
-inspect $ 'unfoldEach3 `hasNoType` ''Producer.ConcatState
-inspect $ 'unfoldEach3 `hasNoType` ''S.Step
-inspect $ 'unfoldEach3 `hasNoType` ''Fold.Step
-inspect $ 'unfoldEach3 `hasNoType` ''SPEC
+inspect $ hasNoTypeClasses 'unfoldEach_CarryInput_x3
+inspect $ 'unfoldEach_CarryInput_x3 `hasNoType` ''Producer.ConcatState
+inspect $ 'unfoldEach_CarryInput_x3 `hasNoType` ''S.Step
+inspect $ 'unfoldEach_CarryInput_x3 `hasNoType` ''Fold.Step
+inspect $ 'unfoldEach_CarryInput_x3 `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE unfoldCross #-}
-unfoldCross :: Int -> Int -> IO ()
-unfoldCross outer inner = withRandomIntIO $ \start -> drain $
+unfoldCross :: Int -> Int -> Int -> IO ()
+unfoldCross outer inner start = drain $
     Stream.unfoldCross
         UF.identity
         (sourceUnfoldrM outer start)
@@ -421,7 +428,7 @@ inspect $ 'unfoldCross `hasNoType` ''SPEC
 -------------------------------------------------------------------------------
 
 {-# NOINLINE foldMany #-}
-foldMany :: Int -> IO ()
+foldMany :: Int -> Int -> IO ()
 foldMany value =
     withStream value $
           Common.drain
@@ -437,9 +444,9 @@ inspect $ 'foldMany `hasNoType` ''FL.Step
 inspect $ 'foldMany `hasNoType` ''SPEC
 #endif
 
-{-# NOINLINE foldMany1 #-}
-foldMany1 :: Int -> IO ()
-foldMany1 value =
+{-# NOINLINE foldManyPost #-}
+foldManyPost :: Int -> Int -> IO ()
+foldManyPost value =
     withStream value $
           Common.drain
         . fmap getSum
@@ -447,15 +454,15 @@ foldMany1 value =
         . fmap Sum
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'foldMany1
-inspect $ 'foldMany1 `hasNoType` ''S.Step
-inspect $ 'foldMany1 `hasNoType` ''S.FoldManyPost
-inspect $ 'foldMany1 `hasNoType` ''FL.Step
-inspect $ 'foldMany1 `hasNoType` ''SPEC
+inspect $ hasNoTypeClasses 'foldManyPost
+inspect $ 'foldManyPost `hasNoType` ''S.Step
+inspect $ 'foldManyPost `hasNoType` ''S.FoldManyPost
+inspect $ 'foldManyPost `hasNoType` ''FL.Step
+inspect $ 'foldManyPost `hasNoType` ''SPEC
 #endif
 
 {-# NOINLINE refoldMany #-}
-refoldMany :: Int -> IO ()
+refoldMany :: Int -> Int -> IO ()
 refoldMany value =
     withStream value $
           Common.drain
@@ -471,9 +478,8 @@ inspect $ 'refoldMany `hasNoType` ''FL.Step
 inspect $ 'refoldMany `hasNoType` ''SPEC
 #endif
 
--- {-# INLINE refoldIterateM #-}
 {-# NOINLINE refoldIterateM #-}
-refoldIterateM :: Int -> IO ()
+refoldIterateM :: Int -> Int -> IO ()
 refoldIterateM value =
     withStream value $
         Common.drain
@@ -496,126 +502,111 @@ inspect $ 'refoldIterateM `hasNoType` ''SPEC
 -------------------------------------------------------------------------------
 
 {-# ANN benchmarks "HLint: ignore" #-}
+-- See "Naming benchmarks" in docs/Developer/Benchmarks.md.
 benchmarks :: Int -> [(SpaceComplexity, Benchmark)]
 benchmarks size =
-    -- Appending
-    [ (SpaceO_1, benchIO "serial" $ serial2 (size `div` 2))
-    , (SpaceO_1, benchIO "serial (2,2,x/4)" $ serial4 (size `div` 4))
-
-    -- Branching
-    , (SpaceO_1, benchIO "ifThenElse" $ ifThenElse2 (size `div` 2))
-
-    -- Zipping
+    -- Multi-stream (concatMap/foldMany)
+    [ (SpaceO_1, benchIO "append_x2" $ append_x2 (size `div` 2))
+    , (SpaceO_1, benchIO "append_x4 (2,2,x/4)" $ append_x4 (size `div` 4))
+    , (SpaceO_1, benchIO "ifThenElse" $ ifThenElse (size `div` 2))
     , (SpaceO_1, benchIO "zipWith" $ zipWith size)
     , (SpaceO_1, benchIO "zipWithM" $ zipWithM size)
+    , (SpaceO_1, benchIO "concatEffect" $ concatEffect size)
 
     -- concatMap
-    , (SpaceO_1, benchIO "concatEffect input=unfoldrM:Max" $ concatEffect size)
-    , (SpaceO_1, benchIO "concatMap input=unfoldrM:2 inner=unfoldrM:Max/2" $
+    , (SpaceO_1, benchIO "concatMap (unfoldrM outer=2 inner=Max/2)" $
           concatMap 2 (size `div` 2))
-    , (SpaceO_1, benchIO "concatMap input=unfoldr:Max inner=unfoldr:1" $
-          concatMapPure size 1)
-    , (SpaceO_1, benchIO
-          "concatMap input=unfoldr:sqrt(Max) inner=unfoldr:sqrt(Max)"
-          $ concatMapPure sqrtVal sqrtVal)
-    , (SpaceO_1, benchIO "concatMap input=unfoldr:1 inner=unfoldr:Max" $
-          concatMapPure 1 size)
-    , (SpaceO_1, benchIO "concatMap input=unfoldrM:Max inner=unfoldrM:1" $
+    , (SpaceO_1, benchIO "concatMap_Pure (unfoldr outer=Max inner=1)" $
+          concatMap_Pure size 1)
+    , (SpaceO_1, benchIO "concatMap_Pure (unfoldr outer=inner=sqrt Max)" $
+          concatMap_Pure sqrtVal sqrtVal)
+    , (SpaceO_1, benchIO "concatMap_Pure (unfoldr outer=1 inner=Max)" $
+          concatMap_Pure 1 size)
+    , (SpaceO_1, benchIO "concatMap (unfoldrM outer=Max inner=1)" $
           concatMap size 1)
-    , (SpaceO_1, benchIO
-          "concatMap input=unfoldrM:sqrt(Max) inner=unfoldrM:sqrt(Max)"
-          $ concatMap sqrtVal sqrtVal)
-    , (SpaceO_1, benchIO "concatMap input=unfoldrM:1 inner=unfoldrM:Max" $
+    , (SpaceO_1, benchIO "concatMap (unfoldrM outer=inner=sqrt Max)" $
+          concatMap sqrtVal sqrtVal)
+    , (SpaceO_1, benchIO "concatMap (unfoldrM outer=1 inner=Max)" $
           concatMap 1 size)
+
+    -- concatMap Streams
     -- Using boxed values/streams may have entirely different perf profile
-    , (SpaceO_1, benchIO "concatMap id input=unfoldr:Max inner=fromPure:1" $
-          concatMapSingletonStreams size)
-    , (SpaceO_1, benchIO "concatMap id input=unfoldr:Max inner=unfoldr:1" $
-          concatMapStreams size 1)
-    , (SpaceO_1, benchIO
-          "concatMap id input=unfoldr:sqrt(Max) inner=unfoldr:sqrt(Max)"
-          $ concatMapStreams sqrtVal sqrtVal)
-    , (SpaceO_1, benchIO "concatMap id input=unfoldr:1 inner=unfoldr:Max" $
-          concatMapStreams 1 size)
-    , (SpaceO_1, benchIO "concatMapM input=unfoldrM:Max inner=unfoldrM:1" $
+    , ( SpaceO_1
+      , benchIO "concatMap_Streams_Singleton (fromPure outer=Max inner=1)"
+          $ concatMap_Streams_Singleton size)
+    , (SpaceO_1, benchIO "concatMap_Streams (unfoldr outer=Max inner=1)" $
+          concatMap_Streams size 1)
+    , (SpaceO_1, benchIO "concatMap_Streams (unfoldr outer=inner=sqrt Max)" $
+          concatMap_Streams sqrtVal sqrtVal)
+    , (SpaceO_1, benchIO "concatMap_Streams (unfoldr outer=1 inner=Max)" $
+          concatMap_Streams 1 size)
+
+    -- concatMapM
+    , (SpaceO_1, benchIO "concatMapM (unfoldrM outer=Max inner=1)" $
           concatMapM size 1)
-    , (SpaceO_1, benchIO
-          "concatMapM input=unfoldrM:sqrt(Max) inner=unfoldrM:sqrt(Max)"
-          $ concatMapM sqrtVal sqrtVal)
-    , (SpaceO_1, benchIO "concatMapM input=unfoldrM:1 inner=unfoldrM:Max" $
+    , (SpaceO_1, benchIO "concatMapM (unfoldrM outer=inner=sqrt Max)" $
+          concatMapM sqrtVal sqrtVal)
+    , (SpaceO_1, benchIO "concatMapM (unfoldrM outer=1 inner=Max)" $
           concatMapM 1 size)
-    , (SpaceO_1, benchIO
-          "concatMapM depth=2 input=unfoldrM:sqrt(Max) inner=fromPure:1"
-          $ concatMapM2 sqrtVal)
-    , (SpaceO_1, benchIO
-          "concatMapM depth=3 input=unfoldrM:cbrt(Max) inner=fromPure:1"
-          $ concatMapM3 cubertVal)
+    , (SpaceO_1, benchIO "concatMapM_x2 (fromPure)" $ concatMapM_x2 sqrtVal)
+    , (SpaceO_1, benchIO "concatMapM_x3 (fromPure)" $ concatMapM_x3 cubertVal)
+
+    -- concatMap via unfoldEach
+    , ( SpaceO_1
+      , benchIO "unfoldEach_FromStream (concatMap equiv. outer=Max inner=1)"
+          $ unfoldEach_FromStream size 1)
+    , ( SpaceO_1
+      , benchIO "unfoldEach_FromStream (concatMap equiv. outer=inner=sqrt Max)"
+          $ unfoldEach_FromStream sqrtVal sqrtVal)
+    , ( SpaceO_1
+      , benchIO "unfoldEach_FromStream (concatMap equiv. outer=1 inner=Max)"
+          $ unfoldEach_FromStream 1 size)
+
+    -- unfoldCross
+    , (SpaceO_1, benchIO "unfoldCross (outer=Max inner=1)" $ unfoldCross size 1)
+    , (SpaceO_1, benchIO "unfoldCross (outer=inner=sqrt Max)" $
+          unfoldCross sqrtVal sqrtVal)
+    , (SpaceO_1, benchIO "unfoldCross (outer=1 inner=Max)" $ unfoldCross 1 size)
 
     -- unfoldEach
-    , (SpaceO_1, benchIO "unfoldEach input=unfoldrM:Max inner=unfoldrM:1" $
-          unfoldEach size 1)
-    , (SpaceO_1, benchIO
-          "unfoldEach input=unfoldrM:sqrt(Max) inner=unfoldrM:sqrt(Max)"
-          $ unfoldEach sqrtVal sqrtVal)
-    , (SpaceO_1, benchIO "unfoldEach input=unfoldrM:1 inner=unfoldrM:Max" $
-          unfoldEach 1 size)
-    , (SpaceO_1, benchIO
-          "unfoldEach input=unfoldrM:Max inner=carryInput.unfoldrM:1"
-          $ unfoldEach2 size 1)
-    , (SpaceO_1, benchIO
-          ("unfoldEach input=unfoldrM:sqrt(Max)"
-              ++ " inner=carryInput.unfoldrM:sqrt(Max)")
-          $ unfoldEach2 sqrtVal sqrtVal)
-    , (SpaceO_1, benchIO
-          "unfoldEach input=unfoldrM:1 inner=carryInput.unfoldrM:Max"
-          $ unfoldEach2 1 size)
-    , (SpaceO_1, benchIO
-          ("unfoldEach depth=2 input=unfoldrM:cbrt(Max)"
-              ++ " inner=carryInput.unfoldrM:cbrt(Max)")
-          $ unfoldEach3 size)
-    , (SpaceO_1, benchIO
-          "unfoldEach input=unfoldrM:Max inner=fromStream.unfoldrM:1"
-          $ concatMapViaUnfoldEach size 1)
-    , (SpaceO_1, benchIO
-          ("unfoldEach input=unfoldrM:sqrt(Max)"
-              ++ " inner=fromStream.unfoldrM:sqrt(Max)")
-          $ concatMapViaUnfoldEach sqrtVal sqrtVal)
-    , (SpaceO_1, benchIO
-          "unfoldEach input=unfoldrM:1 inner=fromStream.unfoldrM:Max"
-          $ concatMapViaUnfoldEach 1 size)
-    , (SpaceO_1, benchIO "unfoldCross input=unfoldrM:Max inner=unfoldrM:1" $
-          unfoldCross size 1)
-    , (SpaceO_1, benchIO
-          "unfoldCross input=unfoldrM:sqrt(Max) inner=unfoldrM:sqrt(Max)"
-          $ unfoldCross sqrtVal sqrtVal)
-    , (SpaceO_1, benchIO "unfoldCross input=unfoldrM:1 inner=unfoldrM:Max" $
-          unfoldCross 1 size)
+    , (SpaceO_1, benchIO "unfoldEach (outer=Max inner=1)" $ unfoldEach size 1)
+    , (SpaceO_1, benchIO "unfoldEach (outer=inner=sqrt Max)" $
+          unfoldEach sqrtVal sqrtVal)
+    , (SpaceO_1, benchIO "unfoldEach (outer=1 inner=Max)" $ unfoldEach 1 size)
+
+    -- concatMap vs unfoldEach
+    , (SpaceO_1, benchIO "unfoldEach_CarryInput (outer=Max inner=1)" $
+          unfoldEach_CarryInput size 1)
+    , (SpaceO_1, benchIO "unfoldEach_CarryInput (outer=inner=sqrt Max)" $
+          unfoldEach_CarryInput sqrtVal sqrtVal)
+    , (SpaceO_1, benchIO "unfoldEach_CarryInput (outer=1 inner=Max)" $
+          unfoldEach_CarryInput 1 size)
+    , (SpaceO_1, benchIO "unfoldEach_CarryInput_x3 (outer=inner=cubert Max)" $
+          unfoldEach_CarryInput_x3 size)
 
     -- Generating a small inner stream (inner=3) for concatMap/unfoldEach
-    , (SpaceO_1, benchIO "concatMap input=unfoldr:Max/3 inner=fromList:3" $
-          concatMapFromList3 (size `div` 3))
-    , (SpaceO_1, benchIO "concatMap input=unfoldr:Max/3 inner=cons:3" $
-          concatMapCons3 (size `div` 3))
-    , (SpaceO_1, benchIO "concatMap input=unfoldr:Max/3 inner=generate:3" $
-          concatMapGenerate3 (size `div` 3))
-    , (SpaceO_1, benchIO "concatMap input=unfoldr:Max/3 inner=index:3" $
-          concatMapIndex3 (size `div` 3))
-    , (SpaceO_1, benchIO
-          "concatMap input=unfoldr:Max/3 inner=enumerateFromTo:3"
-          $ concatMapEnumerate3 (size `div` 3))
-    , (SpaceO_1, benchIO "unfoldEach input=unfoldr:Max/3 inner=fromList:3" $
-          unfoldEachFromList3 (size `div` 3))
-    , (SpaceO_1, benchIO
-          "unfoldEach input=unfoldr:Max/3 inner=enumerateFromTo:3"
-          $ unfoldEachEnumerate3 (size `div` 3))
-    , (SpaceO_1, benchIO "unfoldEach input=unfoldr:Max/3 inner=unfoldr:3" $
-          unfoldEachUnfoldr3 (size `div` 3))
-    , (SpaceO_1, benchIO "unfoldEach input=unfoldr:Max/3 inner=index:3" $
-          unfoldEachIndex3 (size `div` 3))
+    , (SpaceO_1, benchIO "concatMap_FromList (unfoldr outer=Max/3 inner=3)" $
+          concatMap_FromList (size `div` 3))
+    , (SpaceO_1, benchIO "concatMap_Cons (unfoldr outer=Max/3 inner=3)" $
+          concatMap_Cons (size `div` 3))
+    , (SpaceO_1, benchIO "concatMap_Generate (unfoldr outer=Max/3 inner=3)" $
+          concatMap_Generate (size `div` 3))
+    , (SpaceO_1, benchIO "concatMap_Index (unfoldr outer=Max/3 inner=3)" $
+          concatMap_Index (size `div` 3))
+    , (SpaceO_1, benchIO "concatMap_Enumerate (unfoldr outer=Max/3 inner=3)" $
+          concatMap_Enumerate (size `div` 3))
+    , (SpaceO_1, benchIO "unfoldEach_FromList (unfoldr outer=Max/3 inner=3)" $
+          unfoldEach_FromList (size `div` 3))
+    , (SpaceO_1, benchIO "unfoldEach_Enumerate (unfoldr outer=Max/3 inner=3)" $
+          unfoldEach_Enumerate (size `div` 3))
+    , (SpaceO_1, benchIO "unfoldEach_Unfoldr (unfoldr outer=Max/3 inner=3)" $
+          unfoldEach_Unfoldr (size `div` 3))
+    , (SpaceO_1, benchIO "unfoldEach_Index (unfoldr outer=Max/3 inner=3)" $
+          unfoldEach_Index (size `div` 3))
 
     -- Fold Many
     , (SpaceO_1, benchIO "foldMany" $ foldMany size)
-    , (SpaceO_1, benchIO "foldMany1" $ foldMany1 size)
+    , (SpaceO_1, benchIO "foldManyPost" $ foldManyPost size)
     , (SpaceO_1, benchIO "refoldMany" $ refoldMany size)
     , (SpaceO_1, benchIO "refoldIterateM" $ refoldIterateM size)
     ]

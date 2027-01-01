@@ -32,7 +32,7 @@ import Control.DeepSeq (NFData(..))
 import Data.Kind (Type)
 #endif
 import System.Random (randomRIO)
-import Prelude
+import Prelude hiding (read)
 
 import Streamly.Internal.Data.MutArray (MutArray)
 
@@ -57,21 +57,17 @@ instance NFData (MutArray a) where
 -- Benchmark helpers
 -------------------------------------------------------------------------------
 
-{-# INLINE withRandomIntIO #-}
-withRandomIntIO :: (Int -> IO b) -> IO b
-withRandomIntIO f = randomRIO (1, 1 :: Int) >>= f
-
 {-# INLINE benchIO #-}
-benchIO :: NFData b => String -> IO b -> Benchmark
-benchIO name = bench name . nfIO
+benchIO :: NFData b => String -> (Int -> IO b) -> Benchmark
+benchIO name f = bench name $ nfIO $ randomRIO (1, 1 :: Int) >>= f
 
 {-# INLINE withArray #-}
-withArray :: Int -> (Stream Int -> IO b) -> IO b
-withArray value f = sourceIntFromTo value >>= f
+withArray :: Int -> (Stream Int -> IO b) -> Int -> IO b
+withArray value f n = sourceIntFromTo value n >>= f
 
 {-# INLINE withStream #-}
-withStream :: Int -> (Stream.Stream IO Int -> IO b) -> IO b
-withStream value f = withRandomIntIO $ \n -> f $ sourceUnfoldrM value n
+withStream :: Int -> (Stream.Stream IO Int -> IO b) -> Int -> IO b
+withStream value f = f . sourceUnfoldrM value
 
 drain :: Monad m => Stream.Stream m a -> m ()
 drain = Stream.fold Fold.drain
@@ -80,34 +76,10 @@ drain = Stream.fold Fold.drain
 -- Bench Ops
 -------------------------------------------------------------------------------
 
-{-# INLINE sourceUnfoldr #-}
-sourceUnfoldr :: Int -> IO (Stream Int)
-sourceUnfoldr value = withRandomIntIO $ \n ->
-    let step cnt =
-            if cnt > n + value
-            then Nothing
-            else Just (cnt, cnt + 1)
-    in Stream.fold (MArray.createOf value) $ Stream.unfoldr step n
-
 {-# INLINE sourceIntFromTo #-}
-sourceIntFromTo :: Int -> IO (Stream Int)
-sourceIntFromTo value = withRandomIntIO $ \n ->
+sourceIntFromTo :: Int -> Int -> IO (Stream Int)
+sourceIntFromTo value n =
     Stream.fold (MArray.createOf value) $ Stream.enumerateFromTo n (n + value)
-
-{-# INLINE sourceFromList #-}
-sourceFromList :: Int -> IO (Stream Int)
-sourceFromList value = withRandomIntIO $ \n ->
-    Stream.fold (MArray.createOf value) $ Stream.fromList [n .. n + value]
-
-{-# INLINE sourceIntFromToFromList #-}
-sourceIntFromToFromList :: Int -> IO (Stream Int)
-sourceIntFromToFromList value = withRandomIntIO $ \n ->
-    MArray.fromListN value [n..n + value]
-
-{-# INLINE sourceIntFromToFromStream #-}
-sourceIntFromToFromStream :: Int -> IO (Stream Int)
-sourceIntFromToFromStream value = withRandomIntIO $ \n ->
-    Stream.fold MArray.create $ Stream.enumerateFromTo n (n + value)
 
 {-# INLINE sourceUnfoldrM #-}
 sourceUnfoldrM :: Monad m => Int -> Int -> Stream.Stream m Int
@@ -118,37 +90,94 @@ sourceUnfoldrM value n = Stream.unfoldrM step n
         then return Nothing
         else return (Just (cnt, cnt + 1))
 
-{-# INLINE idArr #-}
-idArr :: Int -> IO (Stream Int)
-idArr value = withArray value return
+-- sourceIntFromTo is also the helper behind withArray, so it stays INLINE and
+-- the benchmark gets its own NOINLINE wrapper.
+{-# NOINLINE createOf #-}
+createOf :: Int -> Int -> IO (Stream Int)
+createOf = sourceIntFromTo
+
+{-# NOINLINE createOf_Unfoldr #-}
+createOf_Unfoldr :: Int -> Int -> IO (Stream Int)
+createOf_Unfoldr value n =
+    let step cnt =
+            if cnt > n + value
+            then Nothing
+            else Just (cnt, cnt + 1)
+    in Stream.fold (MArray.createOf value) $ Stream.unfoldr step n
+
+{-# NOINLINE createOf_FromList #-}
+createOf_FromList :: Int -> Int -> IO (Stream Int)
+createOf_FromList value n =
+    Stream.fold (MArray.createOf value) $ Stream.fromList [n .. n + value]
+
+{-# NOINLINE createOf_UnfoldrM #-}
+createOf_UnfoldrM :: Int -> Int -> IO (Stream Int)
+createOf_UnfoldrM value =
+    withStream value (Stream.fold (MArray.createOf value))
+
+{-# NOINLINE fromListN #-}
+fromListN :: Int -> Int -> IO (Stream Int)
+fromListN value n = MArray.fromListN value [n..n + value]
+
+{-# NOINLINE create #-}
+create :: Int -> Int -> IO (Stream Int)
+create value n =
+    Stream.fold MArray.create $ Stream.enumerateFromTo n (n + value)
+
+-------------------------------------------------------------------------------
+-- In-place transformation
+-------------------------------------------------------------------------------
+
+{-# NOINLINE partitionBy_LT #-}
+partitionBy_LT ::
+    Stream Int -> Int -> Int -> IO (Stream Int, Stream Int)
+partitionBy_LT array pivot _ = MArray.partitionBy (< pivot) array
+
+{-# NOINLINE partitionBy_GT #-}
+partitionBy_GT ::
+    Stream Int -> Int -> Int -> IO (Stream Int, Stream Int)
+partitionBy_GT array pivot _ = MArray.partitionBy (> pivot) array
+
+{-# NOINLINE dropAround_GT #-}
+dropAround_GT :: Stream Int -> Int -> Int -> IO (Stream Int)
+dropAround_GT array pivot _ = MArray.dropAround (> pivot) array
+
+{-# NOINLINE dropAround_NotEq #-}
+dropAround_NotEq :: Stream Int -> Int -> Int -> IO (Stream Int)
+dropAround_NotEq array pivot _ =
+    MArray.dropAround (\x -> x < pivot || x > pivot) array
+
+{-# NOINLINE modifyIndices #-}
+modifyIndices :: Stream Int -> Array.Array Int -> Int -> IO ()
+modifyIndices array indices _ =
+    Stream.fold (MArray.modifyIndices array (\_idx val -> val + 1))
+        $ Stream.unfold Array.reader indices
 
 -------------------------------------------------------------------------------
 -- Elimination
 -------------------------------------------------------------------------------
 
-{-# INLINE unfoldReadDrain #-}
-unfoldReadDrain :: Int -> IO ()
-unfoldReadDrain value = withArray value $ drain . Stream.unfold MArray.reader
+{-# NOINLINE reader #-}
+reader :: Int -> Int -> IO ()
+reader value = withArray value $ drain . Stream.unfold MArray.reader
 
-{-# INLINE unfoldReadRevDrain #-}
-unfoldReadRevDrain :: Int -> IO ()
-unfoldReadRevDrain value = withArray value $ drain . Stream.unfold MArray.readerRev
+{-# NOINLINE readerRev #-}
+readerRev :: Int -> Int -> IO ()
+readerRev value = withArray value $ drain . Stream.unfold MArray.readerRev
 
-{-# INLINE toStreamDRevDrain #-}
-toStreamDRevDrain :: Int -> IO ()
-toStreamDRevDrain value = withArray value $ drain . MArray.readRev
+{-# NOINLINE read #-}
+read :: Int -> Int -> IO ()
+read value = withArray value $ drain . MArray.read
 
-{-# INLINE toStreamDDrain #-}
-toStreamDDrain :: Int -> IO ()
-toStreamDDrain value = withArray value $ drain . MArray.read
+{-# NOINLINE readRev #-}
+readRev :: Int -> Int -> IO ()
+readRev value = withArray value $ drain . MArray.readRev
 
-{-# INLINE unfoldFold #-}
-unfoldFold :: Int -> IO Int
-unfoldFold value = withArray value $ Stream.fold (Fold.foldl' (+) 0) . Stream.unfold MArray.reader
-
-{-# INLINE writeN #-}
-writeN :: Int -> IO (Stream Int)
-writeN value = withStream value (Stream.fold (MArray.createOf value))
+{-# NOINLINE foldl'_Reader #-}
+foldl'_Reader :: Int -> Int -> IO Int
+foldl'_Reader value =
+    withArray value
+        $ Stream.fold (Fold.foldl' (+) 0) . Stream.unfold MArray.reader
 
 -------------------------------------------------------------------------------
 -- Bench groups
@@ -157,31 +186,31 @@ writeN value = withStream value (Stream.fold (MArray.createOf value))
 typeCommonBenchmarks ::
     (MutArray Int, Array.Array Int) -> Int -> [(SpaceComplexity, Benchmark)]
 typeCommonBenchmarks ~(array, indices) value =
-      [ (SpaceO_1, benchIO "partitionBy (< 0)" $ MArray.partitionBy (< 0) array)
-      , (SpaceO_1, benchIO "partitionBy (> 0)" $ MArray.partitionBy (> 0) array)
-      , (SpaceO_1, benchIO "partitionBy (< value/2)" $
-            MArray.partitionBy (< (value `div` 2)) array)
-      , (SpaceO_1, benchIO "partitionBy (> value/2)" $
-            MArray.partitionBy (> (value `div` 2)) array)
-      , (SpaceO_1, benchIO "strip (< value/2 || > value/2)" $
-            MArray.dropAround (\x -> x < value `div` 2 || x > value `div` 2) array)
-      , (SpaceO_1, benchIO "strip (> 0)" $ MArray.dropAround (> 0) array)
-      , (SpaceO_1, benchIO "modifyIndices (+ 1)" $
-            Stream.fold (MArray.modifyIndices array (\_idx val -> val + 1))
-            $ Stream.unfold Array.reader indices)
+    let half = value `div` 2
+    in
+      [ (SpaceO_1, benchIO "partitionBy_LT (0)" $ partitionBy_LT array 0)
+      , (SpaceO_1, benchIO "partitionBy_GT (0)" $ partitionBy_GT array 0)
+      , (SpaceO_1, benchIO "partitionBy_LT (value div 2)"
+            $ partitionBy_LT array half)
+      , (SpaceO_1, benchIO "partitionBy_GT (value div 2)"
+            $ partitionBy_GT array half)
+      , (SpaceO_1, benchIO "dropAround_NotEq (value div 2)"
+            $ dropAround_NotEq array half)
+      , (SpaceO_1, benchIO "dropAround_GT (0)" $ dropAround_GT array 0)
+      , (SpaceO_1, benchIO "modifyIndices (+ 1)"
+            $ modifyIndices array indices)
 
-      , (SpaceO_1, benchIO "createOf . intFromTo" $ sourceIntFromTo value)
-      , (SpaceO_1, benchIO "fromList . intFromTo" $ sourceIntFromToFromList value)
-      , (SpaceO_1, benchIO "createOf . unfoldr" $ sourceUnfoldr value)
-      , (SpaceO_1, benchIO "createOf . fromList" $ sourceFromList value)
-      , (SpaceO_1, benchIO "write . intFromTo" $ sourceIntFromToFromStream value)
+      , (SpaceO_1, benchIO "createOf (enumerateFromTo)" $ createOf value)
+      , (SpaceO_1, benchIO "fromListN (enumerateFromTo)" $ fromListN value)
+      , (SpaceO_1, benchIO "createOf_Unfoldr" $ createOf_Unfoldr value)
+      , (SpaceO_1, benchIO "createOf_FromList" $ createOf_FromList value)
+      , (SpaceO_1, benchIO "create (enumerateFromTo)" $ create value)
 
-      , (SpaceO_1, benchIO "id" $ idArr value)
-      , (SpaceO_1, benchIO "foldl'" $ unfoldFold value)
-      , (SpaceO_1, benchIO "read" $ unfoldReadDrain value)
-      , (SpaceO_1, benchIO "readRev" $ unfoldReadRevDrain value)
-      , (SpaceO_1, benchIO "toStream" $ toStreamDDrain value)
-      , (SpaceO_1, benchIO "toStreamRev" $ toStreamDRevDrain value)
+      , (SpaceO_1, benchIO "foldl'_Reader" $ foldl'_Reader value)
+      , (SpaceO_1, benchIO "reader" $ reader value)
+      , (SpaceO_1, benchIO "readerRev" $ readerRev value)
+      , (SpaceO_1, benchIO "read" $ read value)
+      , (SpaceO_1, benchIO "readRev" $ readRev value)
 
-      , (HeapO_n, benchIO "createOf" $ writeN value)
+      , (HeapO_n, benchIO "createOf_UnfoldrM" $ createOf_UnfoldrM value)
       ]

@@ -47,9 +47,9 @@ import Streamly.Benchmark.Common.Handle
 import Streamly.Internal.Data.MutByteArray (Unbox)
 import Streamly.Internal.Data.Stream (Step(..), FoldMany)
 
-import qualified Streamly.Internal.Data.MutArray as MutArray
 import qualified Streamly.Internal.Data.Producer as Producer
 
+import Streamly.Internal.Data.MutArray (ArrayUnsafe)
 import Test.Inspection
 #endif
 
@@ -58,6 +58,7 @@ import Test.Inspection
 -------------------------------------------------------------------------------
 
 -- | Get the last byte from a file bytestream.
+{-# NOINLINE readLast #-}
 readLast :: Handle -> IO (Maybe Word8)
 readLast = S.fold Fold.latest . S.unfold FH.reader
 
@@ -65,10 +66,11 @@ readLast = S.fold Fold.latest . S.unfold FH.reader
 inspect $ hasNoTypeClasses 'readLast
 inspect $ 'readLast `hasNoType` ''Step -- S.unfold
 inspect $ 'readLast `hasNoType` ''Producer.ConcatState -- FH.read/UF.many
-inspect $ 'readLast `hasNoType` ''MutArray.ArrayUnsafe  -- FH.read/A.read
+inspect $ 'readLast `hasNoType` ''ArrayUnsafe  -- FH.read/A.read
 #endif
 
 -- | Count the number of bytes in a file.
+{-# NOINLINE readCountBytes #-}
 readCountBytes :: Handle -> IO Int
 readCountBytes = S.fold Fold.length . S.unfold FH.reader
 
@@ -76,10 +78,11 @@ readCountBytes = S.fold Fold.length . S.unfold FH.reader
 inspect $ hasNoTypeClasses 'readCountBytes
 inspect $ 'readCountBytes `hasNoType` ''Step -- S.unfold
 inspect $ 'readCountBytes `hasNoType` ''Producer.ConcatState -- FH.read/UF.many
-inspect $ 'readCountBytes `hasNoType` ''MutArray.ArrayUnsafe  -- FH.read/A.read
+inspect $ 'readCountBytes `hasNoType` ''ArrayUnsafe  -- FH.read/A.read
 #endif
 
 -- | Sum the bytes in a file.
+{-# NOINLINE readSumBytes #-}
 readSumBytes :: Handle -> IO Word8
 readSumBytes = S.fold Fold.sum . S.unfold FH.reader
 
@@ -87,17 +90,23 @@ readSumBytes = S.fold Fold.sum . S.unfold FH.reader
 inspect $ hasNoTypeClasses 'readSumBytes
 inspect $ 'readSumBytes `hasNoType` ''Step
 inspect $ 'readSumBytes `hasNoType` ''Producer.ConcatState -- FH.read/UF.many
-inspect $ 'readSumBytes `hasNoType` ''MutArray.ArrayUnsafe  -- FH.read/A.read
+inspect $ 'readSumBytes `hasNoType` ''ArrayUnsafe  -- FH.read/A.read
 #endif
 
 -------------------------------------------------------------------------------
 -- reduce after grouping in chunks
 -------------------------------------------------------------------------------
 
+{-# NOINLINE chunksOfSum #-}
 chunksOfSum :: Int -> Handle -> IO Int
 chunksOfSum n inh =
     S.fold Fold.length $ IP.groupsOf n FL.sum (S.unfold FH.reader inh)
 
+-- NOTE: these three rely on the caller applying 'inline'/'noinline' (GHC.Magic)
+-- at each call site to get either a fully inlined or a real out-of-line call
+-- from the same definition, so they are intentionally left without a NOINLINE
+-- pragma -- adding NOINLINE here would remove the unfolding that 'inline'
+-- needs and defeat the small-n variant.
 foldMany1ChunksOfSum :: Int -> Handle -> IO Int
 foldMany1ChunksOfSum n inh =
     S.fold Fold.length
@@ -128,7 +137,7 @@ groupsOf n inh =
 inspect $ hasNoTypeClasses 'groupsOf
 inspect $ 'groupsOf `hasNoType` ''Step
 inspect $ 'groupsOf `hasNoType` ''FoldMany
-inspect $ 'groupsOf `hasNoType` ''MutArray.ArrayUnsafe -- AT.writeNUnsafe
+inspect $ 'groupsOf `hasNoType` ''ArrayUnsafe -- AT.writeNUnsafe
                                                  -- FH.read/A.read
 inspect $ 'groupsOf `hasNoType` ''Producer.ConcatState -- FH.read/UF.many
 #endif
@@ -143,6 +152,7 @@ chunksOf n inh =
 -------------------------------------------------------------------------------
 
 -- | Get the last byte from a file bytestream.
+{-# NOINLINE toChunksLast #-}
 toChunksLast :: Handle -> IO (Maybe Word8)
 toChunksLast inh = do
     let s = FH.readChunks inh
@@ -157,6 +167,7 @@ inspect $ 'toChunksLast `hasNoType` ''Step
 #endif
 
 -- | Count the number of bytes in a file.
+{-# NOINLINE toChunksSumLengths #-}
 toChunksSumLengths :: Handle -> IO Int
 toChunksSumLengths inh =
     let s = FH.readChunks inh
@@ -168,6 +179,7 @@ inspect $ 'toChunksSumLengths `hasNoType` ''Step
 #endif
 
 -- | Sum the bytes in a file.
+{-# NOINLINE toChunksCountBytes #-}
 toChunksCountBytes :: Handle -> IO Word8
 toChunksCountBytes inh = do
     let foldlArr' f z = runIdentity . IP.foldl' f z . A.read
@@ -184,6 +196,7 @@ inspect $ 'toChunksCountBytes `hasNoType` ''Step
 -------------------------------------------------------------------------------
 
 -- | Count the number of lines in a file.
+{-# NOINLINE toChunksSplitOnSuffix #-}
 toChunksSplitOnSuffix :: Handle -> IO Int
 toChunksSplitOnSuffix =
     IP.fold Fold.length
@@ -196,6 +209,7 @@ inspect $ 'toChunksSplitOnSuffix `hasNoType` ''Step
 #endif
 
 -- | Count the number of words in a file.
+{-# NOINLINE toChunksSplitOn #-}
 toChunksSplitOn :: Handle -> IO Int
 toChunksSplitOn =
     IP.fold Fold.length

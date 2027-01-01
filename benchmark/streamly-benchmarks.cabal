@@ -491,6 +491,7 @@ benchmark Data.Stream
       Stream.Parse.Group
       Stream.Parse.Trim
       Stream.Transform
+      -- XXX this takes most memory to build, break it up
       Stream.Transform.Basic
       Stream.Transform.Composed
       Stream.Type

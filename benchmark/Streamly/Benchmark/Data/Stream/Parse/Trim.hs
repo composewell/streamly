@@ -8,8 +8,8 @@ module Stream.Parse.Trim (benchmarks) where
 
 import Data.Char (ord)
 import Data.Word (Word8)
-import System.IO (Handle)
 import Streamly.Internal.Data.Array (Array)
+import System.IO (Handle)
 
 import qualified Streamly.Internal.Data.Array as Array
 import qualified Streamly.Internal.Data.Fold as Fold
@@ -24,51 +24,90 @@ import Streamly.Benchmark.Common.Handle
 -- Trimming transformations
 -------------------------------------------------------------------------------
 
+{-# INLINE toarr #-}
 toarr :: String -> Array Word8
 toarr = Array.fromList . map (fromIntegral . ord)
 
-dropMatches :: String -> Handle -> IO Int
-dropMatches str inh =
+{-# INLINE runDropMatches #-}
+runDropMatches :: String -> Handle -> IO Int
+runDropMatches str inh =
     Stream.fold Fold.length
         $ Stream.dropMatches (toarr str)
         $ Handle.read inh
 
-replaceMatches :: String -> Handle -> IO Int
-replaceMatches str inh =
+{-# INLINE runReplaceMatches #-}
+runReplaceMatches :: String -> Handle -> IO Int
+runReplaceMatches str inh =
     Stream.fold Fold.length
         $ Stream.replaceMatches (toarr str) (toarr "xy")
         $ Handle.read inh
 
-dropSuffix :: String -> Handle -> IO Int
-dropSuffix str inh =
+{-# INLINE runDropSuffix #-}
+runDropSuffix :: String -> Handle -> IO Int
+runDropSuffix str inh =
     Stream.fold Fold.length
         $ Stream.dropSuffix (toarr str)
         $ Handle.read inh
+
+-- The patterns use the single element, word and Karp-Rabin code paths, as in
+-- the split benchmarks of CrossModule.Split. The actions are named
+-- <combinator>_<code path>.
+
+{-# NOINLINE dropMatches_Single #-}
+dropMatches_Single :: Handle -> Handle -> IO Int
+dropMatches_Single inh _ = runDropMatches "\n" inh
+
+{-# NOINLINE dropMatches_Word #-}
+dropMatches_Word :: Handle -> Handle -> IO Int
+dropMatches_Word inh _ = runDropMatches "\r\n" inh
+
+{-# NOINLINE dropMatches_KarpRabin #-}
+dropMatches_KarpRabin :: Handle -> Handle -> IO Int
+dropMatches_KarpRabin inh _ = runDropMatches "abcdefghi" inh
+
+{-# NOINLINE replaceMatches_Single #-}
+replaceMatches_Single :: Handle -> Handle -> IO Int
+replaceMatches_Single inh _ = runReplaceMatches "\n" inh
+
+{-# NOINLINE replaceMatches_Word #-}
+replaceMatches_Word :: Handle -> Handle -> IO Int
+replaceMatches_Word inh _ = runReplaceMatches "\r\n" inh
+
+{-# NOINLINE replaceMatches_KarpRabin #-}
+replaceMatches_KarpRabin :: Handle -> Handle -> IO Int
+replaceMatches_KarpRabin inh _ = runReplaceMatches "abcdefghi" inh
+
+{-# NOINLINE dropSuffix_Single #-}
+dropSuffix_Single :: Handle -> Handle -> IO Int
+dropSuffix_Single inh _ = runDropSuffix "\n" inh
+
+{-# NOINLINE dropSuffix_Word #-}
+dropSuffix_Word :: Handle -> Handle -> IO Int
+dropSuffix_Word inh _ = runDropSuffix "\r\n" inh
+
+{-# NOINLINE dropSuffix_KarpRabin #-}
+dropSuffix_KarpRabin :: Handle -> Handle -> IO Int
+dropSuffix_KarpRabin inh _ = runDropSuffix "abcdefghi" inh
 
 -------------------------------------------------------------------------------
 -- Main
 -------------------------------------------------------------------------------
 
--- The patterns use the single element, word and Karp-Rabin code paths, as in
--- the split benchmarks of CrossModule.Split.
+-- | See "Naming benchmarks" in docs/Developer/Benchmarks.md.
 benchmarks :: BenchEnv -> [(SpaceComplexity, Benchmark)]
 benchmarks env =
-      [ (SpaceO_1, mkBench "dropMatches single lf" env $ \inh _ ->
-            dropMatches "\n" inh)
-      , (SpaceO_1, mkBench "dropMatches word crlf" env $ \inh _ ->
-            dropMatches "\r\n" inh)
-      , (SpaceO_1, mkBench "dropMatches KR abcdefghi" env $ \inh _ ->
-            dropMatches "abcdefghi" inh)
-      , (SpaceO_1, mkBench "replaceMatches single lf" env $ \inh _ ->
-            replaceMatches "\n" inh)
-      , (SpaceO_1, mkBench "replaceMatches word crlf" env $ \inh _ ->
-            replaceMatches "\r\n" inh)
-      , (SpaceO_1, mkBench "replaceMatches KR abcdefghi" env $ \inh _ ->
-            replaceMatches "abcdefghi" inh)
-      , (SpaceO_1, mkBench "dropSuffix single lf" env $ \inh _ ->
-            dropSuffix "\n" inh)
-      , (SpaceO_1, mkBench "dropSuffix word crlf" env $ \inh _ ->
-            dropSuffix "\r\n" inh)
-      , (SpaceO_1, mkBench "dropSuffix KR abcdefghi" env $ \inh _ ->
-            dropSuffix "abcdefghi" inh)
+      [ (SpaceO_1, mkBench "dropMatches_Single (lf)" env dropMatches_Single)
+      , (SpaceO_1, mkBench "dropMatches_Word (crlf)" env dropMatches_Word)
+      , (SpaceO_1, mkBench "dropMatches_KarpRabin (abcdefghi)" env
+            dropMatches_KarpRabin)
+      , (SpaceO_1, mkBench "replaceMatches_Single (lf)" env
+            replaceMatches_Single)
+      , (SpaceO_1, mkBench "replaceMatches_Word (crlf)" env
+            replaceMatches_Word)
+      , (SpaceO_1, mkBench "replaceMatches_KarpRabin (abcdefghi)" env
+            replaceMatches_KarpRabin)
+      , (SpaceO_1, mkBench "dropSuffix_Single (lf)" env dropSuffix_Single)
+      , (SpaceO_1, mkBench "dropSuffix_Word (crlf)" env dropSuffix_Word)
+      , (SpaceO_1, mkBench "dropSuffix_KarpRabin (abcdefghi)" env
+            dropSuffix_KarpRabin)
       ]
