@@ -171,9 +171,10 @@ common optimization-options
     if flag(fusion-plugin) && !arch(javascript) && !impl(ghc < 8.6)
       ghc-options:
          -fplugin Fusion.Plugin
-         -ddump-simpl
          -ddump-to-file
          -dsuppress-all
+         -fplugin-opt=Fusion.Plugin:dump-core-sizes
+         -fplugin-opt=Fusion.Plugin:dump-core-if-violated
 
     -- The fusion annotations of the benchmark actions follow the core that
     -- GHC 9.14 generates, so a violation fails the build only with that
@@ -210,6 +211,8 @@ common bench-depends
     , tasty-bench         >= 0.3   && < 0.6
     , tasty               >= 1.4.1 && < 1.6
     , streamly-core
+    -- The annotations of the benchmark actions need the types added in 0.1.1
+    , fusion-plugin-types >= 0.1.1 && < 0.2
 
   if !flag(use-streamly-core)
     build-depends:
@@ -219,7 +222,6 @@ common bench-depends
   if flag(fusion-plugin) && !arch(javascript) && !impl(ghc < 8.6)
     build-depends:
         fusion-plugin     >= 0.2   && < 0.3
-      , fusion-plugin-types >= 0.1 && < 0.2
   if flag(inspection)
     build-depends:
         template-haskell   >= 2.14 && < 2.25
