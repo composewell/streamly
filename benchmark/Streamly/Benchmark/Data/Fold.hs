@@ -885,13 +885,24 @@ toList n = withStream n $ Stream.fold FL.toList
 toListRev :: Int -> Int -> IO [Int]
 toListRev n = withStream n $ Stream.fold FL.toListRev
 
+-- The stream built by the fold is evaluated in the benchmarked function, so
+-- that the evaluation fuses with the stream. Otherwise nfIO evaluates it
+-- through its unknown step function, which allocates a Yield per element.
+{-# INLINE rnfStream #-}
+rnfStream :: NFData a => Stream Identity a -> ()
+rnfStream = runIdentity . Stream.fold (FL.foldl' (\_ x -> rnf x) ())
+
 {-# NOINLINE toStream #-}
-toStream :: Int -> Int -> IO (Stream Identity Int)
-toStream n = withStream n $ Stream.fold FL.toStream
+toStream :: Int -> Int -> IO ()
+toStream n = withStream n $ \s -> do
+    xs <- Stream.fold FL.toStream s
+    pure $! rnfStream xs
 
 {-# NOINLINE toStreamRev #-}
-toStreamRev :: Int -> Int -> IO (Stream Identity Int)
-toStreamRev n = withStream n $ Stream.fold FL.toStreamRev
+toStreamRev :: Int -> Int -> IO ()
+toStreamRev n = withStream n $ \s -> do
+    xs <- Stream.fold FL.toStreamRev s
+    pure $! rnfStream xs
 
 {-# NOINLINE nub #-}
 nub :: Int -> Int -> IO (Maybe Int)
@@ -966,10 +977,6 @@ moduleName = "Data.Fold"
 instance NFData (MutArray a) where
     {-# INLINE rnf #-}
     rnf _ = ()
-
-instance NFData a => NFData (Stream Identity a) where
-    {-# INLINE rnf #-}
-    rnf xs = runIdentity $ Stream.fold (FL.foldl' (\_ x -> rnf x) ()) xs
 
 -- See "Naming benchmarks" in docs/Developer/Benchmarks.md for the names of the
 -- benchmarks and of their actions.

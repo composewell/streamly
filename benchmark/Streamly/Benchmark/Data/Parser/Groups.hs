@@ -180,10 +180,11 @@ takeFramedByEsc_ value n =
 
     parser = PR.takeFramedByEsc_ isEsc isBegin isEnd Fold.drain
 
+-- The caller passes the list to match, so that the list is built only once
+-- and shared by all the runs, and its construction is not measured.
 {-# NOINLINE listEqBy #-}
-listEqBy :: Int -> Int -> IO (Either ParseError [Int])
-listEqBy value =
-    withStream value $ Stream.parse (PR.listEqBy (==) [1 .. value])
+listEqBy :: [Int] -> Int -> Int -> IO (Either ParseError [Int])
+listEqBy xs value = withStream value $ Stream.parse (PR.listEqBy (==) xs)
 
 {-# NOINLINE streamEqBy #-}
 streamEqBy :: Int -> Int -> IO (Either ParseError ())
@@ -374,7 +375,7 @@ benchmarks value =
 
     -- Match exact sequence
     -- O_n because of the list accumulation
-    , (HeapO_n, benchIO "listEqBy" $ listEqBy value)
+    , (HeapO_n, benchIO "listEqBy" $ listEqBy [1 .. value] value)
     , (SpaceO_1, benchIO "streamEqBy" $ streamEqBy value)
 
     -- sequence matching a predicate
