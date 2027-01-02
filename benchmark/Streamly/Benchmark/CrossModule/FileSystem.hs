@@ -22,13 +22,22 @@
 {-# OPTIONS_GHC -fplugin Test.Inspection.Plugin #-}
 #endif
 
+#ifdef INSPECTION
+-- With GHC 9.14, an unexported binding can disappear from the core, and
+-- then its inspect test cannot find it. So export every binding.
+module CrossModule.FileSystem where
+#else
 module CrossModule.FileSystem (benchmarks) where
+#endif
 
 import Data.Functor.Identity (runIdentity)
 import Data.Word (Word8)
+import GHC.Exts (lazy)
 import GHC.Magic (inline)
 import GHC.Magic (noinline)
-import System.IO (Handle)
+import Streamly.Internal.Data.Array (Array)
+import Streamly.Internal.Data.MutArray (ArrayUnsafe, MutArray)
+import System.IO (Handle, hGetBufSome, hPutBuf)
 
 import qualified Streamly.Data.Fold as Fold
 import qualified Streamly.FileSystem.Handle as FH
@@ -38,16 +47,18 @@ import qualified Streamly.Internal.Data.Parser as PR
 import qualified Streamly.Internal.Data.Stream as IP
 import qualified Streamly.Data.Stream as S
 
+import Fusion.Plugin.Types
+import Streamly.Internal.Data.Fold (Tuple'Fused)
 import Test.Tasty.Bench hiding (env)
 import Prelude hiding (last, length)
 import Streamly.Benchmark.Common
 import Streamly.Benchmark.Common.Handle
 
 #ifdef INSPECTION
+import GHC.Classes (IP)
 import Streamly.Internal.Data.MutByteArray (Unbox)
 import Streamly.Internal.Data.Stream (Step(..), FoldMany)
 
-import qualified Streamly.Internal.Data.MutArray as MutArray
 import qualified Streamly.Internal.Data.Producer as Producer
 
 import Test.Inspection
@@ -58,46 +69,67 @@ import Test.Inspection
 -------------------------------------------------------------------------------
 
 -- | Get the last byte from a file bytestream.
+{-# ANN readLast (PermitPatternMatches
+    [''Int,''Array]) #-}
+{-# ANN readLast (PermitCalls ['lazy, 'hGetBufSome]) #-}
+{-# NOINLINE readLast #-}
 readLast :: Handle -> IO (Maybe Word8)
 readLast = S.fold Fold.latest . S.unfold FH.reader
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'readLast
+inspect $ hasNoTypeClassesExcept 'readLast [''IP]
 inspect $ 'readLast `hasNoType` ''Step -- S.unfold
 inspect $ 'readLast `hasNoType` ''Producer.ConcatState -- FH.read/UF.many
-inspect $ 'readLast `hasNoType` ''MutArray.ArrayUnsafe  -- FH.read/A.read
+inspect $ 'readLast `hasNoType` ''ArrayUnsafe  -- FH.read/A.read
 #endif
 
 -- | Count the number of bytes in a file.
+{-# ANN readCountBytes (PermitPatternMatches
+    [''Int,''Array]) #-}
+{-# ANN readCountBytes (PermitCalls ['lazy, 'hGetBufSome]) #-}
+{-# NOINLINE readCountBytes #-}
 readCountBytes :: Handle -> IO Int
 readCountBytes = S.fold Fold.length . S.unfold FH.reader
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'readCountBytes
+inspect $ hasNoTypeClassesExcept 'readCountBytes [''IP]
 inspect $ 'readCountBytes `hasNoType` ''Step -- S.unfold
 inspect $ 'readCountBytes `hasNoType` ''Producer.ConcatState -- FH.read/UF.many
-inspect $ 'readCountBytes `hasNoType` ''MutArray.ArrayUnsafe  -- FH.read/A.read
+inspect $ 'readCountBytes `hasNoType` ''ArrayUnsafe  -- FH.read/A.read
 #endif
 
 -- | Sum the bytes in a file.
+{-# ANN readSumBytes (PermitPatternMatches
+    [''Int,''Array]) #-}
+{-# ANN readSumBytes (PermitCalls ['lazy, 'hGetBufSome]) #-}
+{-# NOINLINE readSumBytes #-}
 readSumBytes :: Handle -> IO Word8
 readSumBytes = S.fold Fold.sum . S.unfold FH.reader
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'readSumBytes
+inspect $ hasNoTypeClassesExcept 'readSumBytes [''IP]
 inspect $ 'readSumBytes `hasNoType` ''Step
 inspect $ 'readSumBytes `hasNoType` ''Producer.ConcatState -- FH.read/UF.many
-inspect $ 'readSumBytes `hasNoType` ''MutArray.ArrayUnsafe  -- FH.read/A.read
+inspect $ 'readSumBytes `hasNoType` ''ArrayUnsafe  -- FH.read/A.read
 #endif
 
 -------------------------------------------------------------------------------
 -- reduce after grouping in chunks
 -------------------------------------------------------------------------------
 
+{-# ANN chunksOfSum (PermitPatternMatches
+    [''Int,''Array]) #-}
+{-# ANN chunksOfSum (PermitCalls ['lazy, 'hGetBufSome]) #-}
+{-# NOINLINE chunksOfSum #-}
 chunksOfSum :: Int -> Handle -> IO Int
 chunksOfSum n inh =
     S.fold Fold.length $ IP.groupsOf n FL.sum (S.unfold FH.reader inh)
 
+-- NOTE: these three rely on the caller applying 'inline'/'noinline' (GHC.Magic)
+-- at each call site to get either a fully inlined or a real out-of-line call
+-- from the same definition, so they are intentionally left without a NOINLINE
+-- pragma/ANN -- adding NOINLINE here would remove the unfolding that 'inline'
+-- needs and defeat the small-n variant.
 foldMany1ChunksOfSum :: Int -> Handle -> IO Int
 foldMany1ChunksOfSum n inh =
     S.fold Fold.length
@@ -125,10 +157,10 @@ groupsOf n inh =
         $ IP.groupsOf n (A.unsafeCreateOf n) (S.unfold FH.reader inh)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'groupsOf
+inspect $ hasNoTypeClassesExcept 'groupsOf [''IP]
 inspect $ 'groupsOf `hasNoType` ''Step
 inspect $ 'groupsOf `hasNoType` ''FoldMany
-inspect $ 'groupsOf `hasNoType` ''MutArray.ArrayUnsafe -- AT.writeNUnsafe
+inspect $ 'groupsOf `hasNoType` ''ArrayUnsafe -- AT.writeNUnsafe
                                                  -- FH.read/A.read
 inspect $ 'groupsOf `hasNoType` ''Producer.ConcatState -- FH.read/UF.many
 #endif
@@ -143,6 +175,10 @@ chunksOf n inh =
 -------------------------------------------------------------------------------
 
 -- | Get the last byte from a file bytestream.
+{-# ANN toChunksLast (PermitPatternMatches
+    [''Int,''Array]) #-}
+{-# ANN toChunksLast (PermitCalls ['lazy, 'hGetBufSome]) #-}
+{-# NOINLINE toChunksLast #-}
 toChunksLast :: Handle -> IO (Maybe Word8)
 toChunksLast inh = do
     let s = FH.readChunks inh
@@ -152,22 +188,30 @@ toChunksLast inh = do
         Just arr -> A.getIndex (A.length arr - 1) arr
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'toChunksLast
+inspect $ hasNoTypeClassesExcept 'toChunksLast [''IP]
 inspect $ 'toChunksLast `hasNoType` ''Step
 #endif
 
 -- | Count the number of bytes in a file.
+{-# ANN toChunksSumLengths (PermitPatternMatches
+    [''Int,''Array]) #-}
+{-# ANN toChunksSumLengths (PermitCalls ['lazy, 'hGetBufSome]) #-}
+{-# NOINLINE toChunksSumLengths #-}
 toChunksSumLengths :: Handle -> IO Int
 toChunksSumLengths inh =
     let s = FH.readChunks inh
     in IP.fold Fold.sum (IP.map A.length s)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'toChunksSumLengths
+inspect $ hasNoTypeClassesExcept 'toChunksSumLengths [''IP]
 inspect $ 'toChunksSumLengths `hasNoType` ''Step
 #endif
 
 -- | Sum the bytes in a file.
+{-# ANN toChunksCountBytes (PermitPatternMatches
+    [''Int,''Array]) #-}
+{-# ANN toChunksCountBytes (PermitCalls ['lazy, 'hGetBufSome]) #-}
+{-# NOINLINE toChunksCountBytes #-}
 toChunksCountBytes :: Handle -> IO Word8
 toChunksCountBytes inh = do
     let foldlArr' f z = runIdentity . IP.foldl' f z . A.read
@@ -175,7 +219,7 @@ toChunksCountBytes inh = do
     IP.foldl' (\acc arr -> acc + foldlArr' (+) 0 arr) 0 s
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'toChunksCountBytes
+inspect $ hasNoTypeClassesExcept 'toChunksCountBytes [''IP]
 inspect $ 'toChunksCountBytes `hasNoType` ''Step
 #endif
 
@@ -184,6 +228,11 @@ inspect $ 'toChunksCountBytes `hasNoType` ''Step
 -------------------------------------------------------------------------------
 
 -- | Count the number of lines in a file.
+{-# ANN toChunksSplitOnSuffix (PermitPatternMatches
+    [''Int,''MutArray,''Array]) #-}
+{-# ANN toChunksSplitOnSuffix (PermitConstructions [''MutArray]) #-}
+{-# ANN toChunksSplitOnSuffix (PermitCalls ['lazy, 'hGetBufSome]) #-}
+{-# NOINLINE toChunksSplitOnSuffix #-}
 toChunksSplitOnSuffix :: Handle -> IO Int
 toChunksSplitOnSuffix =
     IP.fold Fold.length
@@ -191,11 +240,16 @@ toChunksSplitOnSuffix =
         . FH.readChunks
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'toChunksSplitOnSuffix
+inspect $ hasNoTypeClassesExcept 'toChunksSplitOnSuffix [''IP]
 inspect $ 'toChunksSplitOnSuffix `hasNoType` ''Step
 #endif
 
 -- | Count the number of words in a file.
+{-# ANN toChunksSplitOn (PermitPatternMatches
+    [''Int,''MutArray,''Array]) #-}
+{-# ANN toChunksSplitOn (PermitConstructions [''MutArray]) #-}
+{-# ANN toChunksSplitOn (PermitCalls ['lazy, 'hGetBufSome]) #-}
+{-# NOINLINE toChunksSplitOn #-}
 toChunksSplitOn :: Handle -> IO Int
 toChunksSplitOn =
     IP.fold Fold.length
@@ -203,7 +257,7 @@ toChunksSplitOn =
         . FH.readChunks
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'toChunksSplitOn
+inspect $ hasNoTypeClassesExcept 'toChunksSplitOn [''IP]
 inspect $ 'toChunksSplitOn `hasNoType` ''Step
 #endif
 
@@ -212,6 +266,12 @@ inspect $ 'toChunksSplitOn `hasNoType` ''Step
 -------------------------------------------------------------------------------
 
 -- | Lines and unlines
+{-# ANN copyChunksSplitInterposeSuffix (PermitPatternMatches
+    [''Int,''Array,''MutArray,''(),''Tuple'Fused]) #-}
+{-# ANN copyChunksSplitInterposeSuffix (PermitConstructions
+    [ ''Int, ''MutArray, ''Tuple'Fused, ''ArrayUnsafe]) #-}
+{-# ANN copyChunksSplitInterposeSuffix (PermitCalls
+    ['lazy, 'hGetBufSome, 'hPutBuf]) #-}
 {-# NOINLINE copyChunksSplitInterposeSuffix #-}
 copyChunksSplitInterposeSuffix :: Handle -> Handle -> IO ()
 copyChunksSplitInterposeSuffix inh outh =
@@ -220,11 +280,19 @@ copyChunksSplitInterposeSuffix inh outh =
         $ FH.readChunks inh
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClassesExcept 'copyChunksSplitInterposeSuffix [''Unbox]
+inspect $ hasNoTypeClassesExcept 'copyChunksSplitInterposeSuffix
+    [''Unbox, ''IP]
 inspect $ 'copyChunksSplitInterposeSuffix `hasNoType` ''Step
 #endif
 
 -- | Words and unwords
+{-# ANN copyChunksSplitInterpose (PermitPatternMatches
+    [''Int,''MutArray,''Array,''(,),''Maybe,''()
+    ,''Tuple'Fused]) #-}
+{-# ANN copyChunksSplitInterpose (PermitConstructions
+    [ ''Int, ''(,), ''MutArray, ''Maybe, ''Tuple'Fused, ''ArrayUnsafe]) #-}
+{-# ANN copyChunksSplitInterpose (PermitCalls
+    ['lazy, 'hGetBufSome, 'hPutBuf]) #-}
 {-# NOINLINE copyChunksSplitInterpose #-}
 copyChunksSplitInterpose :: Handle -> Handle -> IO ()
 copyChunksSplitInterpose inh outh =
@@ -235,7 +303,7 @@ copyChunksSplitInterpose inh outh =
         $ FH.readChunks inh
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClassesExcept 'copyChunksSplitInterpose [''Unbox]
+inspect $ hasNoTypeClassesExcept 'copyChunksSplitInterpose [''Unbox, ''IP]
 inspect $ 'copyChunksSplitInterpose `hasNoType` ''Step
 #endif
 

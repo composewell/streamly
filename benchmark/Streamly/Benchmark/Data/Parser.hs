@@ -21,7 +21,8 @@ module Main
   ) where
 
 import Prelude hiding
-    (any, all, take, sequence, sequence_, sequenceA, takeWhile, dropWhile, span)
+    ( any, all, take, sequence, sequence_, sequenceA, takeWhile, dropWhile
+    , span)
 
 import qualified Streamly.Internal.Data.Array as Array
 import qualified Streamly.Internal.Data.Fold as Fold
@@ -30,12 +31,12 @@ import qualified Streamly.Data.Stream as Stream
 import Test.Tasty.Bench hiding (env)
 import Streamly.Benchmark.Common
 import Streamly.Benchmark.Common.Handle
-import Streamly.Benchmark.Data.Parser.Alternative as Alternative
-import Streamly.Benchmark.Data.Parser.Applicative as Applicative
-import Streamly.Benchmark.Data.Parser.Monad as Monad
-import Streamly.Benchmark.Data.Parser.Sequence as Sequence
-import Streamly.Benchmark.Data.Parser.Interleave as Interleave
-import Streamly.Benchmark.Data.Parser.Groups as Groups
+import qualified Streamly.Benchmark.Data.Parser.Alternative as Alternative
+import qualified Streamly.Benchmark.Data.Parser.Applicative as Applicative
+import qualified Streamly.Benchmark.Data.Parser.Monad as Monad
+import qualified Streamly.Benchmark.Data.Parser.Sequence as Sequence
+import qualified Streamly.Benchmark.Data.Parser.Interleave as Interleave
+import qualified Streamly.Benchmark.Data.Parser.Groups as Groups
 
 moduleName :: String
 moduleName = "Data.Parser"
@@ -68,7 +69,9 @@ main = do
 
     where
 
-    alloc value = Stream.fold Fold.toList $ Array.chunksOf 100 $ streamUnfoldrM value 0
+    alloc value =
+        Stream.fold Fold.toList
+            $ Array.chunksOf 100 $ streamUnfoldrM value 0
 
     allBenchmarks env arrays value =
         let allBenches = benchmarkList value env arrays
@@ -91,10 +94,10 @@ main = do
     -- deintercalate value input
     -- deintercalate1 value input
     -- deintercalateAll value input
-    -- sepByWords input
-    -- sepByAllWords input
-    -- sepBy1 input
-    -- sepByWords1 input
-    takeFramedByEsc_ value (sourceEscapedFrames value 1)
+    -- sepBy_Words input
+    -- sepByAll_Words input
+    -- sepBy1_Satisfy input
+    -- sepBy1_Words input
+    takeFramedByEsc_ value 1
     return ()
 #endif

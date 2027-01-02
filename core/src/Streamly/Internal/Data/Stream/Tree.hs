@@ -53,6 +53,14 @@ module Streamly.Internal.Data.Stream.Tree
     , concatIterateBfs
     , concatIterateBfsRev
     , altBfsConcatIterate
+
+    -- * Internal
+    , ConcatStack
+    , InnerStack
+    , UnfoldStack
+    , EventsStack
+    , Frontier
+    , RefoldStack
     )
 where
 

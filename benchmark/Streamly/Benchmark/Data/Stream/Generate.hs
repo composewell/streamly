@@ -18,11 +18,18 @@
 {-# OPTIONS_GHC -fplugin Test.Inspection.Plugin #-}
 #endif
 
+#ifdef INSPECTION
+-- With GHC 9.14, an unexported binding can disappear from the core, and
+-- then its inspect test cannot find it. So export every binding.
+module Stream.Generate where
+#else
 module Stream.Generate (benchmarks) where
+#endif
 
 #ifdef INSPECTION
-import GHC.Types (SPEC(..))
+import GHC.Classes (IP)
 import Test.Inspection
+import GHC.Types (SPEC(..))
 import qualified Streamly.Internal.Data.Fold as Fold
 import qualified Streamly.Internal.Data.Producer as Producer
 #endif
@@ -34,34 +41,72 @@ import Streamly.Internal.Data.Time.Units (AbsTime)
 import qualified Streamly.Internal.Data.Stream as Stream
 
 import Test.Tasty.Bench
-import Stream.Common hiding (benchIO)
+import Stream.Common hiding (benchIO, repeat)
 import Stream.Type (benchIO, withDrain)
 import Streamly.Benchmark.Common
+import Fusion.Plugin.Types
 
 import Prelude hiding (repeat, replicate, iterate)
 
--- XXX should we use rnf to evaluate the result?
-{-# INLINE fromListM #-}
-fromListM :: Monad m => [m a] -> Stream m a
-fromListM = Stream.sequence . Stream.fromList
-
-{-# NOINLINE sourceFromListM #-}
-sourceFromListM :: Int -> IO ()
-sourceFromListM value = withDrain $ \n -> fromListM (fmap return [n..n+value])
+{-# ANN unfoldr CheckFusion #-}
+{-# NOINLINE unfoldr #-}
+unfoldr :: Int -> Int -> IO ()
+unfoldr value = withDrain (sourceUnfoldr value)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'sourceFromListM
-inspect $ 'sourceFromListM `hasNoType` ''Stream.Step
-inspect $ 'sourceFromListM `hasNoType` ''Fold.Step
-inspect $ 'sourceFromListM `hasNoType` ''SPEC
+inspect $ hasNoTypeClassesExcept 'unfoldr [''IP]
+inspect $ 'unfoldr `hasNoType` ''Stream.Step
+inspect $ 'unfoldr `hasNoType` ''Fold.Step
+inspect $ 'unfoldr `hasNoType` ''SPEC
 #endif
 
+{-# ANN unfoldrM CheckFusion #-}
+{-# NOINLINE unfoldrM #-}
+unfoldrM :: Int -> Int -> IO ()
+unfoldrM value = withDrain (sourceUnfoldrM value)
+
+#ifdef INSPECTION
+inspect $ hasNoTypeClassesExcept 'unfoldrM [''IP]
+inspect $ 'unfoldrM `hasNoType` ''Stream.Step
+inspect $ 'unfoldrM `hasNoType` ''Fold.Step
+inspect $ 'unfoldrM `hasNoType` ''SPEC
+#endif
+
+{-# ANN repeat CheckFusion #-}
+{-# NOINLINE repeat #-}
+repeat :: Int -> Int -> IO ()
+repeat value = withDrain (Stream.take value . Stream.repeat)
+
+#ifdef INSPECTION
+inspect $ hasNoTypeClassesExcept 'repeat [''IP]
+inspect $ 'repeat `hasNoType` ''Stream.Step
+inspect $ 'repeat `hasNoType` ''Fold.Step
+inspect $ 'repeat `hasNoType` ''SPEC
+#endif
+
+-- XXX should we use rnf to evaluate the result?
+{-# ANN fromListM (PermitPatternMatches [''[]]) #-}
+{-# ANN fromListM (PermitConstructions [''[],''Int]) #-}
+{-# NOINLINE fromListM #-}
+fromListM :: Int -> Int -> IO ()
+fromListM value =
+    withDrain
+        $ \n -> Stream.sequence (Stream.fromList (fmap return [n .. n + value]))
+
+#ifdef INSPECTION
+inspect $ hasNoTypeClassesExcept 'fromListM [''IP]
+inspect $ 'fromListM `hasNoType` ''Stream.Step
+inspect $ 'fromListM `hasNoType` ''Fold.Step
+inspect $ 'fromListM `hasNoType` ''SPEC
+#endif
+
+{-# ANN replicate CheckFusion #-}
 {-# NOINLINE replicate #-}
-replicate :: Int -> IO ()
+replicate :: Int -> Int -> IO ()
 replicate value = withDrain (Stream.replicate value)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'replicate
+inspect $ hasNoTypeClassesExcept 'replicate [''IP]
 inspect $ 'replicate `hasNoType` ''Stream.Step
 inspect $ 'replicate `hasNoType` ''Fold.Step
 inspect $ 'replicate `hasNoType` ''SPEC
@@ -71,197 +116,210 @@ inspect $ 'replicate `hasNoType` ''SPEC
 -- enumerate
 -------------------------------------------------------------------------------
 
-{-# NOINLINE sourceIntFromTo #-}
-sourceIntFromTo :: Int -> IO ()
-sourceIntFromTo value = withDrain $ \n -> Stream.enumerateFromTo n (n + value)
+{-# ANN enumerateFromTo_Int CheckFusion #-}
+{-# NOINLINE enumerateFromTo_Int #-}
+enumerateFromTo_Int :: Int -> Int -> IO ()
+enumerateFromTo_Int value =
+    withDrain $ \n -> Stream.enumerateFromTo n (n + value)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'sourceIntFromTo
-inspect $ 'sourceIntFromTo `hasNoType` ''Stream.Step
-inspect $ 'sourceIntFromTo `hasNoType` ''Fold.Step
-inspect $ 'sourceIntFromTo `hasNoType` ''SPEC
+inspect $ hasNoTypeClassesExcept 'enumerateFromTo_Int [''IP]
+inspect $ 'enumerateFromTo_Int `hasNoType` ''Stream.Step
+inspect $ 'enumerateFromTo_Int `hasNoType` ''Fold.Step
+inspect $ 'enumerateFromTo_Int `hasNoType` ''SPEC
 #endif
 
-{-# NOINLINE sourceIntFromThenTo #-}
-sourceIntFromThenTo :: Int -> IO ()
-sourceIntFromThenTo value = withDrain $ \n ->
+{-# ANN enumerateFromThenTo_Int CheckFusion #-}
+{-# NOINLINE enumerateFromThenTo_Int #-}
+enumerateFromThenTo_Int :: Int -> Int -> IO ()
+enumerateFromThenTo_Int value = withDrain $ \n ->
     Stream.enumerateFromThenTo n (n + 1) (n + value)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'sourceIntFromThenTo
-inspect $ 'sourceIntFromThenTo `hasNoType` ''Stream.Step
-inspect $ 'sourceIntFromThenTo `hasNoType` ''Producer.EnumState
-inspect $ 'sourceIntFromThenTo `hasNoType` ''Fold.Step
-inspect $ 'sourceIntFromThenTo `hasNoType` ''SPEC
+inspect $ hasNoTypeClassesExcept 'enumerateFromThenTo_Int [''IP]
+inspect $ 'enumerateFromThenTo_Int `hasNoType` ''Stream.Step
+inspect $ 'enumerateFromThenTo_Int `hasNoType` ''Producer.EnumState
+inspect $ 'enumerateFromThenTo_Int `hasNoType` ''Fold.Step
+inspect $ 'enumerateFromThenTo_Int `hasNoType` ''SPEC
 #endif
 
--- | The same stream as 'sourceIntFromThenTo', generated by a list.
-{-# NOINLINE sourceListFromThenTo #-}
-sourceListFromThenTo :: Int -> IO ()
-sourceListFromThenTo value = withDrain $ \n ->
+-- | The same stream as 'enumerateFromThenTo_Int', generated by a list.
+{-# ANN fromList_FromThenTo (PermitPatternMatches [''[]]) #-}
+{-# NOINLINE fromList_FromThenTo #-}
+fromList_FromThenTo :: Int -> Int -> IO ()
+fromList_FromThenTo value = withDrain $ \n ->
     Stream.fromList [n, n + 1 .. n + value]
 
-{-# NOINLINE sourceFracFromTo #-}
-sourceFracFromTo :: Int -> IO ()
-sourceFracFromTo value = withDrain $ \n ->
+{-# ANN enumerateFromTo_Double CheckFusion #-}
+{-# NOINLINE enumerateFromTo_Double #-}
+enumerateFromTo_Double :: Int -> Int -> IO ()
+enumerateFromTo_Double value = withDrain $ \n ->
     Stream.enumerateFromTo (fromIntegral n :: Double) (fromIntegral (n + value))
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'sourceFracFromTo
-inspect $ 'sourceFracFromTo `hasNoType` ''Stream.Step
-inspect $ 'sourceFracFromTo `hasNoType` ''Fold.Step
-inspect $ 'sourceFracFromTo `hasNoType` ''SPEC
+inspect $ hasNoTypeClassesExcept 'enumerateFromTo_Double [''IP]
+inspect $ 'enumerateFromTo_Double `hasNoType` ''Stream.Step
+inspect $ 'enumerateFromTo_Double `hasNoType` ''Fold.Step
+inspect $ 'enumerateFromTo_Double `hasNoType` ''SPEC
 #endif
 
-{-# NOINLINE sourceFracFromThenTo #-}
-sourceFracFromThenTo :: Int -> IO ()
-sourceFracFromThenTo value = withDrain $ \n ->
+{-# ANN enumerateFromThenTo_Double CheckFusion #-}
+{-# NOINLINE enumerateFromThenTo_Double #-}
+enumerateFromThenTo_Double :: Int -> Int -> IO ()
+enumerateFromThenTo_Double value = withDrain $ \n ->
     Stream.enumerateFromThenTo
-        (fromIntegral n) (fromIntegral n + 1.0001 :: Double) (fromIntegral (n + value))
+        (fromIntegral n) (fromIntegral n + 1.0001 :: Double)
+            (fromIntegral (n + value))
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'sourceFracFromThenTo
-inspect $ 'sourceFracFromThenTo `hasNoType` ''Stream.Step
-inspect $ 'sourceFracFromThenTo `hasNoType` ''Fold.Step
-inspect $ 'sourceFracFromThenTo `hasNoType` ''SPEC
+inspect $ hasNoTypeClassesExcept 'enumerateFromThenTo_Double [''IP]
+inspect $ 'enumerateFromThenTo_Double `hasNoType` ''Stream.Step
+inspect $ 'enumerateFromThenTo_Double `hasNoType` ''Fold.Step
+inspect $ 'enumerateFromThenTo_Double `hasNoType` ''SPEC
 #endif
 
-{-# NOINLINE sourceIntegerFromStep #-}
-sourceIntegerFromStep :: Int -> IO ()
-sourceIntegerFromStep value = withDrain $ \n ->
+-- The pattern matches of ''Integer are at the calls to integerAdd and
+-- integerSub. Their module GHC.Num.Integer does not exist before GHC 9.0.
+{-# ANN enumerateFromThen_Integer (PermitPatternMatches [''Integer]) #-}
+{-# ANN enumerateFromThen_Integer (PermitConstructions [''Integer]) #-}
+{-# NOINLINE enumerateFromThen_Integer #-}
+enumerateFromThen_Integer :: Int -> Int -> IO ()
+enumerateFromThen_Integer value = withDrain $ \n ->
     Stream.take value
-        $ Stream.enumerateFromThen (fromIntegral n :: Integer) (fromIntegral n + 1)
+        $ Stream.enumerateFromThen (fromIntegral n :: Integer)
+            (fromIntegral n + 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'sourceIntegerFromStep
-inspect $ 'sourceIntegerFromStep `hasNoType` ''Stream.Step
-inspect $ 'sourceIntegerFromStep `hasNoType` ''Fold.Step
-inspect $ 'sourceIntegerFromStep `hasNoType` ''SPEC
+inspect $ hasNoTypeClassesExcept 'enumerateFromThen_Integer [''IP]
+inspect $ 'enumerateFromThen_Integer `hasNoType` ''Stream.Step
+inspect $ 'enumerateFromThen_Integer `hasNoType` ''Fold.Step
+inspect $ 'enumerateFromThen_Integer `hasNoType` ''SPEC
 #endif
 
+{-# ANN enumerateFrom CheckFusion #-}
 {-# NOINLINE enumerateFrom #-}
-enumerateFrom :: Int -> IO ()
+enumerateFrom :: Int -> Int -> IO ()
 enumerateFrom count = withDrain (Stream.take count . Stream.enumerateFrom)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'enumerateFrom
+inspect $ hasNoTypeClassesExcept 'enumerateFrom [''IP]
 inspect $ 'enumerateFrom `hasNoType` ''Stream.Step
 inspect $ 'enumerateFrom `hasNoType` ''Fold.Step
 inspect $ 'enumerateFrom `hasNoType` ''SPEC
 #endif
 
-{-# NOINLINE enumerateFromTo #-}
-enumerateFromTo :: Int -> IO ()
-enumerateFromTo = sourceIntFromTo
-
--- 'enumerateFromTo' is an alias for 'sourceIntFromTo', already covered above.
-
-{-# NOINLINE enumerateFromThen #-}
-enumerateFromThen :: Int -> IO ()
-enumerateFromThen count = withDrain $ \n ->
+{-# ANN enumerateFromThen_Int CheckFusion #-}
+{-# NOINLINE enumerateFromThen_Int #-}
+enumerateFromThen_Int :: Int -> Int -> IO ()
+enumerateFromThen_Int count = withDrain $ \n ->
     Stream.take count $ Stream.enumerateFromThen n (n + 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'enumerateFromThen
-inspect $ 'enumerateFromThen `hasNoType` ''Stream.Step
-inspect $ 'enumerateFromThen `hasNoType` ''Fold.Step
-inspect $ 'enumerateFromThen `hasNoType` ''SPEC
+inspect $ hasNoTypeClassesExcept 'enumerateFromThen_Int [''IP]
+inspect $ 'enumerateFromThen_Int `hasNoType` ''Stream.Step
+inspect $ 'enumerateFromThen_Int `hasNoType` ''Fold.Step
+inspect $ 'enumerateFromThen_Int `hasNoType` ''SPEC
 #endif
 
-{-# NOINLINE enumerateFromThenTo #-}
-enumerateFromThenTo :: Int -> IO ()
-enumerateFromThenTo = sourceIntFromThenTo
-
--- 'enumerateFromThenTo' is an alias for 'sourceIntFromThenTo', already covered above.
-
 -- n ~ 1
+{-# ANN enumerate CheckFusion #-}
 {-# NOINLINE enumerate #-}
-enumerate :: Int -> IO ()
+enumerate :: Int -> Int -> IO ()
 enumerate count = withDrain $ \n ->
     Stream.take (count + n) Stream.enumerate :: Stream IO Int
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'enumerate
+inspect $ hasNoTypeClassesExcept 'enumerate [''IP]
 inspect $ 'enumerate `hasNoType` ''Stream.Step
 inspect $ 'enumerate `hasNoType` ''Fold.Step
 inspect $ 'enumerate `hasNoType` ''SPEC
 #endif
 
 -- n ~ 1
+{-# ANN enumerateTo CheckFusion #-}
 {-# NOINLINE enumerateTo #-}
-enumerateTo :: Int -> IO ()
+enumerateTo :: Int -> Int -> IO ()
 enumerateTo count = withDrain $ \n -> Stream.enumerateTo (minBound + count + n)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'enumerateTo
+inspect $ hasNoTypeClassesExcept 'enumerateTo [''IP]
 inspect $ 'enumerateTo `hasNoType` ''Stream.Step
 inspect $ 'enumerateTo `hasNoType` ''Fold.Step
 inspect $ 'enumerateTo `hasNoType` ''SPEC
 #endif
 
+{-# ANN iterate (PermitPatternMatches [''Int]) #-}
+{-# ANN iterate (PermitConstructions [''Int]) #-}
 {-# NOINLINE iterate #-}
-iterate :: Int -> IO ()
+iterate :: Int -> Int -> IO ()
 iterate count = withDrain (Stream.take count . Stream.iterate (+1))
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'iterate
+inspect $ hasNoTypeClassesExcept 'iterate [''IP]
 inspect $ 'iterate `hasNoType` ''Stream.Step
 inspect $ 'iterate `hasNoType` ''Fold.Step
 inspect $ 'iterate `hasNoType` ''SPEC
 #endif
 
+{-# ANN iterateM (PermitPatternMatches [''Int]) #-}
+{-# ANN iterateM (PermitConstructions [''Int]) #-}
 {-# NOINLINE iterateM #-}
-iterateM :: Int -> IO ()
+iterateM :: Int -> Int -> IO ()
 iterateM count =
     withDrain (Stream.take count . Stream.iterateM (return . (+1)) . return)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'iterateM
+inspect $ hasNoTypeClassesExcept 'iterateM [''IP]
 inspect $ 'iterateM `hasNoType` ''Stream.Step
 inspect $ 'iterateM `hasNoType` ''Fold.Step
 inspect $ 'iterateM `hasNoType` ''SPEC
 #endif
 
+{-# ANN repeatM CheckFusion #-}
 {-# NOINLINE repeatM #-}
-repeatM :: Int -> IO ()
+repeatM :: Int -> Int -> IO ()
 repeatM count = withDrain (Stream.take count . Stream.repeatM . return)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'repeatM
+inspect $ hasNoTypeClassesExcept 'repeatM [''IP]
 inspect $ 'repeatM `hasNoType` ''Stream.Step
 inspect $ 'repeatM `hasNoType` ''Fold.Step
 inspect $ 'repeatM `hasNoType` ''SPEC
 #endif
 
+{-# ANN replicateM CheckFusion #-}
 {-# NOINLINE replicateM #-}
-replicateM :: Int -> IO ()
+replicateM :: Int -> Int -> IO ()
 replicateM count = withDrain (Stream.replicateM count . return)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'replicateM
+inspect $ hasNoTypeClassesExcept 'replicateM [''IP]
 inspect $ 'replicateM `hasNoType` ''Stream.Step
 inspect $ 'replicateM `hasNoType` ''Fold.Step
 inspect $ 'replicateM `hasNoType` ''SPEC
 #endif
 
+{-# ANN fromIndices CheckFusion #-}
 {-# NOINLINE fromIndices #-}
-fromIndices :: Int -> IO ()
-fromIndices value = withDrain $ \n -> Stream.take value $ Stream.fromIndices (+ n)
+fromIndices :: Int -> Int -> IO ()
+fromIndices value =
+    withDrain $ \n -> Stream.take value $ Stream.fromIndices (+ n)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'fromIndices
+inspect $ hasNoTypeClassesExcept 'fromIndices [''IP]
 inspect $ 'fromIndices `hasNoType` ''Stream.Step
 inspect $ 'fromIndices `hasNoType` ''Fold.Step
 inspect $ 'fromIndices `hasNoType` ''SPEC
 #endif
 
+{-# ANN fromIndicesM CheckFusion #-}
 {-# NOINLINE fromIndicesM #-}
-fromIndicesM :: Int -> IO ()
+fromIndicesM :: Int -> Int -> IO ()
 fromIndicesM value = withDrain $ \n ->
     Stream.take value $ Stream.fromIndicesM (return <$> (+ n))
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'fromIndicesM
+inspect $ hasNoTypeClassesExcept 'fromIndicesM [''IP]
 inspect $ 'fromIndicesM `hasNoType` ''Stream.Step
 inspect $ 'fromIndicesM `hasNoType` ''Fold.Step
 inspect $ 'fromIndicesM `hasNoType` ''SPEC
@@ -275,26 +333,29 @@ _absTimes value _ = Stream.take value Stream.absTimes
 -- Main
 -------------------------------------------------------------------------------
 
+-- See "Naming benchmarks" in docs/Developer/Benchmarks.md.
 benchmarks :: Int -> [(SpaceComplexity, Benchmark)]
 benchmarks size =
-    -- 'sourceUnfoldr', 'sourceUnfoldrM', and 'repeat' are from Stream.Common.
-      [ (SpaceO_1, benchIO "unfoldr" $ withDrain (sourceUnfoldr size))
-      , (SpaceO_1, benchIO "unfoldrM" $ withDrain (sourceUnfoldrM size))
-      , (SpaceO_1, benchIO "repeat" $ withDrain (repeat size))
+      [ (SpaceO_1, benchIO "unfoldr" $ unfoldr size)
+      , (SpaceO_1, benchIO "unfoldrM" $ unfoldrM size)
+      , (SpaceO_1, benchIO "repeat" $ repeat size)
       , (SpaceO_1, benchIO "replicate" $ replicate size)
       , (SpaceO_1, benchIO "iterate" $ iterate size)
       , (SpaceO_1, benchIO "iterateM" $ iterateM size)
-      , (SpaceO_1, benchIO "intFromTo" $ sourceIntFromTo size)
-      , (SpaceO_1, benchIO "intFromThenTo" $ sourceIntFromThenTo size)
-      , (SpaceO_1, benchIO "listFromThenTo" $ sourceListFromThenTo size)
-      , (SpaceO_1, benchIO "integerFromStep" $ sourceIntegerFromStep size)
-      , (SpaceO_1, benchIO "fracFromThenTo" $ sourceFracFromThenTo size)
-      , (SpaceO_1, benchIO "fracFromTo" $ sourceFracFromTo size)
-      , (SpaceO_1, benchIO "fromListM" $ sourceFromListM size)
+      , (SpaceO_1, benchIO "fromListM" $ fromListM size)
       , (SpaceO_1, benchIO "enumerateFrom" $ enumerateFrom size)
-      , (SpaceO_1, benchIO "enumerateFromTo" $ enumerateFromTo size)
-      , (SpaceO_1, benchIO "enumerateFromThen" $ enumerateFromThen size)
-      , (SpaceO_1, benchIO "enumerateFromThenTo" $ enumerateFromThenTo size)
+      , (SpaceO_1, benchIO "enumerateFromTo_Int" $ enumerateFromTo_Int size)
+      , (SpaceO_1, benchIO "enumerateFromTo_Double" $
+            enumerateFromTo_Double size)
+      , (SpaceO_1, benchIO "enumerateFromThen_Int" $ enumerateFromThen_Int size)
+      , (SpaceO_1, benchIO "enumerateFromThen_Integer" $
+            enumerateFromThen_Integer size)
+      , (SpaceO_1, benchIO "enumerateFromThenTo_Int" $
+            enumerateFromThenTo_Int size)
+      , (SpaceO_1, benchIO "fromList_FromThenTo" $ fromList_FromThenTo size)
+      , ( SpaceO_1
+        , benchIO "enumerateFromThenTo_Double" $ enumerateFromThenTo_Double size
+        )
       , (SpaceO_1, benchIO "enumerate" $ enumerate size)
       , (SpaceO_1, benchIO "enumerateTo" $ enumerateTo size)
       , (SpaceO_1, benchIO "repeatM" $ repeatM size)

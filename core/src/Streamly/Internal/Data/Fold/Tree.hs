@@ -16,6 +16,10 @@ module Streamly.Internal.Data.Fold.Tree
       TreeEvent (..)
     , refoldTreeEvents
     , foldTreeEvents
+
+    -- * Internal
+    , Frames
+    , Top
     )
 where
 

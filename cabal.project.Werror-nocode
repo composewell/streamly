@@ -23,3 +23,13 @@ package streamly-benchmarks
 package streamly-tests
   flags: -opt
   ghc-options: -Werror -fno-code
+
+source-repository-package
+  type: git
+  location: https://github.com/composewell/fusion-plugin.git
+  tag: 752413906d41849885ee27605fa24f416a622b76
+
+source-repository-package
+  type: git
+  location: https://github.com/composewell/fusion-plugin-types.git
+  tag: 0fa1265d41a6e9b02990eab016378f2ed307fb53

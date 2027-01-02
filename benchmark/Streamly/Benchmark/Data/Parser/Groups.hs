@@ -24,15 +24,21 @@
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# OPTIONS_GHC -Wno-orphans #-}
 
+#ifdef INSPECTION
+-- With GHC 9.14, an unexported binding can disappear from the core, and
+-- then its inspect test cannot find it. So export every binding.
+module Streamly.Benchmark.Data.Parser.Groups where
+#else
 module Streamly.Benchmark.Data.Parser.Groups
   (
     benchmarks
   ) where
+#endif
 
 import Control.DeepSeq (NFData(..))
 import Data.Functor (($>))
 import Streamly.Internal.Data.Parser (ParseError(..))
-import Streamly.Internal.Data.Stream (Stream)
+import Streamly.Internal.Data.Stream (AppendState, EnumToState, Step, Stream)
 import System.Random (randomRIO)
 import Test.Tasty.Bench (Benchmark, bench, nfIO)
 
@@ -41,10 +47,12 @@ import qualified Streamly.Internal.Data.Parser as PR
 import qualified Streamly.Internal.Data.Stream as Stream
 
 import Streamly.Benchmark.Common
+import Fusion.Plugin.Types
 import Prelude hiding (takeWhile, dropWhile, span)
 
 #ifdef INSPECTION
 import GHC.Types (SPEC(..))
+import Streamly.Internal.Data.Parser (GroupByState)
 import Test.Inspection
 
 import qualified Streamly.Internal.Data.Fold as FL
@@ -52,12 +60,12 @@ import qualified Streamly.Internal.Data.Stream as S
 #endif
 
 {-# INLINE benchIO #-}
-benchIO :: NFData b => String -> IO b -> Benchmark
-benchIO name = bench name . nfIO
+benchIO :: NFData b => String -> (Int -> IO b) -> Benchmark
+benchIO name f = bench name $ nfIO $ randomRIO (1, 1 :: Int) >>= f
 
 {-# INLINE withStream #-}
-withStream :: Int -> (Stream IO Int -> IO b) -> IO b
-withStream value f = randomRIO (1,1) >>= f . streamUnfoldrM value
+withStream :: Int -> (Stream IO Int -> IO b) -> Int -> IO b
+withStream value f = f . streamUnfoldrM value
 
 -------------------------------------------------------------------------------
 -- Utilities
@@ -97,9 +105,11 @@ sourceEscapedFrames value = Stream.unfoldrM step
 -- Parsers
 -------------------------------------------------------------------------------
 
-{-# INLINE takeBetween #-}
-takeBetween :: Int -> IO (Either ParseError ())
-takeBetween value = withStream value $ Stream.parse (PR.takeBetween 0 value Fold.drain)
+{-# ANN takeBetween (PermitPatternMatches [''[]]) #-}
+{-# NOINLINE takeBetween #-}
+takeBetween :: Int -> Int -> IO (Either ParseError ())
+takeBetween value =
+    withStream value $ Stream.parse (PR.takeBetween 0 value Fold.drain)
 
 #ifdef INSPECTION
 inspect $ 'takeBetween `hasNoType` ''S.Step
@@ -110,8 +120,9 @@ inspect $ 'takeBetween `hasNoType` ''SPEC
 -- inspect $ 'takeBetween `hasNoType` ''PR.Tuple'Fused
 #endif
 
-{-# INLINE takeEQ #-}
-takeEQ :: Int -> IO (Either ParseError ())
+{-# ANN takeEQ (PermitPatternMatches [''[]]) #-}
+{-# NOINLINE takeEQ #-}
+takeEQ :: Int -> Int -> IO (Either ParseError ())
 takeEQ value = withStream value $ Stream.parse (PR.takeEQ value Fold.drain)
 
 #ifdef INSPECTION
@@ -123,8 +134,11 @@ inspect $ 'takeEQ `hasNoType` ''SPEC
 inspect $ 'takeEQ `hasNoType` ''PR.Tuple'Fused
 #endif
 
-{-# INLINE takeGE #-}
-takeGE :: Int -> IO (Either ParseError ())
+{-# ANN takeGE (PermitPatternMatches [''[], ''()]) #-}
+{-# ANN takeGE (PermitConstructions
+    [''Step, ''Stream, ''Either, ''[], ''Int]) #-}
+{-# NOINLINE takeGE #-}
+takeGE :: Int -> Int -> IO (Either ParseError ())
 takeGE value = withStream value $ Stream.parse (PR.takeGE value Fold.drain)
 
 #ifdef INSPECTION
@@ -136,8 +150,9 @@ inspect $ 'takeGE `hasNoType` ''SPEC
 inspect $ 'takeGE `hasNoType` ''PR.TakeGEState
 #endif
 
-{-# INLINE dropWhile #-}
-dropWhile :: Int -> IO (Either ParseError ())
+{-# ANN dropWhile CheckFusion #-}
+{-# NOINLINE dropWhile #-}
+dropWhile :: Int -> Int -> IO (Either ParseError ())
 dropWhile value = withStream value $ Stream.parse (PR.dropWhile (<= value))
 
 #ifdef INSPECTION
@@ -148,12 +163,15 @@ inspect $ 'dropWhile `hasNoType` ''FL.Step
 inspect $ 'dropWhile `hasNoType` ''SPEC
 #endif
 
-{-# INLINE takeBeginBy #-}
-takeBeginBy :: Int -> IO (Either ParseError ())
-takeBeginBy value = do
-    n <- randomRIO (1, 1)
-    let stream = value `Stream.cons` streamUnfoldrM value n
+{-# ANN takeBeginBy CheckFusion #-}
+{-# NOINLINE takeBeginBy #-}
+takeBeginBy :: Int -> Int -> IO (Either ParseError ())
+takeBeginBy value n =
     Stream.parse (PR.takeBeginBy (== value) Fold.drain) stream
+
+    where
+
+    stream = value `Stream.cons` streamUnfoldrM value n
 
 #ifdef INSPECTION
 inspect $ 'takeBeginBy `hasNoType` ''S.Step
@@ -163,10 +181,13 @@ inspect $ 'takeBeginBy `hasNoType` ''FL.Step
 inspect $ 'takeBeginBy `hasNoType` ''SPEC
 #endif
 
-{-# INLINE takeFramedByEsc_ #-}
-takeFramedByEsc_ :: Int -> IO (Either ParseError ())
-takeFramedByEsc_ value = do
-    n <- randomRIO (1, 1)
+{-# ANN takeFramedByEsc_ (PermitPatternMatches
+    [''Maybe, ''(,), ''Char, ''Int]) #-}
+{-# ANN takeFramedByEsc_ (PermitConstructions
+    [''Maybe, ''(,), ''Int]) #-}
+{-# NOINLINE takeFramedByEsc_ #-}
+takeFramedByEsc_ :: Int -> Int -> IO (Either ParseError ())
+takeFramedByEsc_ value n =
     Stream.parse parser (sourceEscapedFrames value n)
 
     where
@@ -177,18 +198,30 @@ takeFramedByEsc_ value = do
 
     parser = PR.takeFramedByEsc_ isEsc isBegin isEnd Fold.drain
 
-{-# INLINE listEqBy #-}
-listEqBy :: Int -> IO (Either ParseError [Int])
-listEqBy value = withStream value $ Stream.parse (PR.listEqBy (==) [1 .. value])
+-- The caller passes the list to match, so that the list is built only once
+-- and shared by all the runs, and its construction is not measured.
+{-# ANN listEqBy (PermitPatternMatches [''[], ''Int]) #-}
+{-# NOINLINE listEqBy #-}
+listEqBy :: [Int] -> Int -> Int -> IO (Either ParseError [Int])
+listEqBy xs value = withStream value $ Stream.parse (PR.listEqBy (==) xs)
 
-{-# INLINE streamEqBy #-}
-streamEqBy :: Int -> IO (Either ParseError ())
+{-# ANN streamEqBy (PermitPatternMatches
+    [''[], ''Int, ''AppendState, ''EnumToState]) #-}
+{-# ANN streamEqBy (PermitConstructions
+    [''Either, ''[], ''Step, ''Int, ''AppendState, ''Stream
+    ,''EnumToState]) #-}
+{-# NOINLINE streamEqBy #-}
+streamEqBy :: Int -> Int -> IO (Either ParseError ())
 streamEqBy value =
-    withStream value $ Stream.parse (PR.streamEqBy (==) (Stream.enumerateFromTo 1 value))
+    withStream value
+        $ Stream.parse
+            (PR.streamEqBy (==) (Stream.enumerateFromTo 1 value))
 
-{-# INLINE takeWhile #-}
-takeWhile :: Int -> IO (Either ParseError ())
-takeWhile value = withStream value $ Stream.parse (PR.takeWhile (<= value) Fold.drain)
+{-# ANN takeWhile CheckFusion #-}
+{-# NOINLINE takeWhile #-}
+takeWhile :: Int -> Int -> IO (Either ParseError ())
+takeWhile value =
+    withStream value $ Stream.parse (PR.takeWhile (<= value) Fold.drain)
 
 #ifdef INSPECTION
 inspect $ 'takeWhile `hasNoType` ''S.Step
@@ -198,11 +231,14 @@ inspect $ 'takeWhile `hasNoType` ''FL.Step
 inspect $ 'takeWhile `hasNoType` ''SPEC
 #endif
 
-{-# INLINE takeWhileP #-}
-takeWhileP :: Int -> IO (Either ParseError ())
+{-# ANN takeWhileP CheckFusion #-}
+{-# NOINLINE takeWhileP #-}
+takeWhileP :: Int -> Int -> IO (Either ParseError ())
 takeWhileP value =
     withStream value $
-        Stream.parse (PR.takeWhileP (<= value) (PR.takeWhile (<= value - 1) Fold.drain))
+        Stream.parse
+            (PR.takeWhileP (<= value)
+                (PR.takeWhile (<= value - 1) Fold.drain))
 
 #ifdef INSPECTION
 -- inspect $ 'takeWhileP `hasNoType` ''S.Step
@@ -212,12 +248,16 @@ inspect $ 'takeWhileP `hasNoType` ''FL.Step
 inspect $ 'takeWhileP `hasNoType` ''SPEC
 #endif
 
-{-# INLINE takeP #-}
-takeP :: Int -> IO (Either ParseError ())
-takeP value = withStream value $ Stream.parse (PR.takeP value (PR.fromFold Fold.drain))
+{-# ANN takeP CheckFusion #-}
+{-# NOINLINE takeP #-}
+takeP :: Int -> Int -> IO (Either ParseError ())
+takeP value =
+    withStream value
+        $ Stream.parse (PR.takeP value (PR.fromFold Fold.drain))
 
-{-# INLINE groupBy #-}
-groupBy :: Int -> IO (Either ParseError ())
+{-# ANN groupBy CheckFusion #-}
+{-# NOINLINE groupBy #-}
+groupBy :: Int -> Int -> IO (Either ParseError ())
 groupBy value = withStream value $ Stream.parse (PR.groupBy (<=) Fold.drain)
 
 #ifdef INSPECTION
@@ -226,12 +266,14 @@ inspect $ 'groupBy `hasNoType` ''PR.Step
 inspect $ 'groupBy `hasNoType` ''PR.Initial
 inspect $ 'groupBy `hasNoType` ''FL.Step
 inspect $ 'groupBy `hasNoType` ''SPEC
-inspect $ 'groupBy `hasNoType` ''PR.GroupByState
+inspect $ 'groupBy `hasNoType` ''GroupByState
 #endif
 
-{-# INLINE groupByRolling #-}
-groupByRolling :: Int -> IO (Either ParseError ())
-groupByRolling value = withStream value $ Stream.parse (PR.groupByRolling (<=) Fold.drain)
+{-# ANN groupByRolling CheckFusion #-}
+{-# NOINLINE groupByRolling #-}
+groupByRolling :: Int -> Int -> IO (Either ParseError ())
+groupByRolling value =
+    withStream value $ Stream.parse (PR.groupByRolling (<=) Fold.drain)
 
 #ifdef INSPECTION
 inspect $ 'groupByRolling `hasNoType` ''S.Step
@@ -239,12 +281,14 @@ inspect $ 'groupByRolling `hasNoType` ''PR.Step
 inspect $ 'groupByRolling `hasNoType` ''PR.Initial
 inspect $ 'groupByRolling `hasNoType` ''FL.Step
 inspect $ 'groupByRolling `hasNoType` ''SPEC
-inspect $ 'groupByRolling `hasNoType` ''PR.GroupByState
+inspect $ 'groupByRolling `hasNoType` ''GroupByState
 #endif
 
-{-# INLINE wordBy #-}
-wordBy :: Int -> IO (Either ParseError ())
-wordBy value = withStream value $ Stream.parse (PR.wordBy (>= value) Fold.drain)
+{-# ANN wordBy CheckFusion #-}
+{-# NOINLINE wordBy #-}
+wordBy :: Int -> Int -> IO (Either ParseError ())
+wordBy value =
+    withStream value $ Stream.parse (PR.wordBy (>= value) Fold.drain)
 
 #ifdef INSPECTION
 inspect $ 'wordBy `hasNoType` ''S.Step
@@ -254,10 +298,13 @@ inspect $ 'wordBy `hasNoType` ''FL.Step
 inspect $ 'wordBy `hasNoType` ''SPEC
 #endif
 
-{-# INLINE takeEndBy_ #-}
-takeEndBy_ :: Int -> IO (Either ParseError ())
+{-# ANN takeEndBy_ CheckFusion #-}
+{-# NOINLINE takeEndBy_ #-}
+takeEndBy_ :: Int -> Int -> IO (Either ParseError ())
 takeEndBy_ value =
-    withStream value $ Stream.parse (PR.takeEndBy_ (>= value) (PR.fromFold Fold.drain))
+    withStream value
+        $ Stream.parse
+            (PR.takeEndBy_ (>= value) (PR.fromFold Fold.drain))
 
 #ifdef INSPECTION
 inspect $ 'takeEndBy_ `hasNoType` ''S.Step
@@ -271,10 +318,16 @@ inspect $ 'takeEndBy_ `hasNoType` ''SPEC
 -- Spanning
 -------------------------------------------------------------------------------
 
-{-# INLINE span #-}
-span :: Int -> IO (Either ParseError ((), ()))
+{-# ANN span (PermitPatternMatches
+    [''(,)]) #-}
+{-# ANN span (PermitConstructions
+    [''(,)]) #-}
+{-# NOINLINE span #-}
+span :: Int -> Int -> IO (Either ParseError ((), ()))
 span value =
-    withStream value $ Stream.parse (PR.span (<= (value `div` 2)) Fold.drain Fold.drain)
+    withStream value
+        $ Stream.parse
+            (PR.span (<= (value `div` 2)) Fold.drain Fold.drain)
 
 #ifdef INSPECTION
 inspect $ 'span `hasNoType` ''S.Step
@@ -282,14 +335,20 @@ inspect $ 'span `hasNoType` ''PR.Step
 inspect $ 'span `hasNoType` ''PR.Initial
 inspect $ 'span `hasNoType` ''FL.Step
 -- inspect $ 'span `hasNoType` ''SPEC
--- inspect $ 'span `hasNoType` ''PR.SeqParseState
+-- inspect $ 'span `hasNoType` ''SeqParseState
 #endif
 
-{-# INLINE spanBy #-}
-spanBy :: Int -> IO (Either ParseError ((), ()))
+{-# ANN spanBy (PermitPatternMatches
+    [''(,)]) #-}
+{-# ANN spanBy (PermitConstructions
+    [''(,)]) #-}
+{-# NOINLINE spanBy #-}
+spanBy :: Int -> Int -> IO (Either ParseError ((), ()))
 spanBy value =
     withStream value $
-        Stream.parse (PR.spanBy (\_ i -> i <= (value `div` 2)) Fold.drain Fold.drain)
+        Stream.parse
+            (PR.spanBy
+                (\_ i -> i <= (value `div` 2)) Fold.drain Fold.drain)
 
 #ifdef INSPECTION
 inspect $ 'spanBy `hasNoType` ''S.Step
@@ -297,15 +356,21 @@ inspect $ 'spanBy `hasNoType` ''PR.Step
 inspect $ 'spanBy `hasNoType` ''PR.Initial
 inspect $ 'spanBy `hasNoType` ''FL.Step
 -- inspect $ 'spanBy `hasNoType` ''SPEC
--- inspect $ 'spanBy `hasNoType` ''PR.SeqParseState
--- inspect $ 'spanBy `hasNoType` ''PR.GroupByState
+-- inspect $ 'spanBy `hasNoType` ''SeqParseState
+-- inspect $ 'spanBy `hasNoType` ''GroupByState
 #endif
 
-{-# INLINE spanByRolling #-}
-spanByRolling :: Int -> IO (Either ParseError ((), ()))
+{-# ANN spanByRolling (PermitPatternMatches
+    [''(,)]) #-}
+{-# ANN spanByRolling (PermitConstructions
+    [''(,)]) #-}
+{-# NOINLINE spanByRolling #-}
+spanByRolling :: Int -> Int -> IO (Either ParseError ((), ()))
 spanByRolling value =
     withStream value $
-        Stream.parse (PR.spanByRolling (\_ i -> i <= value `div` 2) Fold.drain Fold.drain)
+        Stream.parse
+            (PR.spanByRolling
+                (\_ i -> i <= value `div` 2) Fold.drain Fold.drain)
 
 #ifdef INSPECTION
 inspect $ 'spanByRolling `hasNoType` ''S.Step
@@ -313,16 +378,17 @@ inspect $ 'spanByRolling `hasNoType` ''PR.Step
 inspect $ 'spanByRolling `hasNoType` ''PR.Initial
 inspect $ 'spanByRolling `hasNoType` ''FL.Step
 -- inspect $ 'spanByRolling `hasNoType` ''SPEC
--- inspect $ 'spanByRolling `hasNoType` ''PR.SeqParseState
--- inspect $ 'spanByRolling `hasNoType` ''PR.GroupByState
+-- inspect $ 'spanByRolling `hasNoType` ''SeqParseState
+-- inspect $ 'spanByRolling `hasNoType` ''GroupByState
 #endif
 
 -------------------------------------------------------------------------------
 --
 -------------------------------------------------------------------------------
 
-{-# INLINE lookAhead #-}
-lookAhead :: Int -> IO (Either ParseError ())
+{-# ANN lookAhead (PermitPatternMatches [''[]]) #-}
+{-# NOINLINE lookAhead #-}
+lookAhead :: Int -> Int -> IO (Either ParseError ())
 lookAhead value =
     withStream value $
         Stream.parse (PR.lookAhead (PR.takeWhile (<= value) Fold.drain) $> ())
@@ -335,6 +401,8 @@ instance NFData ParseError where
     {-# INLINE rnf #-}
     rnf (ParseError x) = rnf x
 
+-- See "Naming benchmarks" in docs/Developer/Benchmarks.md for the names of the
+-- benchmarks and of their actions.
 benchmarks :: Int -> [(SpaceComplexity, Benchmark)]
 benchmarks value =
     [
@@ -351,7 +419,7 @@ benchmarks value =
 
     -- Match exact sequence
     -- O_n because of the list accumulation
-    , (HeapO_n, benchIO "listEqBy" $ listEqBy value)
+    , (HeapO_n, benchIO "listEqBy" $ listEqBy [1 .. value] value)
     , (SpaceO_1, benchIO "streamEqBy" $ streamEqBy value)
 
     -- sequence matching a predicate

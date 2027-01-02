@@ -8,6 +8,7 @@
 -- Stream.fairUnfoldEach, Stream.unfoldSched and Stream.fairUnfoldSched.
 module Stream.Nesting.LogicUnfold.Each (benchmarks) where
 
+import Streamly.Internal.Data.Producer (InterleaveState(..), EnumToState(..))
 import Streamly.Data.Stream (Stream)
 import Streamly.Data.Unfold (Unfold)
 
@@ -15,10 +16,11 @@ import qualified Streamly.Internal.Data.Unfold as Unfold
 import qualified Streamly.Internal.Data.Stream as Stream
 
 import Test.Tasty.Bench
-import Stream.Type (benchIO, withRandomIntIO)
+import Stream.Type (benchIO)
 import Streamly.Benchmark.Common
 import qualified Stream.Type as Type
 import Stream.Nesting.LogicUnfold.Common (infiniteIntsUnfold)
+import Fusion.Plugin.Types
 
 {-# INLINE fairUnfoldEachEqn #-}
 fairUnfoldEachEqn ::
@@ -53,48 +55,87 @@ fairUnfoldSchedEqn maxVal input ints =
         $ Stream.mapM (Type.checkPair maxVal)
         $ Stream.fairUnfoldSched intu ints
 
-{-# NOINLINE fairUnfoldEachBounded #-}
-fairUnfoldEachBounded :: Int -> IO ()
-fairUnfoldEachBounded maxVal = withRandomIntIO $ \n ->
+{-# ANN fairUnfoldEach_Bounded
+    (PermitPatternMatches
+        [''(,),''Int,''[],''EnumToState,''Stream.EnumToState
+        ,''InterleaveState]) #-}
+{-# ANN fairUnfoldEach_Bounded
+    (PermitConstructions
+        [''Int,''EnumToState,''Stream.EnumToState,''InterleaveState
+        ,''(,),''[]]) #-}
+{-# NOINLINE fairUnfoldEach_Bounded #-}
+fairUnfoldEach_Bounded :: Int -> Int -> IO ()
+fairUnfoldEach_Bounded maxVal n =
     fairUnfoldEachEqn
         maxVal (Type.boundedIntsUnfold maxVal 0) (Type.boundedInts maxVal n)
 
-{-# NOINLINE fairUnfoldEachInfinite #-}
-fairUnfoldEachInfinite :: Int -> IO ()
-fairUnfoldEachInfinite maxVal = withRandomIntIO $ \n ->
+{-# ANN fairUnfoldEach_Infinite
+    (PermitPatternMatches
+        [''Maybe,''(,),''Int,''[],''EnumToState,''Stream.EnumToState
+        ,''InterleaveState]) #-}
+{-# ANN fairUnfoldEach_Infinite
+    (PermitConstructions
+        [''Int,''EnumToState,''Stream.EnumToState,''(,),''Maybe
+        ,''InterleaveState,''[]]) #-}
+{-# NOINLINE fairUnfoldEach_Infinite #-}
+fairUnfoldEach_Infinite :: Int -> Int -> IO ()
+fairUnfoldEach_Infinite maxVal n =
     fairUnfoldEachEqn
         maxVal (infiniteIntsUnfold maxVal 0) (Type.infiniteInts maxVal n)
 
-{-# NOINLINE unfoldSchedBounded #-}
-unfoldSchedBounded :: Int -> IO ()
-unfoldSchedBounded maxVal = withRandomIntIO $ \n ->
+{-# ANN unfoldSched_Bounded
+    (PermitPatternMatches [''(,),''Int,''[],''EnumToState
+        ,''InterleaveState]) #-}
+{-# ANN unfoldSched_Bounded
+    (PermitConstructions
+        [''Int,''EnumToState,''InterleaveState,''[],''(,)]) #-}
+{-# NOINLINE unfoldSched_Bounded #-}
+unfoldSched_Bounded :: Int -> Int -> IO ()
+unfoldSched_Bounded maxVal n =
     unfoldSchedEqn
         maxVal (Type.boundedIntsUnfold maxVal 0) (Type.boundedInts maxVal n)
 
-{-# NOINLINE fairUnfoldSchedBounded #-}
-fairUnfoldSchedBounded :: Int -> IO ()
-fairUnfoldSchedBounded maxVal = withRandomIntIO $ \n ->
+{-# ANN fairUnfoldSched_Bounded
+    (PermitPatternMatches
+        [''(,),''Int,''[],''EnumToState,''Stream.EnumToState
+        ,''InterleaveState]) #-}
+{-# ANN fairUnfoldSched_Bounded
+    (PermitConstructions
+        [''Int,''EnumToState,''Stream.EnumToState,''InterleaveState
+        ,''(,),''[]]) #-}
+{-# NOINLINE fairUnfoldSched_Bounded #-}
+fairUnfoldSched_Bounded :: Int -> Int -> IO ()
+fairUnfoldSched_Bounded maxVal n =
     fairUnfoldSchedEqn
         maxVal (Type.boundedIntsUnfold maxVal 0) (Type.boundedInts maxVal n)
 
-{-# NOINLINE fairUnfoldSchedInfinite #-}
-fairUnfoldSchedInfinite :: Int -> IO ()
-fairUnfoldSchedInfinite maxVal = withRandomIntIO $ \n ->
+{-# ANN fairUnfoldSched_Infinite
+    (PermitPatternMatches
+        [''Maybe,''(,),''Int,''[],''EnumToState,''Stream.EnumToState
+        ,''InterleaveState]) #-}
+{-# ANN fairUnfoldSched_Infinite
+    (PermitConstructions
+        [''Int,''EnumToState,''Stream.EnumToState,''(,),''Maybe
+        ,''InterleaveState,''[]]) #-}
+{-# NOINLINE fairUnfoldSched_Infinite #-}
+fairUnfoldSched_Infinite :: Int -> Int -> IO ()
+fairUnfoldSched_Infinite maxVal n =
     fairUnfoldSchedEqn
         maxVal (infiniteIntsUnfold maxVal 0) (Type.infiniteInts maxVal n)
 
+-- See "Naming benchmarks" in docs/Developer/Benchmarks.md.
 benchmarks :: Int -> [(SpaceComplexity, Benchmark)]
 benchmarks size =
-      [ (SpaceO_1, benchIO "equations/fairUnfoldEach (bounded)"
-            $ fairUnfoldEachBounded sqrtVal)
-      , (SpaceO_1, benchIO "equations/fairUnfoldEach (infinite)"
-            $ fairUnfoldEachInfinite sqrtVal)
-      , (SpaceO_1, benchIO "equations/unfoldSched (bounded)"
-            $ unfoldSchedBounded sqrtVal)
-      , (SpaceO_1, benchIO "equations/fairUnfoldSched (bounded)"
-            $ fairUnfoldSchedBounded sqrtVal)
-      , (SpaceO_1, benchIO "equations/fairUnfoldSched (infinite)"
-            $ fairUnfoldSchedInfinite sqrtVal)
+      [ (SpaceO_1, benchIO "fairUnfoldEach_Bounded (equations)" $
+            fairUnfoldEach_Bounded sqrtVal)
+      , (SpaceO_1, benchIO "fairUnfoldEach_Infinite (equations)" $
+            fairUnfoldEach_Infinite sqrtVal)
+      , (SpaceO_1, benchIO "unfoldSched_Bounded (equations)" $
+            unfoldSched_Bounded sqrtVal)
+      , (SpaceO_1, benchIO "fairUnfoldSched_Bounded (equations)" $
+            fairUnfoldSched_Bounded sqrtVal)
+      , (SpaceO_1, benchIO "fairUnfoldSched_Infinite (equations)" $
+            fairUnfoldSched_Infinite sqrtVal)
       ]
 
     where

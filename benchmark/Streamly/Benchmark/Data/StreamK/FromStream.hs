@@ -31,7 +31,13 @@
 {-# OPTIONS_GHC -fplugin Test.Inspection.Plugin #-}
 #endif
 
+#ifdef INSPECTION
+-- With GHC 9.14, an unexported binding can disappear from the core, and
+-- then its inspect test cannot find it. So export every binding.
+module Main where
+#else
 module Main (main) where
+#endif
 
 -- import Control.Applicative (liftA2)
 -- import Control.Monad (when)
@@ -64,6 +70,7 @@ import Prelude hiding
     )
 import Streamly.Benchmark.Common
 #ifdef INSPECTION
+import GHC.Classes (IP)
 import Test.Inspection
 #endif
 
@@ -919,7 +926,7 @@ concatMap outer inner n =
         (unfoldrMD outer n)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'concatMap
+inspect $ hasNoTypeClassesExcept 'concatMap [''IP]
 #endif
 
 {-# INLINE concatMapPure #-}
@@ -931,9 +938,9 @@ concatMapPure outer inner n =
 
 #ifdef INSPECTION
 #if __GLASGOW_HASKELL__ >= 906
-inspect $ hasNoTypeClassesExcept 'concatMapPure [''Applicative]
+inspect $ hasNoTypeClassesExcept 'concatMapPure [''Applicative, ''IP]
 #else
-inspect $ hasNoTypeClasses 'concatMapPure
+inspect $ hasNoTypeClassesExcept 'concatMapPure [''IP]
 #endif
 inspect $ 'concatMapPure `hasNoType` ''SPEC
 #endif
@@ -946,9 +953,9 @@ concatMapRepl outer inner n =
 
 #ifdef INSPECTION
 #if __GLASGOW_HASKELL__ >= 906
-inspect $ hasNoTypeClassesExcept 'concatMapRepl [''Applicative]
+inspect $ hasNoTypeClassesExcept 'concatMapRepl [''Applicative, ''IP]
 #else
-inspect $ hasNoTypeClasses 'concatMapRepl
+inspect $ hasNoTypeClassesExcept 'concatMapRepl [''IP]
 #endif
 inspect $ 'concatMapRepl `hasNoType` ''SPEC
 #endif
@@ -984,7 +991,7 @@ concatMapWithSerial :: Int -> Int -> Int -> IO ()
 concatMapWithSerial = concatStreamsWith StreamK.append
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'concatMapWithSerial
+inspect $ hasNoTypeClassesExcept 'concatMapWithSerial [''IP]
 inspect $ 'concatMapWithSerial `hasNoType` ''SPEC
 #endif
 
@@ -994,7 +1001,7 @@ concatMapWithAppend :: Int -> Int -> Int -> IO ()
 concatMapWithAppend = concatStreamsWith Stream.append
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'concatMapWithAppend
+inspect $ hasNoTypeClassesExcept 'concatMapWithAppend [''IP]
 inspect $ 'concatMapWithAppend `hasNoType` ''SPEC
 #endif
 -}

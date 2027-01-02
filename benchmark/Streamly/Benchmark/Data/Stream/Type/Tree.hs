@@ -24,19 +24,17 @@ module Stream.Type.Tree
 import Data.Bits ((.&.))
 
 data Tree = Tree
-    { treeName :: String
-    , hasChildren :: Int -> Bool
+    { hasChildren :: Int -> Bool
     , childRange :: Int -> (Int, Int)
     }
 
 -- | A complete k-ary tree with nodes numbered in level order. Node n has the
 -- children k * n + 1 to k * n + k if n < size / k.
 {-# INLINE kary #-}
-kary :: String -> Int -> Int -> Tree
-kary name k size =
+kary :: Int -> Int -> Tree
+kary k size =
     Tree
-        { treeName = name
-        , hasChildren = \n -> k * n + k <= size
+        { hasChildren = \n -> k * n + k <= size
         , childRange = \n -> (k * n + 1, k * n + k)
         }
 
@@ -48,8 +46,7 @@ kary name k size =
 lambda :: Int -> Tree
 lambda size =
     Tree
-        { treeName = "lambda"
-        , hasChildren = (< size)
+        { hasChildren = (< size)
         , childRange = range
         }
 
@@ -66,8 +63,7 @@ lambda size =
 comb :: Int -> Tree
 comb size =
     Tree
-        { treeName = "comb"
-        , hasChildren = \n -> n < size && (n == 0 || odd n)
+        { hasChildren = \n -> n < size && (n == 0 || odd n)
         , childRange = range
         }
 
@@ -84,13 +80,12 @@ comb size =
 -- two, the check for a node on the path is a bit mask; a division by k + 1
 -- costs more than the traversal of a node. stride is an argument, not
 -- computed from k, so that it is a literal in the generated code.
--- @kcomb name 1 2@ has the shape of 'comb'.
+-- @kcomb 1 2@ has the shape of 'comb'.
 {-# INLINE kcomb #-}
-kcomb :: String -> Int -> Int -> Int -> Tree
-kcomb name k stride size =
+kcomb :: Int -> Int -> Int -> Tree
+kcomb k stride size =
     Tree
-        { treeName = name
-        , hasChildren = \n ->
+        { hasChildren = \n ->
             n .&. (stride - 1) == 0 && (k + 1) * (n `quot` stride + 1) <= size
         , childRange = \n -> (n + stride, n + stride + k)
         }

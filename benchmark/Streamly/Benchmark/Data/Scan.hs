@@ -22,7 +22,13 @@
 {-# OPTIONS_GHC -fplugin Test.Inspection.Plugin #-}
 #endif
 
+#ifdef INSPECTION
+-- With GHC 9.14, an unexported binding can disappear from the core, and
+-- then its inspect test cannot find it. So export every binding.
+module Main where
+#else
 module Main (main) where
+#endif
 
 import Control.DeepSeq (NFData)
 import System.Random (randomRIO)
@@ -34,8 +40,10 @@ import qualified Streamly.Internal.Data.Stream as Stream
 
 import Test.Tasty.Bench
 import Streamly.Benchmark.Common
+import Fusion.Plugin.Types
 
 #ifdef INSPECTION
+import GHC.Classes (IP)
 import GHC.Types (SPEC(..))
 import Test.Inspection
 import qualified Streamly.Internal.Data.Stream as S
@@ -55,12 +63,12 @@ sourceUnfoldrM value n = Stream.unfoldrM step n
         else return (Just (cnt, cnt + 1))
 
 {-# INLINE withStream #-}
-withStream :: Int -> (Stream IO Int -> IO b) -> IO b
-withStream value f = randomRIO (1, 1 :: Int) >>= f . sourceUnfoldrM value
+withStream :: Int -> (Stream IO Int -> IO b) -> Int -> IO b
+withStream value f = f . sourceUnfoldrM value
 
 {-# INLINE benchIO #-}
-benchIO :: NFData b => String -> IO b -> Benchmark
-benchIO name = bench name . nfIO
+benchIO :: NFData b => String -> (Int -> IO b) -> Benchmark
+benchIO name f = bench name $ nfIO $ randomRIO (1, 1 :: Int) >>= f
 
 {-# INLINE composeN #-}
 composeN ::
@@ -81,90 +89,102 @@ composeN n f =
 -- Scan benchmarks
 -------------------------------------------------------------------------------
 
-{-# INLINE scanMapM #-}
-scanMapM :: Monad m => Int -> Stream m Int -> m ()
-scanMapM n = composeN n $ Stream.scanr (Scan.functionM return)
+{-# INLINE functionM #-}
+functionM :: Monad m => Int -> Stream m Int -> m ()
+functionM n = composeN n $ Stream.scanr (Scan.functionM return)
 
-{-# INLINE scanComposeMapM #-}
-scanComposeMapM :: Monad m => Int -> Stream m Int -> m ()
-scanComposeMapM n =
+{-# INLINE compose #-}
+compose :: Monad m => Int -> Stream m Int -> m ()
+compose n =
     composeN n $
     Stream.scanr
         (Scan.functionM (\x -> return (x + 1)) `Scan.compose`
          Scan.functionM (\x -> return (x + 2)))
 
-{-# INLINE scanTeeMapM #-}
-scanTeeMapM :: Monad m => Int -> Stream m Int -> m ()
-scanTeeMapM n =
+{-# INLINE teeWith #-}
+teeWith :: Monad m => Int -> Stream m Int -> m ()
+teeWith n =
     composeN n $
     Stream.scanr
         (Scan.teeWith (+) (Scan.functionM (\x -> return (x + 1)))
          (Scan.functionM (\x -> return (x + 2))))
 
-scansMapM :: Int -> IO ()
-scansMapM value = withStream value (scanMapM 1)
+{-# ANN functionM_x1 CheckFusion #-}
+{-# NOINLINE functionM_x1 #-}
+functionM_x1 :: Int -> Int -> IO ()
+functionM_x1 value = withStream value (functionM 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'scansMapM
-inspect $ 'scansMapM `hasNoType` ''S.Step
-inspect $ 'scansMapM `hasNoType` ''S.RunScanState
-inspect $ 'scansMapM `hasNoType` ''FL.Step
-inspect $ 'scansMapM `hasNoType` ''SPEC
+inspect $ hasNoTypeClassesExcept 'functionM_x1 [''IP]
+inspect $ 'functionM_x1 `hasNoType` ''S.Step
+inspect $ 'functionM_x1 `hasNoType` ''S.RunScanState
+inspect $ 'functionM_x1 `hasNoType` ''FL.Step
+inspect $ 'functionM_x1 `hasNoType` ''SPEC
 #endif
 
-scansCompose :: Int -> IO ()
-scansCompose value = withStream value (scanComposeMapM 1)
+{-# ANN compose_x1 CheckFusion #-}
+{-# NOINLINE compose_x1 #-}
+compose_x1 :: Int -> Int -> IO ()
+compose_x1 value = withStream value (compose 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'scansCompose
-inspect $ 'scansCompose `hasNoType` ''S.Step
-inspect $ 'scansCompose `hasNoType` ''S.RunScanState
-inspect $ 'scansCompose `hasNoType` ''FL.Step
-inspect $ 'scansCompose `hasNoType` ''SPEC
+inspect $ hasNoTypeClassesExcept 'compose_x1 [''IP]
+inspect $ 'compose_x1 `hasNoType` ''S.Step
+inspect $ 'compose_x1 `hasNoType` ''S.RunScanState
+inspect $ 'compose_x1 `hasNoType` ''FL.Step
+inspect $ 'compose_x1 `hasNoType` ''SPEC
 #endif
 
-scansTee :: Int -> IO ()
-scansTee value = withStream value (scanTeeMapM 1)
+{-# ANN teeWith_x1 CheckFusion #-}
+{-# NOINLINE teeWith_x1 #-}
+teeWith_x1 :: Int -> Int -> IO ()
+teeWith_x1 value = withStream value (teeWith 1)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'scansTee
-inspect $ 'scansTee `hasNoType` ''S.Step
-inspect $ 'scansTee `hasNoType` ''S.RunScanState
-inspect $ 'scansTee `hasNoType` ''FL.Step
-inspect $ 'scansTee `hasNoType` ''SPEC
+inspect $ hasNoTypeClassesExcept 'teeWith_x1 [''IP]
+inspect $ 'teeWith_x1 `hasNoType` ''S.Step
+inspect $ 'teeWith_x1 `hasNoType` ''S.RunScanState
+inspect $ 'teeWith_x1 `hasNoType` ''FL.Step
+inspect $ 'teeWith_x1 `hasNoType` ''SPEC
 #endif
 
-scansMapMX4 :: Int -> IO ()
-scansMapMX4 value = withStream value (scanMapM 4)
+{-# ANN functionM_x4 CheckFusion #-}
+{-# NOINLINE functionM_x4 #-}
+functionM_x4 :: Int -> Int -> IO ()
+functionM_x4 value = withStream value (functionM 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'scansMapMX4
-inspect $ 'scansMapMX4 `hasNoType` ''S.Step
-inspect $ 'scansMapMX4 `hasNoType` ''S.RunScanState
-inspect $ 'scansMapMX4 `hasNoType` ''FL.Step
-inspect $ 'scansMapMX4 `hasNoType` ''SPEC
+inspect $ hasNoTypeClassesExcept 'functionM_x4 [''IP]
+inspect $ 'functionM_x4 `hasNoType` ''S.Step
+inspect $ 'functionM_x4 `hasNoType` ''S.RunScanState
+inspect $ 'functionM_x4 `hasNoType` ''FL.Step
+inspect $ 'functionM_x4 `hasNoType` ''SPEC
 #endif
 
-scansComposeX4 :: Int -> IO ()
-scansComposeX4 value = withStream value (scanComposeMapM 4)
+{-# ANN compose_x4 CheckFusion #-}
+{-# NOINLINE compose_x4 #-}
+compose_x4 :: Int -> Int -> IO ()
+compose_x4 value = withStream value (compose 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'scansComposeX4
-inspect $ 'scansComposeX4 `hasNoType` ''S.Step
-inspect $ 'scansComposeX4 `hasNoType` ''S.RunScanState
-inspect $ 'scansComposeX4 `hasNoType` ''FL.Step
-inspect $ 'scansComposeX4 `hasNoType` ''SPEC
+inspect $ hasNoTypeClassesExcept 'compose_x4 [''IP]
+inspect $ 'compose_x4 `hasNoType` ''S.Step
+inspect $ 'compose_x4 `hasNoType` ''S.RunScanState
+inspect $ 'compose_x4 `hasNoType` ''FL.Step
+inspect $ 'compose_x4 `hasNoType` ''SPEC
 #endif
 
-scansTeeX4 :: Int -> IO ()
-scansTeeX4 value = withStream value (scanTeeMapM 4)
+{-# ANN teeWith_x4 CheckFusion #-}
+{-# NOINLINE teeWith_x4 #-}
+teeWith_x4 :: Int -> Int -> IO ()
+teeWith_x4 value = withStream value (teeWith 4)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'scansTeeX4
-inspect $ 'scansTeeX4 `hasNoType` ''S.Step
-inspect $ 'scansTeeX4 `hasNoType` ''S.RunScanState
-inspect $ 'scansTeeX4 `hasNoType` ''FL.Step
-inspect $ 'scansTeeX4 `hasNoType` ''SPEC
+inspect $ hasNoTypeClassesExcept 'teeWith_x4 [''IP]
+inspect $ 'teeWith_x4 `hasNoType` ''S.Step
+inspect $ 'teeWith_x4 `hasNoType` ''S.RunScanState
+inspect $ 'teeWith_x4 `hasNoType` ''FL.Step
+inspect $ 'teeWith_x4 `hasNoType` ''SPEC
 #endif
 
 -------------------------------------------------------------------------------
@@ -176,12 +196,12 @@ moduleName = "Data.Scan"
 
 o_1_space :: Int -> [(SpaceComplexity, Benchmark)]
 o_1_space value =
-    [ (SpaceO_1, benchIO "mapM" $ scansMapM value)
-    , (SpaceO_1, benchIO "compose" $ scansCompose value)
-    , (SpaceO_1, benchIO "tee" $ scansTee value)
-    , (SpaceO_1, benchIO "mapM x 4" $ scansMapMX4 value)
-    , (SpaceO_1, benchIO "compose x 4" $ scansComposeX4 value)
-    , (SpaceO_1, benchIO "tee x 4" $ scansTeeX4 value)
+    [ (SpaceO_1, benchIO "functionM_x1" $ functionM_x1 value)
+    , (SpaceO_1, benchIO "compose_x1 (2 functionM)" $ compose_x1 value)
+    , (SpaceO_1, benchIO "teeWith_x1 (2 functionM)" $ teeWith_x1 value)
+    , (SpaceO_1, benchIO "functionM_x4" $ functionM_x4 value)
+    , (SpaceO_1, benchIO "compose_x4 (2 functionM)" $ compose_x4 value)
+    , (SpaceO_1, benchIO "teeWith_x4 (2 functionM)" $ teeWith_x4 value)
     ]
 
 main :: IO ()

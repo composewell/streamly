@@ -15,13 +15,21 @@ module Stream.Type.IterateUsage
     ) where
 
 import Data.IORef (atomicModifyIORef', newIORef)
+import Data.IntSet (IntSet)
 import Streamly.Data.MutArray (MutArray)
-import Streamly.Internal.Data.Stream (Stream)
+import Streamly.Internal.Data.Stream
+    ( Frontier
+    , InnerStack
+    , Step
+    , Stream
+    , UnfoldStack
+    )
 import Streamly.Internal.Data.Unfold (Unfold)
 
 import qualified Data.IntSet as IntSet
 import qualified Streamly.Data.Fold as Fold
 import qualified Streamly.Data.MutArray as MutArray
+import qualified Streamly.Internal.Data.Producer as Producer
 import qualified Streamly.Internal.Data.Stream as Stream
 import qualified Streamly.Internal.Data.Unfold as Unfold
 
@@ -29,44 +37,68 @@ import Test.Tasty.Bench
 import Stream.Type.Basic (benchIO)
 import Stream.Type.Tree (Tree(..), kary)
 import Streamly.Benchmark.Common
+import Fusion.Plugin.Types
 
 -------------------------------------------------------------------------------
 -- Leaf marker
 -------------------------------------------------------------------------------
 
--- | DFS and BFS with a seed function that returns 'Just' for every node, the
+-- | DFS or BFS with a seed function that returns 'Just' for every node, the
 -- unfold generating no children for a leaf. The same traversals with
--- 'Nothing' for the leaves are in "Stream.Type.UnfoldIterate".
-{-# INLINE leafBenchmarks #-}
-leafBenchmarks :: Tree -> [(SpaceComplexity, Benchmark)]
-leafBenchmarks tree =
-    [ (SpaceO_1, bench1 "unfoldIterateMaybe-Just"
-        $ run Stream.unfoldIterateMaybe Just unfAll)
-    , (SpaceO_n, bench1 "bfsUnfoldIterateMaybe-Just"
-        $ run Stream.bfsUnfoldIterateMaybe Just unfAll)
-    ]
+-- 'Nothing' for the leaves are in "Stream.Type.UnfoldIterate". The combinator
+-- is an argument so that the stream it returns is fused with the fold.
+{-# INLINE runJustLeaves #-}
+runJustLeaves ::
+       (  (Int -> Maybe Int)
+       -> Unfold IO Int Int
+       -> Stream IO Int
+       -> Stream IO Int
+       )
+    -> Tree
+    -> IO Int
+runJustLeaves iter tree =
+    Stream.fold Fold.sum $ iter Just unfAll (Stream.fromPure 0)
 
     where
-
-    bench1 name =
-        benchIO ("iterateUsage/leaf/" ++ treeName tree ++ "/" ++ name)
 
     range n = if hasChildren tree n then childRange tree n else (1, 0)
     unfAll = Unfold.lmap range Unfold.enumerateFromToNum
 
-    -- The combinator is an argument so that the stream it returns is fused
-    -- with the fold.
-    {-# INLINE run #-}
-    run ::
-           (  (Int -> Maybe Int)
-           -> Unfold IO Int Int
-           -> Stream IO Int
-           -> Stream IO Int
-           )
-        -> (Int -> Maybe Int)
-        -> Unfold IO Int Int
-        -> IO Int
-    run iter f u = Stream.fold Fold.sum $ iter f u (Stream.fromPure 0)
+{-# ANN unfoldIterateMaybe_BinaryTree_JustLeaves (PermitPatternMatches
+    [''InnerStack,''Producer.EnumToState,''Int]) #-}
+{-# ANN unfoldIterateMaybe_BinaryTree_JustLeaves (PermitConstructions
+    [''InnerStack,''Producer.EnumToState,''Int]) #-}
+{-# NOINLINE unfoldIterateMaybe_BinaryTree_JustLeaves #-}
+unfoldIterateMaybe_BinaryTree_JustLeaves :: Int -> Int -> IO Int
+unfoldIterateMaybe_BinaryTree_JustLeaves !size _ =
+    runJustLeaves Stream.unfoldIterateMaybe (kary 2 size)
+
+{-# ANN bfsUnfoldIterateMaybe_BinaryTree_JustLeaves (PermitPatternMatches
+    [''Frontier,''Int]) #-}
+{-# ANN bfsUnfoldIterateMaybe_BinaryTree_JustLeaves (PermitConstructions
+    [''Int,''Frontier]) #-}
+{-# NOINLINE bfsUnfoldIterateMaybe_BinaryTree_JustLeaves #-}
+bfsUnfoldIterateMaybe_BinaryTree_JustLeaves :: Int -> Int -> IO Int
+bfsUnfoldIterateMaybe_BinaryTree_JustLeaves !size _ =
+    runJustLeaves Stream.bfsUnfoldIterateMaybe (kary 2 size)
+
+{-# ANN unfoldIterateMaybe_Kary1000Tree_JustLeaves (PermitPatternMatches
+    [''InnerStack,''Producer.EnumToState,''Int]) #-}
+{-# ANN unfoldIterateMaybe_Kary1000Tree_JustLeaves (PermitConstructions
+    [''InnerStack,''Producer.EnumToState,''Int]) #-}
+{-# NOINLINE unfoldIterateMaybe_Kary1000Tree_JustLeaves #-}
+unfoldIterateMaybe_Kary1000Tree_JustLeaves :: Int -> Int -> IO Int
+unfoldIterateMaybe_Kary1000Tree_JustLeaves !size _ =
+    runJustLeaves Stream.unfoldIterateMaybe (kary 1000 size)
+
+{-# ANN bfsUnfoldIterateMaybe_Kary1000Tree_JustLeaves (PermitPatternMatches
+    [''Frontier,''Int]) #-}
+{-# ANN bfsUnfoldIterateMaybe_Kary1000Tree_JustLeaves (PermitConstructions
+    [''Int,''Frontier]) #-}
+{-# NOINLINE bfsUnfoldIterateMaybe_Kary1000Tree_JustLeaves #-}
+bfsUnfoldIterateMaybe_Kary1000Tree_JustLeaves :: Int -> Int -> IO Int
+bfsUnfoldIterateMaybe_Kary1000Tree_JustLeaves !size _ =
+    runJustLeaves Stream.bfsUnfoldIterateMaybe (kary 1000 size)
 
 -------------------------------------------------------------------------------
 -- Values used at every node
@@ -74,9 +106,13 @@ leafBenchmarks tree =
 
 -- | The example of the guide: a complete 1000-ary tree of the nodes up to
 -- maxNode, with maxNode bound lazily.
-{-# NOINLINE traverseUpToLazy #-}
-traverseUpToLazy :: Int -> IO Int
-traverseUpToLazy maxNode =
+{-# ANN unfoldIterateMaybe__Kary1000Tree_LazyBound (PermitPatternMatches
+    [''UnfoldStack,''Int,''Producer.EnumToState]) #-}
+{-# ANN unfoldIterateMaybe__Kary1000Tree_LazyBound (PermitConstructions
+    [''Producer.EnumToState,''UnfoldStack,''Int]) #-}
+{-# NOINLINE unfoldIterateMaybe__Kary1000Tree_LazyBound #-}
+unfoldIterateMaybe__Kary1000Tree_LazyBound :: Int -> Int -> IO Int
+unfoldIterateMaybe__Kary1000Tree_LazyBound maxNode _ =
     Stream.fold Fold.sum
         $ Stream.unfoldIterateMaybe_ seed children (Stream.fromPure 0)
 
@@ -88,10 +124,15 @@ traverseUpToLazy maxNode =
             (\n -> (1000 * n + 1, 1000 * n + 1000))
             Unfold.enumerateFromToNum
 
--- | Same as 'traverseUpToLazy' but maxNode is bound strictly.
-{-# NOINLINE traverseUpToStrict #-}
-traverseUpToStrict :: Int -> IO Int
-traverseUpToStrict !maxNode =
+-- | Same as 'unfoldIterateMaybe__Kary1000Tree_LazyBound' but maxNode is bound
+-- strictly.
+{-# ANN unfoldIterateMaybe__Kary1000Tree_StrictBound (PermitPatternMatches
+    [''UnfoldStack,''Int,''Producer.EnumToState]) #-}
+{-# ANN unfoldIterateMaybe__Kary1000Tree_StrictBound (PermitConstructions
+    [''Producer.EnumToState,''UnfoldStack,''Int]) #-}
+{-# NOINLINE unfoldIterateMaybe__Kary1000Tree_StrictBound #-}
+unfoldIterateMaybe__Kary1000Tree_StrictBound :: Int -> Int -> IO Int
+unfoldIterateMaybe__Kary1000Tree_StrictBound !maxNode _ =
     Stream.fold Fold.sum
         $ Stream.unfoldIterateMaybe_ seed children (Stream.fromPure 0)
 
@@ -102,19 +143,6 @@ traverseUpToStrict !maxNode =
         Unfold.lmap
             (\n -> (1000 * n + 1, 1000 * n + 1000))
             Unfold.enumerateFromToNum
-
-{-# INLINE strictBenchmarks #-}
-strictBenchmarks :: Int -> [(SpaceComplexity, Benchmark)]
-strictBenchmarks size =
-    [ (SpaceO_1, bench1 "1000-ary/unfoldIterateMaybe_-lazy"
-        $ traverseUpToLazy size)
-    , (SpaceO_1, bench1 "1000-ary/unfoldIterateMaybe_-strict"
-        $ traverseUpToStrict size)
-    ]
-
-    where
-
-    bench1 name = benchIO ("iterateUsage/strict/" ++ name)
 
 -------------------------------------------------------------------------------
 -- Visited set of a graph
@@ -140,41 +168,51 @@ bfsGraph size visit =
     next :: Int -> Maybe (Stream IO Int)
     next x = Just $ Stream.filterM visit (Stream.fromList (adjacent size x))
 
-{-# NOINLINE bfsIntSet #-}
-bfsIntSet :: Int -> IO Int
-bfsIntSet size = do
+{-# ANN bfsConcatIterate_Graph_IntSet (PermitPatternMatches
+    [''Bool,''Int,''IntSet,''(,),''[],''Step,''Stream]) #-}
+{-# ANN bfsConcatIterate_Graph_IntSet (PermitConstructions
+    [''Step,''Int,''(,),''[],''Stream]) #-}
+{-# NOINLINE bfsConcatIterate_Graph_IntSet #-}
+bfsConcatIterate_Graph_IntSet :: Int -> Int -> IO Int
+bfsConcatIterate_Graph_IntSet size _ = do
     ref <- newIORef (IntSet.singleton 0)
     let visit x = atomicModifyIORef' ref $ \s ->
             if IntSet.member x s then (s, False) else (IntSet.insert x s, True)
     bfsGraph size visit
 
-{-# NOINLINE bfsBitmap #-}
-bfsBitmap :: Int -> IO Int
-bfsBitmap size = do
+{-# ANN bfsConcatIterate_Graph_Bitmap (PermitPatternMatches
+    [''Bool,''IO,''[],''Int,''Step,''Stream]) #-}
+{-# ANN bfsConcatIterate_Graph_Bitmap (PermitConstructions
+    [''[],''Step,''Int,''Stream]) #-}
+{-# NOINLINE bfsConcatIterate_Graph_Bitmap #-}
+bfsConcatIterate_Graph_Bitmap :: Int -> Int -> IO Int
+bfsConcatIterate_Graph_Bitmap size _ = do
     arr :: MutArray Bool <- MutArray.fromListN size (replicate size False)
     MutArray.modifyIndex 0 arr (const (True, ()))
     let visit x = MutArray.modifyIndex x arr (\b -> (True, not b))
     bfsGraph size visit
 
-{-# INLINE graphBenchmarks #-}
-graphBenchmarks :: Int -> [(SpaceComplexity, Benchmark)]
-graphBenchmarks size =
-    [ (SpaceO_n, bench1 "bfsConcatIterate-IntSet" $ bfsIntSet size)
-    , (SpaceO_n, bench1 "bfsConcatIterate-bitmap" $ bfsBitmap size)
-    ]
-
-    where
-
-    bench1 name = benchIO ("iterateUsage/graph/" ++ name)
-
 -------------------------------------------------------------------------------
 -- Benchmarks
 -------------------------------------------------------------------------------
 
--- | size is matched strictly, see "Stream.Type.UnfoldIterate".
+-- | See "Naming benchmarks" in docs/Developer/Benchmarks.md.
 benchmarks :: Int -> [(SpaceComplexity, Benchmark)]
-benchmarks !size =
-       leafBenchmarks (kary "binary" 2 size)
-    ++ leafBenchmarks (kary "1000-ary" 1000 size)
-    ++ strictBenchmarks size
-    ++ graphBenchmarks size
+benchmarks size =
+    [ (SpaceO_1, benchIO "unfoldIterateMaybe_BinaryTree_JustLeaves" $
+          unfoldIterateMaybe_BinaryTree_JustLeaves size)
+    , (SpaceO_n, benchIO "bfsUnfoldIterateMaybe_BinaryTree_JustLeaves" $
+          bfsUnfoldIterateMaybe_BinaryTree_JustLeaves size)
+    , (SpaceO_1, benchIO "unfoldIterateMaybe_Kary1000Tree_JustLeaves" $
+          unfoldIterateMaybe_Kary1000Tree_JustLeaves size)
+    , (SpaceO_n, benchIO "bfsUnfoldIterateMaybe_Kary1000Tree_JustLeaves" $
+          bfsUnfoldIterateMaybe_Kary1000Tree_JustLeaves size)
+    , (SpaceO_1, benchIO "unfoldIterateMaybe__Kary1000Tree_LazyBound" $
+          unfoldIterateMaybe__Kary1000Tree_LazyBound size)
+    , (SpaceO_1, benchIO "unfoldIterateMaybe__Kary1000Tree_StrictBound" $
+          unfoldIterateMaybe__Kary1000Tree_StrictBound size)
+    , (SpaceO_n, benchIO "bfsConcatIterate_Graph_IntSet" $
+          bfsConcatIterate_Graph_IntSet size)
+    , (SpaceO_n, benchIO "bfsConcatIterate_Graph_Bitmap" $
+          bfsConcatIterate_Graph_Bitmap size)
+    ]

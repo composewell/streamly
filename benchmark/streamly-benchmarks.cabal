@@ -103,6 +103,7 @@ common default-extensions
         CPP
         MagicHash
         RecordWildCards
+        TemplateHaskellQuotes
 
 common compile-options
     import: default-extensions
@@ -171,10 +172,17 @@ common optimization-options
     if flag(fusion-plugin) && !arch(javascript) && !impl(ghc < 8.6)
       ghc-options:
          -fplugin Fusion.Plugin
-         -fplugin-opt=Fusion.Plugin:werror
-         -ddump-simpl
          -ddump-to-file
          -dsuppress-all
+         -fplugin-opt=Fusion.Plugin:dump-core-sizes
+         -fplugin-opt=Fusion.Plugin:dump-core-if-violated
+
+    -- The fusion annotations of the benchmark actions follow the core that
+    -- GHC 9.14 generates, so a violation fails the build only with that
+    -- compiler. With another compiler the plugin reports it as a warning.
+    if flag(inspection) && flag(fusion-plugin) && impl(ghc == 9.14.*)
+      ghc-options: -fplugin-opt=Fusion.Plugin:werror
+
   else
     ghc-options: -O0
 
@@ -204,6 +212,8 @@ common bench-depends
     , tasty-bench         >= 0.3   && < 0.6
     , tasty               >= 1.4.1 && < 1.6
     , streamly-core
+    -- The annotations of the benchmark actions need the types added in 0.1.1
+    , fusion-plugin-types >= 0.1.1 && < 0.2
 
   if !flag(use-streamly-core)
     build-depends:
@@ -213,7 +223,6 @@ common bench-depends
   if flag(fusion-plugin) && !arch(javascript) && !impl(ghc < 8.6)
     build-depends:
         fusion-plugin     >= 0.2   && < 0.3
-      , fusion-plugin-types >= 0.1 && < 0.2
   if flag(inspection)
     build-depends:
         template-haskell   >= 2.14 && < 2.25
@@ -296,7 +305,7 @@ benchmark Data.Fold
     buildable: False
   else
     buildable: True
-  if flag(limit-build-mem) && !flag(fusion-plugin)
+  if flag(limit-build-mem)
     ghc-options: +RTS -M600M -RTS
   -- MonoLocalBinds increases the memory requirement from 400MB to 1000MB,
   -- observed on macOS.
@@ -485,6 +494,7 @@ benchmark Data.Stream
       Stream.Parse.Group
       Stream.Parse.Trim
       Stream.Transform
+      -- XXX this takes most memory to build, break it up
       Stream.Transform.Basic
       Stream.Transform.Composed
       Stream.Type
@@ -497,9 +507,9 @@ benchmark Data.Stream
       Stream.Type.UnfoldIterate
       Stream.Type.UnfoldIterateIdentity
       Stream.Type.Logic
-  -- The build of this benchmark uses about 560M with GHC 9.14.1.
+  -- The build of this benchmark uses about 820M with GHC 9.10.3.
   if flag(limit-build-mem)
-    ghc-options: +RTS -M700M -RTS
+    ghc-options: +RTS -M1000M -RTS
 
 benchmark Data.Stream.Adaptive
   import: bench-options-threaded

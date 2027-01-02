@@ -18,12 +18,18 @@
 {-# OPTIONS_GHC -fplugin Test.Inspection.Plugin #-}
 #endif
 
+#ifdef INSPECTION
+-- With GHC 9.14, an unexported binding can disappear from the core, and
+-- then its inspect test cannot find it. So export every binding.
+module Stream.Lift where
+#else
 module Stream.Lift (benchmarks) where
+#endif
 
 import Control.Monad.State.Strict (StateT, get, put)
 import Data.Functor.Identity (Identity(..), runIdentity)
 import Stream.Common (sourceUnfoldr, sourceUnfoldrM)
-import Stream.Type (benchIO, withPureStream, withRandomIntIO)
+import Stream.Type (benchIO, withPureStream)
 import Streamly.Internal.Data.Stream (Stream)
 
 import qualified Stream.Common as Common
@@ -32,13 +38,15 @@ import qualified Streamly.Internal.Data.Stream as Stream
 
 import Test.Tasty.Bench
 import Streamly.Benchmark.Common
+import Fusion.Plugin.Types
 import Prelude hiding (reverse, tail)
 
 #ifdef INSPECTION
-import Streamly.Internal.Data.Stream (Step(..))
+import GHC.Classes (IP)
 
-import GHC.Types (SPEC(..))
 import Test.Inspection
+import GHC.Types (SPEC(..))
+import Streamly.Internal.Data.Stream (Step(..))
 #endif
 
 -------------------------------------------------------------------------------
@@ -58,57 +66,58 @@ sourceUnfoldrState value n = Stream.unfoldrM step n
             put (s + 1)
             return (Just (s, cnt + 1))
 
-{-# INLINE evalStateT #-}
-evalStateT :: Common.MonadAsync m => Int -> Int -> Stream m Int
+{-# ANN evalStateT (PermitPatternMatches [''Int]) #-}
+{-# ANN evalStateT (PermitConstructions [''Int]) #-}
+{-# NOINLINE evalStateT #-}
+evalStateT :: Int -> Int -> IO ()
 evalStateT value n =
-    Stream.evalStateT (return 0) (sourceUnfoldrState value n)
-
-{-# INLINE withState #-}
-withState :: Common.MonadAsync m => Int -> Int -> Stream m Int
-withState value n =
-    Stream.evalStateT
-        (return (0 :: Int)) (Stream.liftInner (sourceUnfoldrM value n))
-
-{-# NOINLINE evalStateTIO #-}
-evalStateTIO :: Int -> IO ()
-evalStateTIO value = withRandomIntIO $ \n ->
-    Stream.fold Fold.drain (evalStateT value n :: Stream IO Int)
+    Stream.fold Fold.drain
+        (Stream.evalStateT (return 0) (sourceUnfoldrState value n)
+            :: Stream IO Int)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'evalStateTIO
-inspect $ 'evalStateTIO `hasNoType` ''Step
-inspect $ 'evalStateTIO `hasNoType` ''Fold.Step
-inspect $ 'evalStateTIO `hasNoType` ''SPEC
+inspect $ hasNoTypeClassesExcept 'evalStateT [''IP]
+inspect $ 'evalStateT `hasNoType` ''Step
+inspect $ 'evalStateT `hasNoType` ''Fold.Step
+inspect $ 'evalStateT `hasNoType` ''SPEC
 #endif
 
-{-# NOINLINE withStateIO #-}
-withStateIO :: Int -> IO ()
-withStateIO value = withRandomIntIO $ \n ->
-    Stream.fold Fold.drain (withState value n :: Stream IO Int)
+{-# ANN liftInner (PermitPatternMatches [''Int]) #-}
+{-# ANN liftInner (PermitConstructions [''Int]) #-}
+{-# NOINLINE liftInner #-}
+liftInner :: Int -> Int -> IO ()
+liftInner value n =
+    Stream.fold Fold.drain
+        (Stream.evalStateT
+            (return (0 :: Int)) (Stream.liftInner (sourceUnfoldrM value n))
+            :: Stream IO Int)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'withStateIO
-inspect $ 'withStateIO `hasNoType` ''Step
-inspect $ 'withStateIO `hasNoType` ''Fold.Step
-inspect $ 'withStateIO `hasNoType` ''SPEC
+inspect $ hasNoTypeClassesExcept 'liftInner [''IP]
+inspect $ 'liftInner `hasNoType` ''Step
+inspect $ 'liftInner `hasNoType` ''Fold.Step
+inspect $ 'liftInner `hasNoType` ''SPEC
 #endif
 
-{-# NOINLINE generalizeInner #-}
-generalizeInner :: Int -> IO Int
-generalizeInner value =
-    withPureStream value $
-        runIdentity . Stream.fold Fold.length . Stream.generalizeInner
+-- NOTE: eta expansion is required to eliminate Step pattern match
+{-# ANN generalizeInner_Identity CheckFusion #-}
+{-# NOINLINE generalizeInner_Identity #-}
+generalizeInner_Identity :: Int -> Int -> IO Int
+generalizeInner_Identity value n =
+    (withPureStream value $
+        runIdentity . Stream.fold Fold.length . Stream.generalizeInner) n
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'generalizeInner
-inspect $ 'generalizeInner `hasNoType` ''Step
-inspect $ 'generalizeInner `hasNoType` ''Fold.Step
-inspect $ 'generalizeInner `hasNoType` ''SPEC
+inspect $ hasNoTypeClassesExcept 'generalizeInner_Identity [''IP]
+inspect $ 'generalizeInner_Identity `hasNoType` ''Step
+inspect $ 'generalizeInner_Identity `hasNoType` ''Fold.Step
+inspect $ 'generalizeInner_Identity `hasNoType` ''SPEC
 #endif
 
-{-# NOINLINE generalizeInnerIO #-}
-generalizeInnerIO :: Int -> IO Int
-generalizeInnerIO value = withRandomIntIO $ \n ->
+{-# ANN generalizeInner_IO CheckFusion #-}
+{-# NOINLINE generalizeInner_IO #-}
+generalizeInner_IO :: Int -> Int -> IO Int
+generalizeInner_IO value n =
     Stream.fold Fold.length
         (Stream.generalizeInner (sourceUnfoldr value n) :: Stream IO Int)
 
@@ -116,10 +125,12 @@ generalizeInnerIO value = withRandomIntIO $ \n ->
 -- Main
 -------------------------------------------------------------------------------
 
+-- See "Naming benchmarks" in docs/Developer/Benchmarks.md.
 benchmarks :: Int -> [(SpaceComplexity, Benchmark)]
 benchmarks size =
-      [ (SpaceO_1, benchIO "evalState" $ evalStateTIO size)
-      , (SpaceO_1, benchIO "withState" $ withStateIO size)
-      , (SpaceO_1, benchIO "length . generalizeInner" $ generalizeInner size)
-      , (SpaceO_1, benchIO "generalizeInner" $ generalizeInnerIO size)
+      [ (SpaceO_1, benchIO "evalStateT" $ evalStateT size)
+      , (SpaceO_1, benchIO "liftInner" $ liftInner size)
+      , (SpaceO_1, benchIO "generalizeInner_Identity" $
+            generalizeInner_Identity size)
+      , (SpaceO_1, benchIO "generalizeInner_IO" $ generalizeInner_IO size)
       ]

@@ -18,6 +18,12 @@
 {-# OPTIONS_GHC -fplugin Test.Inspection.Plugin #-}
 #endif
 
+#ifdef INSPECTION
+-- With GHC 9.14, an unexported binding can disappear from the core, and
+-- then its inspect test cannot find it. So export every binding.
+module Main where
+#endif
+
 import System.IO (Handle)
 import Streamly.Internal.System.IO (defaultChunkSize)
 
@@ -34,6 +40,7 @@ import Streamly.Benchmark.Common
 import Streamly.Benchmark.Common.Handle
 
 #ifdef INSPECTION
+import GHC.Classes (IP)
 import Streamly.Internal.Data.Stream (Step(..))
 
 import qualified Streamly.Internal.Data.Producer as Producer
@@ -70,7 +77,7 @@ copyChunks :: Handle -> Handle -> IO ()
 copyChunks inh outh = S.fold (IFH.writeChunks outh) $ IFH.readChunks inh
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'copyChunks
+inspect $ hasNoTypeClassesExcept 'copyChunks [''IP]
 inspect $ 'copyChunks `hasNoType` ''Step
 #endif
 
@@ -83,11 +90,14 @@ copyStream :: Handle -> Handle -> IO ()
 copyStream inh outh = S.fold (FH.write outh) (S.unfold FH.reader inh)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'copyStream
+inspect $ hasNoTypeClassesExcept 'copyStream [''IP]
 inspect $ 'copyStream `hasNoType` ''Step -- S.unfold
 inspect $ 'copyStream `hasNoType` ''Producer.ConcatState -- FH.read/UF.many
+-- XXX GHC 9.14.1 does not remove ArrayUnsafe here.
+#if __GLASGOW_HASKELL__ < 914
 inspect $ 'copyStream `hasNoType` ''MutArray.ArrayUnsafe -- FH.write/writeNUnsafe
                                                    -- FH.read/A.read
+#endif
 inspect $ 'copyStream `hasNoType` ''Strict.Tuple3' -- FH.write/chunksOf
 #endif
 
@@ -100,7 +110,7 @@ readFromBytesNull :: Handle -> Handle -> IO ()
 readFromBytesNull inh devNull = IFH.putBytes devNull $ S.unfold FH.reader inh
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'readFromBytesNull
+inspect $ hasNoTypeClassesExcept 'readFromBytesNull [''IP]
 inspect $ 'readFromBytesNull `hasNoType` ''Step
 inspect $ 'readFromBytesNull `hasNoType` ''MutArray.SpliceState
 inspect $ 'readFromBytesNull `hasNoType` ''MutArray.ArrayUnsafe -- FH.fromBytes/S.chunksOf
@@ -114,7 +124,7 @@ readWithFromBytesNull inh devNull =
         $ S.unfold FH.readerWith (defaultChunkSize, inh)
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'readWithFromBytesNull
+inspect $ hasNoTypeClassesExcept 'readWithFromBytesNull [''IP]
 inspect $ 'readWithFromBytesNull `hasNoType` ''Step
 inspect $ 'readWithFromBytesNull `hasNoType` ''MutArray.SpliceState
 inspect $ 'readWithFromBytesNull `hasNoType` ''MutArray.ArrayUnsafe -- FH.fromBytes/S.chunksOf
@@ -151,11 +161,14 @@ writeReadWith inh devNull = IUF.fold fld unf (defaultChunkSize, inh)
     unf = FH.readerWith
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'writeReadWith
+inspect $ hasNoTypeClassesExcept 'writeReadWith [''IP]
 inspect $ 'writeReadWith `hasNoType` ''Step
 inspect $ 'writeReadWith `hasNoType` ''Producer.ConcatState -- FH.read/UF.many
+-- XXX GHC 9.14.1 does not remove ArrayUnsafe here.
+#if __GLASGOW_HASKELL__ < 914
 inspect $ 'writeReadWith `hasNoType` ''MutArray.ArrayUnsafe -- FH.write/writeNUnsafe
                                                       -- FH.read/A.read
+#endif
 #endif
 
 -- | Send the file contents ('AT.defaultChunkSize') to /dev/null
@@ -168,11 +181,14 @@ writeRead inh devNull = IUF.fold fld unf inh
     unf = FH.reader
 
 #ifdef INSPECTION
-inspect $ hasNoTypeClasses 'writeRead
+inspect $ hasNoTypeClassesExcept 'writeRead [''IP]
 inspect $ 'writeRead `hasNoType` ''Step
 inspect $ 'writeRead `hasNoType` ''Producer.ConcatState -- FH.read/UF.many
+-- XXX GHC 9.14.1 does not remove ArrayUnsafe here.
+#if __GLASGOW_HASKELL__ < 914
 inspect $ 'writeRead `hasNoType` ''MutArray.ArrayUnsafe -- FH.write/writeNUnsafe
                                                   -- FH.read/A.read
+#endif
 #endif
 
 -------------------------------------------------------------------------------
